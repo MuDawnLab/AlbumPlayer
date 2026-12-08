@@ -20,8 +20,8 @@ public sealed record PlayHelp(double Fps, bool Skip, bool Late, double Part, boo
 
 /// <summary>
 /// ② What helped each kind of video on this computer, so the next of that kind starts with it from its first scene.
-/// Kept in play-kinds.txt beside the database, on this computer only: the program that carries the records between the
-/// two laptops (album-player.ps1) carries only the files it names, and this is not one, as draw-power.txt is not. A
+/// Kept in play-kinds.txt beside the database, on this computer only: what it says is about this computer's graphics
+/// card and means nothing on another computer, as with draw-power.txt. A
 /// kind that played without stutters at full is forgotten, so a computer that got faster gets everything back.
 /// </summary>
 public static class PlayKinds {

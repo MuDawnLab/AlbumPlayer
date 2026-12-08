@@ -11,8 +11,9 @@ namespace GanJik.Checks;
 //   GANJIK_SCENE_FILE   path to the sample video file (optional override)
 public static partial class MpvProbe {
     public static async Task Scenes() {
-        string file = Environment.GetEnvironmentVariable("GANJIK_SCENE_FILE") is { Length: > 0 } asked ? asked
-            : Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일", "4K60p 테스트.mp4"));
+        string? file = Environment.GetEnvironmentVariable("GANJIK_SCENE_FILE") is { Length: > 0 } asked ? asked
+            : TestMedia.RealFile("4K60p 테스트.mp4");
+        if (file == null) { Say("      (no sample video: skipped)"); return; }
         string options = Environment.GetEnvironmentVariable("GANJIK_SCENE_OPTS") ?? "";
         Say($"== small scenes of {Path.GetFileName(file)} from the second player; options: {(options.Length > 0 ? options : "as they are")} ==");
         if (!await Task.Run(() => File.Exists(file)) || !await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("no such file, or no libmpv"); return; }

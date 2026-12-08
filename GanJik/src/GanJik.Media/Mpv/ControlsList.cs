@@ -42,7 +42,7 @@ public static class ControlsList {
     /// <summary>Commands only this window has (no key of their own).</summary>
     public static readonly IReadOnlySet<string> Own = new HashSet<string> {
         "turnReset", "partRepeat", "areaEdit", "areaLarge", "areaClear", "subBigger", "subSmaller", "subSizeReset", "subtitlesShow",
-        "openAdjust", "openSubtitles", "openAudioSync", "aiSubtitles", "aiGenerateSubtitles", "aiLagDiagnose", "folderDown", "album", "fileLocation", "shareWindows", "areaPanel", "clearVoiceLevel", "sourceScene",
+        "openAdjust", "openSubtitles", "openAudioSync", "aiSubtitles", "aiGenerateSubtitles", "aiLagDiagnose", "sharpFrame", "folderDown", "album", "fileLocation", "shareWindows", "areaPanel", "clearVoiceLevel", "sourceScene",
     };
 
     static ControlButton B(string command, LocalText label, bool stays = true, bool once = false, LocalText? tip = null, Func<ViewerStatus, bool>? enabled = null, string? key = null) =>
@@ -78,6 +78,7 @@ public static class ControlsList {
     static bool CanCutOriginal(ViewerStatus s) => s.Area != null && s.Cover == null &&
         (s.Item is { Kind: MediaKind.Photo } item && PhotoCut.KindOf(item.Path) != PhotoCut.Kind.None || s.VideoOn);
     static bool IsPhoto(ViewerStatus s) => !s.CoverView && s.Item is { Kind: MediaKind.Photo };
+    static bool IsVideo(ViewerStatus s) => !s.CoverView && s.Item is { } item && FileKinds.IsVideo(item.Path);
     static bool IsPhotoOrVideo(ViewerStatus s) => !s.CoverView && s.Item is { } item && (item.Kind == MediaKind.Photo || FileKinds.IsVideo(item.Path));
     static bool Sound(ViewerStatus s) => s.Motion && s.HasSound;
     static bool Subtitles(ViewerStatus s) => s.Motion && (s.Subtitle != null || s.HasOwnSubtitle);
@@ -123,7 +124,11 @@ public static class ControlsList {
                     TipNow = s => s.BoxReady ? CoverTexts.SetBoxNowTip : CoverTexts.SetNowTip, AlsoSays = [CoverTexts.SetNow, CoverTexts.SetBoxNow],
                 },
             ]),
-            new(ViewerTexts.RowScene, [B("sceneBack", ViewerTexts.PreviousScene), B("sceneForward", ViewerTexts.NextScene)], Motion),
+            new(ViewerTexts.RowScene, [
+                B("sceneBack", ViewerTexts.PreviousScene),
+                B("sceneForward", ViewerTexts.NextScene),
+                B("sharpFrame", SharpFrameTexts.MenuOpen, stays: false, once: true, tip: SharpFrameTexts.MenuOpenTip, enabled: IsVideo, key: ""),
+            ], Motion),
             // One line (it wraps where the window is narrow).
             new(ViewerTexts.RowPart, [
                 Cycled(B("partStart", ViewerTexts.Start, once: true)), Cycled(B("partEnd", ViewerTexts.End, once: true)),

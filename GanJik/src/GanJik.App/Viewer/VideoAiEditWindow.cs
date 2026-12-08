@@ -73,6 +73,10 @@ public sealed class VideoAiEditWindow : AppWindow {
     readonly Button apiOpenSettingsBtn;
 
     readonly TextBlock errorText;
+    // Second-click confirmation before sending a clip to an external API.
+    Border? apiConfirmCard;
+    TextBlock? apiConfirmCostText, apiConfirmTransferText;
+    bool apiConfirmed;
     readonly Button previewFrameBtn, enqueueBtn;
 
     public VideoAiEditWindow(
@@ -372,6 +376,38 @@ public sealed class VideoAiEditWindow : AppWindow {
 
         enqueueBtn = AccentBtn(VideoAiTexts.EnqueueBtn.Now, EnqueueAndClose);
         var closeBtn = SmallBtn(VideoAiTexts.CloseBtn.Now, Close);
+
+        apiConfirmCostText = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+        apiConfirmTransferText = new TextBlock { FontSize = 12.5, TextWrapping = TextWrapping.Wrap };
+        apiConfirmCard = new Border {
+            IsVisible = false,
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 10),
+            BorderThickness = new Thickness(1),
+            BorderBrush = BrushOf("Border"),
+            Background = BrushOf("Surface"),
+            Child = new StackPanel {
+                Spacing = 5,
+                Children = {
+                    new TextBlock { Text = PhotoAiTexts.ConfirmTitle.Now, FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap },
+                    apiConfirmCostText,
+                    apiConfirmTransferText,
+                    new WrapPanel {
+                        ItemSpacing = 8,
+                        LineSpacing = 6,
+                        Margin = new Thickness(0, 4, 0, 0),
+                        Children = {
+                            AccentBtn(PhotoAiTexts.ConfirmProceed.Now, () => {
+                                apiConfirmCard!.IsVisible = false;
+                                apiConfirmed = true;
+                                try { EnqueueAndClose(); } finally { apiConfirmed = false; }
+                            }),
+                            SmallBtn(PhotoAiTexts.ModelCancel.Now, () => apiConfirmCard!.IsVisible = false),
+                        },
+                    },
+                },
+            },
+        };
         var rightFooter = new Border {
             BorderThickness = new Thickness(0, 1, 0, 0),
             BorderBrush = BrushOf("Border"),
@@ -380,6 +416,7 @@ public sealed class VideoAiEditWindow : AppWindow {
                 Spacing = 6,
                 Children = {
                     previewFrameBtn,
+                    apiConfirmCard,
                     new StackPanel {
                         Orientation = Orientation.Horizontal,
                         HorizontalAlignment = HorizontalAlignment.Right,
@@ -671,6 +708,7 @@ public sealed class VideoAiEditWindow : AppWindow {
     }
 
     void UpdateRangeAndApiUi() {
+        if (apiConfirmCard != null) apiConfirmCard.IsVisible = false;
         var (s, e, valid) = ReadEffectiveRange();
         double clipSec = valid ? Math.Max(0.1, e - s) : 0;
         rangeSummaryText.Text = valid
@@ -687,13 +725,18 @@ public sealed class VideoAiEditWindow : AppWindow {
         // >30 seconds cost-bomb safety banner
         apiLongWarnBanner.IsVisible = clipSec > 30.0;
 
+        var (sizeStr, costStr, provName) = ApiEstimate(cfg, clipSec, ready);
+        apiCostText.Text = VideoAiTexts.ApiCostSummary.Format(sizeStr, costStr, provName);
+    }
+
+    (string Size, string Cost, string Provider) ApiEstimate(ImageEditApiConfig cfg, double clipSec, bool ready) {
         long estBytes = durationSec > 0 && sourceFileBytes > 0
             ? (long)Math.Max(256 * 1024, sourceFileBytes * (clipSec / durationSec))
             : (long)(clipSec * 600 * 1024);
-        string sizeStr = LocalAiModels.FormatBytes(estBytes);
-        string costStr = ImageEditApiClient.EstimateVideoCost(cfg, clipSec);
-        string provName = ready ? cfg.ProviderDisplayName : "fal.ai / Replicate";
-        apiCostText.Text = VideoAiTexts.ApiCostSummary.Format(sizeStr, costStr, provName);
+        return (
+            LocalAiModels.FormatBytes(estBytes),
+            ImageEditApiClient.EstimateVideoCost(cfg, clipSec),
+            ready ? cfg.ProviderDisplayName : "fal.ai / Replicate");
     }
 
     async Task DownloadLamaAsync(Action? afterDownload = null) {
@@ -762,6 +805,16 @@ public sealed class VideoAiEditWindow : AppWindow {
                 ShowError(VideoAiTexts.ApiNeedSetup.Now);
                 return;
             }
+        }
+
+        // External API: show what will be sent, where, and the estimated cost, and wait for a second click.
+        if (apiCfg != null && !apiConfirmed) {
+            var (sizeStr, costStr, provName) = ApiEstimate(apiCfg, Math.Max(0.1, e - s), ready: true);
+            apiConfirmCostText!.Text = PhotoAiTexts.ConfirmCost.Format(costStr);
+            apiConfirmTransferText!.Text = VideoAiTexts.ConfirmTransfer.Format(TimeText.Length(Math.Max(0.1, e - s) * 1000), sizeStr, provName);
+            errorText.IsVisible = false;
+            apiConfirmCard!.IsVisible = true;
+            return;
         }
 
         var req = new VideoEraseJobRequest {

@@ -14,7 +14,14 @@
     <!-- The code is written so that it also runs compiled ahead of time (no reflection, generated COM and JSON). -->
     <GanJikAot Condition="'$(GanJikAot)'==''">true</GanJikAot>
     <DefineConstants Condition="'$(PersonalBuild)'=='true'">$(DefineConstants);PERSONAL_BUILD</DefineConstants>
+    <!-- Source paths written into the program (the file names an error note gives) start at /_/ instead of the
+         folder on the PC that built it. Only the file name part is ever read (ErrorLog, IoGuard). -->
+    <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
   </PropertyGroup>
+  <ItemGroup>
+    <!-- The native program names its debug file by file name only, not by the folder it was built in. -->
+    <LinkerArg Include="/PDBALTPATH:%_PDB%" />
+  </ItemGroup>
   <PropertyGroup Condition="$(MSBuildProjectDirectory.Contains('\src\')) And '$(GanJikAot)'=='true'">
     <IsAotCompatible>true</IsAotCompatible>
   </PropertyGroup>

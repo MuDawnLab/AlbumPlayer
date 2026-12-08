@@ -504,7 +504,35 @@ public static class AiClient {
         if (config.Provider == AppSettings.AiChatGpt) {
             return await SendChatGptResponsesAsync(config, systemPrompt, userPrompt, timeoutSeconds, null, null, ct).ConfigureAwait(false);
         }
-        return await SendStandardAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback: true).ConfigureAwait(false);
+        return await SendStandardAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback: true, omitTemperature: false).ConfigureAwait(false);
+    }
+
+    static bool IsTemperatureError(string body) {
+        if (string.IsNullOrWhiteSpace(body)) return false;
+        if (!body.Contains("temperature", StringComparison.OrdinalIgnoreCase)) return false;
+        return body.Contains("deprecated", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("not supported", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("unsupported", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("cannot", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("invalid", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("only the default", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("not allowed", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("does not support", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("unrecognized", StringComparison.OrdinalIgnoreCase);
+    }
+
+    static bool ShouldOmitAnthropicTemperature(string model, string effort) {
+        if (effort.Length > 0) return true;
+        if (string.IsNullOrWhiteSpace(model)) return false;
+        return model.Contains("-4-7", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("-4.7", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("-5-", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("-5.", StringComparison.OrdinalIgnoreCase)
+            || model.EndsWith("-5", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("claude-5", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("claude-opus-5", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("claude-sonnet-5", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("claude-haiku-5", StringComparison.OrdinalIgnoreCase);
     }
 
     static async Task<AiResult> SendStandardAsync(
@@ -515,16 +543,22 @@ public static class AiClient {
         int timeoutSeconds,
         CancellationToken ct,
         int? maxTokens,
-        bool allowEffortFallback) {
+        bool allowEffortFallback,
+        bool omitTemperature) {
         try {
             using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
             using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 600)) };
-            using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: false);
+            using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: false, omitTemperature: omitTemperature);
             using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
-                if (allowEffortFallback && response.StatusCode == HttpStatusCode.BadRequest && config.EffectiveEffort.Length > 0) {
-                    return await SendStandardAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback: false).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.BadRequest) {
+                    if (!omitTemperature && IsTemperatureError(body)) {
+                        return await SendStandardAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback, omitTemperature: true).ConfigureAwait(false);
+                    }
+                    if (allowEffortFallback && config.EffectiveEffort.Length > 0) {
+                        return await SendStandardAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback: false, omitTemperature).ConfigureAwait(false);
+                    }
                 }
                 bool transient = response.StatusCode is HttpStatusCode.TooManyRequests
                     or HttpStatusCode.BadGateway
@@ -575,7 +609,7 @@ public static class AiClient {
         if (config.Provider == AppSettings.AiChatGpt) {
             return await SendChatGptResponsesAsync(config, systemPrompt, userPrompt, timeoutSeconds, onReasoningDelta, onContentDelta, ct).ConfigureAwait(false);
         }
-        return await SendStandardStreamingAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback: true).ConfigureAwait(false);
+        return await SendStandardStreamingAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback: true, omitTemperature: false).ConfigureAwait(false);
     }
 
     static async Task<AiResult> SendStandardStreamingAsync(
@@ -588,7 +622,8 @@ public static class AiClient {
         Action<string>? onReasoningDelta,
         Action<string>? onContentDelta,
         CancellationToken ct,
-        bool allowEffortFallback) {
+        bool allowEffortFallback,
+        bool omitTemperature) {
         int totalSec = Math.Clamp(timeoutSeconds, 30, 600);
         const int IdleReadSeconds = 180;
         try {
@@ -596,12 +631,17 @@ public static class AiClient {
             totalCts.CancelAfter(TimeSpan.FromSeconds(totalSec));
             using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
             using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
-            using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: true);
+            using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: true, omitTemperature: omitTemperature);
             using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, totalCts.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
                 string errBody = await response.Content.ReadAsStringAsync(totalCts.Token).ConfigureAwait(false);
-                if (allowEffortFallback && response.StatusCode == HttpStatusCode.BadRequest && config.EffectiveEffort.Length > 0) {
-                    return await SendStandardStreamingAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback: false).ConfigureAwait(false);
+                if (response.StatusCode == HttpStatusCode.BadRequest) {
+                    if (!omitTemperature && IsTemperatureError(errBody)) {
+                        return await SendStandardStreamingAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback, omitTemperature: true).ConfigureAwait(false);
+                    }
+                    if (allowEffortFallback && config.EffectiveEffort.Length > 0) {
+                        return await SendStandardStreamingAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback: false, omitTemperature).ConfigureAwait(false);
+                    }
                 }
                 bool transient = response.StatusCode is HttpStatusCode.TooManyRequests
                     or HttpStatusCode.BadGateway
@@ -752,7 +792,7 @@ public static class AiClient {
         }
     }
 
-    static HttpRequestMessage BuildRequest(AiConfig config, string systemPrompt, string userPrompt, bool jsonMode, int? maxTokens = null, bool stream = false) {
+    static HttpRequestMessage BuildRequest(AiConfig config, string systemPrompt, string userPrompt, bool jsonMode, int? maxTokens = null, bool stream = false, bool omitTemperature = false) {
         string model = config.EffectiveModel;
         if (config.Provider == AppSettings.AiGemini) {
             string action = stream ? "streamGenerateContent?alt=sse" : "generateContent";
@@ -786,7 +826,7 @@ public static class AiClient {
                 w.WriteEndArray();
                 w.WritePropertyName("generationConfig");
                 w.WriteStartObject();
-                w.WriteNumber("temperature", 0.2);
+                if (!omitTemperature) w.WriteNumber("temperature", 0.2);
                 if (maxTokens is > 0) w.WriteNumber("maxOutputTokens", maxTokens.Value);
                 if (jsonMode) w.WriteString("responseMimeType", "application/json");
                 if (config.EffectiveEffort.Length > 0) {
@@ -808,11 +848,12 @@ public static class AiClient {
             req.Headers.Add("x-api-key", config.ApiKey);
             req.Headers.Add("anthropic-version", "2023-06-01");
             int tokens = maxTokens is > 0 ? maxTokens.Value : 8192;
+            bool skipAnthropicTemp = omitTemperature || ShouldOmitAnthropicTemperature(model, config.EffectiveEffort);
             byte[] json = WriteJson(w => {
                 w.WriteStartObject();
                 w.WriteString("model", model);
                 w.WriteNumber("max_tokens", tokens);
-                w.WriteNumber("temperature", 0.2);
+                if (!skipAnthropicTemp) w.WriteNumber("temperature", 0.2);
                 if (stream) w.WriteBoolean("stream", true);
                 if (!string.IsNullOrWhiteSpace(systemPrompt)) w.WriteString("system", systemPrompt);
                 if (config.EffectiveEffort.Length > 0) {
@@ -852,11 +893,11 @@ public static class AiClient {
         }
         bool openAiReasoning = config.Provider == AppSettings.AiOpenAi && IsOpenAiReasoningModel(model);
         bool deepSeekReasoning = config.Provider == AppSettings.AiDeepSeek && IsReasoningModel(config.Provider, model);
-        bool omitTemperature = openAiReasoning || deepSeekReasoning;
+        bool skipOpenAiTemp = omitTemperature || openAiReasoning || deepSeekReasoning;
         byte[] openJson = WriteJson(w => {
             w.WriteStartObject();
             w.WriteString("model", model);
-            if (!omitTemperature) w.WriteNumber("temperature", 0.2);
+            if (!skipOpenAiTemp) w.WriteNumber("temperature", 0.2);
             if (maxTokens is > 0) {
                 if (openAiReasoning) w.WriteNumber("max_completion_tokens", maxTokens.Value);
                 else w.WriteNumber("max_tokens", maxTokens.Value);
@@ -900,28 +941,48 @@ public static class AiClient {
         return url + "/v1/chat/completions";
     }
 
-    static string EnsureHttpScheme(string url) {
+    /// <summary>
+    /// Adds a scheme to an address typed without one: plain http for this PC and the home network
+    /// (where local servers such as Ollama or LM Studio usually have no certificate), https for everything else.
+    /// Shared with <see cref="SttClient"/> so both kinds of server address follow the same rule.
+    /// </summary>
+    internal static string EnsureHttpScheme(string url) {
         if (url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) || url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
             return url;
         return (IsLocalHostAddress(url) ? "http://" : "https://") + url;
     }
 
-    static bool IsLocalHostAddress(string hostAndPath) {
+    internal static bool IsLocalHostAddress(string hostAndPath) {
         string authority = hostAndPath;
         int slash = authority.IndexOfAny(['/', '?', '#']);
         if (slash >= 0) authority = authority[..slash];
+        string host;
         if (authority.StartsWith('[')) {
             int close = authority.IndexOf(']');
-            string ipv6 = close > 0 ? authority[1..close] : authority;
-            return ipv6.Equals("::1", StringComparison.OrdinalIgnoreCase);
+            host = close > 0 ? authority[1..close] : authority[1..];
+        } else {
+            int colon = authority.IndexOf(':');
+            host = colon >= 0 ? authority[..colon] : authority;
         }
-        int colon = authority.IndexOf(':');
-        string host = colon >= 0 ? authority[..colon] : authority;
-        return host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
-            || host.Equals("127.0.0.1", StringComparison.Ordinal)
-            || host.StartsWith("127.", StringComparison.Ordinal)
-            || host.Equals("0.0.0.0", StringComparison.Ordinal)
-            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase);
+        if (host.Length == 0) return false;
+        if (host.Equals("localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase)
+            || host.EndsWith(".local", StringComparison.OrdinalIgnoreCase))
+            return true;
+        if (IPAddress.TryParse(host, out var ip)) {
+            if (IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.Any) || ip.Equals(IPAddress.IPv6Any)) return true;
+            if (ip.IsIPv4MappedToIPv6) ip = ip.MapToIPv4();
+            if (ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork) {
+                byte[] b = ip.GetAddressBytes();
+                return b[0] == 10                                  // 10.0.0.0/8
+                    || (b[0] == 172 && b[1] >= 16 && b[1] <= 31)   // 172.16.0.0/12
+                    || (b[0] == 192 && b[1] == 168)                // 192.168.0.0/16
+                    || (b[0] == 169 && b[1] == 254);               // 169.254.0.0/16 (link-local)
+            }
+            return ip.IsIPv6LinkLocal || ip.IsIPv6UniqueLocal;
+        }
+        // A name with no dot (another PC or a container on the home network) is never a public site.
+        return !host.Contains('.');
     }
 
     static byte[] WriteJson(Action<Utf8JsonWriter> write) {

@@ -467,7 +467,7 @@ public static partial class DuskCheck {
     // ---------------------------------------------------------------- 1, 30: full screen, minimized, and up again
 
     public static async Task FullMin() {
-        Say("== full screen, minimized and brought up again: still full screen? (1, 30 of the old fixes) ==");
+        Say("== full screen, minimized and brought up again: still full screen? ==");
         var video = await Task.Run(() => TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20));
         if (video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;
@@ -520,7 +520,7 @@ public static partial class DuskCheck {
     // ---------------------------------------------------------------- 11: the controls window's [End] and the repeat
 
     public static async Task PartEnd() {
-        Say("== the part's end marked from the controls window: it repeats from then on (11 of the old fixes) ==");
+        Say("== the part's end marked from the controls window: it repeats from then on ==");
         var video = await Task.Run(() => TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20));
         if (video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;
@@ -572,7 +572,7 @@ public static partial class DuskCheck {
     // ---------------------------------------------------------------- 315: how Korean letters are drawn at each monitor's scale
 
     public static async Task TextLook() {
-        Say("== the letters at each monitor's scale, to be looked at (315 of the old fixes) ==");
+        Say("== the letters at each monitor's scale, to be looked at ==");
         if (await NightCheck.Open() is not { } room) return;
         try {
             await Task.Run(() => { foreach (string name in new[] { "가족 여행 사진", "강아지 산책 영상", "졸업식 동영상 모음" }) Directory.CreateDirectory(Path.Combine(room.Media, name)); });
@@ -599,7 +599,7 @@ public static partial class DuskCheck {
     // ---------------------------------------------------------------- 111: the large view over a full-screen folder window
 
     public static async Task CoverFull() {
-        Say("== the large view over a full-screen folder window: maximized, full screen and back (111 of the talk) ==");
+        Say("== the large view over a full-screen folder window: maximized, full screen and back ==");
         var video = await Task.Run(() => TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20));
         if (video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;

@@ -26,11 +26,6 @@ namespace GanJik.Checks;
 public static class CoverFlowCheck {
     static Task<bool> Until(Func<bool> done, int ms = 10000) => MadeUp.Until(done, ms);
 
-    static string RealFolder() {
-        string? asked = Environment.GetEnvironmentVariable("GANJIK_REAL");
-        return !string.IsNullOrWhiteSpace(asked) ? asked : Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
-    }
-
     // Every file under a folder with its size and time: to see afterwards that nothing was touched.
     static string Fingerprint(string folder) => string.Join("\n", Directory.EnumerateFileSystemEntries(folder, "*", SearchOption.AllDirectories)
         .OrderBy(p => p, StringComparer.Ordinal)
@@ -105,7 +100,8 @@ public static class CoverFlowCheck {
     static bool About(double a, double b, double within) => Math.Abs(a - b) <= within;
 
     public static async Task Run() {
-        string real = RealFolder(), folder = Path.Combine(real, "download");
+        if (TestMedia.RealFolder() is not { } real) { Say("      (no sample media folder: skipped)"); return; }
+        string folder = Path.Combine(real, "download");
         Say("== step 4 from end to end with the test files of " + real + " (hidden windows, no sound) ==");
         string? ffmpeg = TestMedia.Ffmpeg(), ffprobe = TestMedia.Ffprobe();
         if (ffmpeg == null || ffprobe == null) { Fail("no FFmpeg in .ffmpeg\\bin"); return; }

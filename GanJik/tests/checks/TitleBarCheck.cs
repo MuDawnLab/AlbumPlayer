@@ -87,7 +87,7 @@ public static partial class TitleBarCheck {
     }
 
     public static async Task Run() {
-        Say("== the title bar after full screen (120 of the talk) ==");
+        Say("== the title bar after full screen ==");
         var video = await Task.Run(() => TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20));
         if (video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;

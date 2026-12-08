@@ -1469,6 +1469,7 @@ public sealed partial class ViewerWindow : AppWindow {
             case "aiLagDiagnose": OpenLagDiagnose(); break;
             case "photoUpscale": OpenUpscaleTool(); break;
             case "photoErase": OpenEraseTool(); break;
+            case "sharpFrame": OpenSharpFrameTool(); break;
             case "folderDown": foreach (var window in FolderWindows.Open_) window.WindowState = WindowState.Minimized; break;
             case "fullScreen": ToggleFullScreen(); break;
             case "album": OpenAlbum(); break;
@@ -1946,6 +1947,25 @@ public sealed partial class ViewerWindow : AppWindow {
             if (vol != null) driveKind = vol.Kind;
         }
         LagDiagnoseWindow.Open(this, AiAssistant.CollectLagInfo(status, driveKind, isNetwork));
+    }
+
+    internal void OpenSharpFrameTool(SharpFrameMode initialMode = SharpFrameMode.FindSharpest) {
+        controls?.Close();
+        var status = Status;
+        if (status.CoverView || status.Item is not { } item || !FileKinds.IsVideo(item.Path)) {
+            engine?.Say(SharpFrameTexts.VideoOnly.Now);
+            return;
+        }
+        string path = status.MadeView ?? item.Path;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var win = new SharpFrameWindow(
+            catalog,
+            path,
+            status.PositionMs,
+            ms => { if (!gone) engine?.GoToScene(ms); },
+            msg => { if (!gone) engine?.Say(msg); },
+            initialMode);
+        win.Show(this);
     }
 
     internal void OpenUpscaleTool() {

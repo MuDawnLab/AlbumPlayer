@@ -56,17 +56,10 @@ public static class RealFilesCheck {
         });
     }
 
-    static string Folder() {
-        string? asked = Environment.GetEnvironmentVariable("GANJIK_REAL");
-        if (!string.IsNullOrWhiteSpace(asked)) return asked;
-        // Default sibling sample media folder.
-        return Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
-    }
 
     public static async Task Run() {
-        string folder = Folder();
-        Say("== the large view with the test files of " + folder + " (hidden windows, no sound) ==");
-        if (!await Task.Run(() => Directory.Exists(folder))) { Fail("there is no such folder"); return; }
+        Say("== the large view with the sample media files (hidden windows, no sound) ==");
+        if (TestMedia.RealFolder() is not { } folder) { Say("      (no sample media folder: skipped)"); return; }
         string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string saves = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "real-saves");
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)

@@ -80,7 +80,7 @@ public readonly struct SearchTerms {
 /// <summary>
 /// Matching and formatting folders and files found by searching in the album window (188 &amp): splits on spaces for
 /// order-independent AND matching, ignores case and separators (-, _, ., spaces) on both sides ("abc123" or "abc 123"
-/// finds "ABC-123", "ABC_123", "ABC 123"; "한 지우" finds "한지우" and vice versa), formats drive + parent path under each
+/// finds "ABC-123", "ABC_123", "ABC 123"; "여름 휴가" finds "여름휴가" and vice versa), formats drive + parent path under each
 /// folder, and gathers the outermost connected folders for [View all found together]. Pure in-memory helpers; never
 /// touches a disk.
 /// </summary>

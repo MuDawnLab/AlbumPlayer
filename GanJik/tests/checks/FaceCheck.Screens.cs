@@ -52,6 +52,7 @@ public static partial class FaceCheck {
     /// sizes the person uses, Korean and English, light and dark.</summary>
     public static async Task Screens() {
         Say("== the window about faces ==");
+        if (TestMedia.RealFolder() == null) { Say("      (no sample media folder: skipped)"); return; }
         if (await NightCheck.Open() is not { } room) return;
         var catalog = room.Catalog;
         MadeCheck.OnlyOwnDrive(catalog, room.Data);

@@ -11,3 +11,5 @@ obj/
 /.mpv/
 /.jpeg/
 /.ai/
+# The sample media folder for checks on this PC (tests/checks/TestMedia.cs RealFolder)
+/.real-media.txt

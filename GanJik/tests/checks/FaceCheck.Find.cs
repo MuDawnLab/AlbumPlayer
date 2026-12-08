@@ -17,7 +17,7 @@ public static partial class FaceCheck {
 
     /// <summary>Pictures of four people (and of cats, dogs and a tram): every kind of file there is, cut out of the Pexels files.</summary>
     internal static void Media(string media, string ffmpeg) {
-        string real = Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
+        string real = TestMedia.RealFolder() ?? throw new DirectoryNotFoundException("No sample media folder (GANJIK_REAL or .real-media.txt).");
         var scenes = Scenes().ToDictionary(f => Path.GetFileNameWithoutExtension(f));
         string trip = Path.Combine(media, "안쪽"), noTile = Path.Combine(media, "칸 그림 없음");
         foreach (string folder in new[] { media, trip, noTile }) Directory.CreateDirectory(folder);
@@ -124,6 +124,7 @@ public static partial class FaceCheck {
     /// are missing, drives that are away, moving, renaming, changed files, thumbnails made later, deleting everything.</summary>
     public static async Task Find() {
         Say("== looking for faces ==");
+        if (TestMedia.RealFolder() == null) { Say("      (no sample media folder: skipped)"); return; }
         if (await NightCheck.Open() is not { } room) return;
         var catalog = room.Catalog;
         MadeCheck.OnlyOwnDrive(catalog, room.Data);

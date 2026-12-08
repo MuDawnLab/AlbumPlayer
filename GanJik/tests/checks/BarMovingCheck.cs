@@ -21,7 +21,7 @@ public static class BarMovingCheck {
     const int BracketLeft = 0xDB;
 
     public static async Task Run() {
-        Say("== [Make a GIF] in the large view: its key, a thumbnail's menu (108 of the talk) ==");
+        Say("== [Make a GIF] in the large view: its key, a thumbnail's menu ==");
         Keys();
         var made = await Task.Run(() => (Video: TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20), Photo: TestMedia.Photo("night-photo.jpg", 1600, 1200, 7)));
         if (made.Video == null) { Fail("no test video"); return; }

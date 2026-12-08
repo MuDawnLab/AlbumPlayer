@@ -17,6 +17,27 @@ public static class TestMedia {
 
     public static string Folder => Path.Combine(Root(), "out", "test-media");
 
+    /// <summary>
+    /// The folder of sample videos and photos kept on this PC for checks that need real files (not in the repository).
+    /// Named by the GANJIK_REAL environment variable, or else by the first line of GanJik\.real-media.txt (a file kept
+    /// out of the repository, so no one's own folder is written into the source). Null when neither names a folder
+    /// that is there: the checks that need it then skip.
+    /// </summary>
+    public static string? RealFolder() {
+        string? asked = Environment.GetEnvironmentVariable("GANJIK_REAL");
+        if (string.IsNullOrWhiteSpace(asked)) {
+            string note = Path.Combine(Root(), ".real-media.txt");
+            if (File.Exists(note)) asked = File.ReadLines(note).Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        }
+        return !string.IsNullOrWhiteSpace(asked) && Directory.Exists(asked) ? Path.GetFullPath(asked) : null;
+    }
+
+    /// <summary>One file in <see cref="RealFolder"/>, or null when the folder or the file is not there.</summary>
+    public static string? RealFile(string name) {
+        string? path = RealFolder() is { } folder ? Path.Combine(folder, name) : null;
+        return path != null && File.Exists(path) ? path : null;
+    }
+
     public static string? Ffmpeg() {
         string exe = Path.Combine(Root(), ".ffmpeg", "bin", "ffmpeg.exe");
         return File.Exists(exe) ? exe : null;

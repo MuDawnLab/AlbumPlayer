@@ -56,6 +56,8 @@ public static class Startup {
                 catch (Exception problem) { ErrorLog.Quiet(problem); await Task.Delay(700).ConfigureAwait(false); }
             }
         }
+        // Apply any staged full backup restore atomically before LibraryStore, CacheStore, or FaceStore opens any file.
+        BackupEngine.ApplyPendingFullRestore(paths);
         var library = new LibraryStore(paths.LibraryDb);
         var cache = new CacheStore(paths.CacheDb);
         var state = await library.Opened.ConfigureAwait(false);

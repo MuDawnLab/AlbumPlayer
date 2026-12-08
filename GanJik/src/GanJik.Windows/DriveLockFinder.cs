@@ -36,6 +36,9 @@ public sealed record DriveBlocker {
     /// <summary>Folder path, executable path, or share detail.</summary>
     public string Detail { get; init; } = "";
     public int ProcessId { get; init; }
+    /// <summary>When the process was started, read when it was found; null if Windows would not say.
+    /// A process id can be handed to a new program once the old one ends, so close and kill check this first.</summary>
+    public DateTime? ProcessStartTime { get; init; }
     public nint WindowHandle { get; init; }
     public bool CanClose { get; init; }
     public bool NeedsAdmin { get; init; }
@@ -134,7 +137,8 @@ public static partial class DriveLockFinder {
     }
 
     /// <summary>Politely asks a non-protected app process to close and waits up to 2 seconds.</summary>
-    public static async Task<CloseProcessResult> TryCloseProcessAsync(int pid, CancellationToken ct = default) {
+    public static async Task<CloseProcessResult> TryCloseProcessAsync(DriveBlocker blocker, CancellationToken ct = default) {
+        int pid = blocker.ProcessId;
         if (pid <= 4 || pid == Environment.ProcessId) return CloseProcessResult.Protected;
         Process proc;
         try { proc = Process.GetProcessById(pid); }
@@ -144,6 +148,8 @@ public static partial class DriveLockFinder {
         using (proc) {
             try {
                 if (proc.HasExited) return CloseProcessResult.Closed;
+                // The program that was found has already ended and another one now has its id: leave that one alone.
+                if (!SameProcess(proc, blocker)) return CloseProcessResult.Closed;
                 if (IsProtectedProcess(pid, proc.ProcessName)) return CloseProcessResult.Protected;
                 if (!proc.CloseMainWindow()) {
                     // Process has no main window (background/console app) — still running until user confirms force kill.
@@ -167,7 +173,8 @@ public static partial class DriveLockFinder {
     }
 
     /// <summary>Force-terminates a non-protected app process after explicit user confirmation.</summary>
-    public static CloseProcessResult ForceKillProcess(int pid) {
+    public static CloseProcessResult ForceKillProcess(DriveBlocker blocker) {
+        int pid = blocker.ProcessId;
         if (pid <= 4 || pid == Environment.ProcessId) return CloseProcessResult.Protected;
         Process proc;
         try { proc = Process.GetProcessById(pid); }
@@ -177,6 +184,8 @@ public static partial class DriveLockFinder {
         using (proc) {
             try {
                 if (proc.HasExited) return CloseProcessResult.Closed;
+                // The program that was found has already ended and another one now has its id: leave that one alone.
+                if (!SameProcess(proc, blocker)) return CloseProcessResult.Closed;
                 if (IsProtectedProcess(pid, proc.ProcessName)) return CloseProcessResult.Protected;
                 proc.Kill(entireProcessTree: false);
                 proc.WaitForExit(1500);
@@ -189,6 +198,23 @@ public static partial class DriveLockFinder {
                 return CloseProcessResult.Failed;
             }
         }
+    }
+
+    /// <summary>
+    /// Whether the running process with this id is still the one that was found: same start time when it was known,
+    /// otherwise the same program name.
+    /// </summary>
+    static bool SameProcess(Process proc, DriveBlocker blocker) {
+        if (blocker.ProcessStartTime is { } started) {
+            DateTime now;
+            try { now = proc.StartTime; } catch { return false; }
+            return now == started;
+        }
+        return string.Equals(proc.ProcessName, blocker.Name, StringComparison.OrdinalIgnoreCase);
+    }
+
+    static DateTime? StartTimeOf(Process proc) {
+        try { return proc.StartTime; } catch { return null; }
     }
 
     /// <summary>
@@ -301,11 +327,13 @@ public static partial class DriveLockFinder {
                 string procName = "";
                 string exePath = rawName;
                 bool alive = false;
+                DateTime? startedAt = null;
                 try {
                     using var proc = Process.GetProcessById(pid);
                     if (!proc.HasExited) {
                         alive = true;
                         procName = proc.ProcessName;
+                        startedAt = StartTimeOf(proc);
                         try {
                             if (proc.MainModule?.FileName is { Length: > 0 } modPath) exePath = modPath;
                         } catch { }
@@ -335,6 +363,7 @@ public static partial class DriveLockFinder {
                     Name = procName,
                     Detail = exePath,
                     ProcessId = pid,
+                    ProcessStartTime = startedAt,
                     CanClose = !isProtected,
                 });
             }

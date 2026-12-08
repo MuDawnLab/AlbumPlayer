@@ -224,11 +224,10 @@ public static class SimilarRealChecks {
 
     /// <summary>The person's test files, read only, and a few made-up copies of them beside.</summary>
     public static async Task Real() {
-        Say("== similar photos with the files of 사진\\테스트 파일 (read only) ==");
+        Say("== similar photos with the sample media files (read only) ==");
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
-        string real = Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
-        if (!Directory.Exists(real)) { Say("      (no 사진\\테스트 파일: skipped)"); return; }
+        if (TestMedia.RealFolder() is not { } real) { Say("      (no sample media folder: skipped)"); return; }
         string? ffmpeg = TestMedia.Ffmpeg();
         string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "similar-real-" + Guid.NewGuid().ToString("N")[..8]);
         string extra = Path.Combine(root, "사본");

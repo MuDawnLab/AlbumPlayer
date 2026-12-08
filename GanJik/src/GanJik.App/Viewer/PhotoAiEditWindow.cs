@@ -307,12 +307,18 @@ public sealed class PhotoAiEditWindow : AppWindow {
     void LoadSourceImage() {
         try {
             if (File.Exists(sourcePath)) sourceFileBytes = new FileInfo(sourcePath).Length;
-            using var decoded = SKBitmap.Decode(sourcePath);
-            if (decoded == null) {
+            using var codec = SKCodec.Create(sourcePath);
+            using var raw = codec == null ? null : SKBitmap.Decode(codec);
+            if (raw == null) {
                 statusText.Text = PhotoAiTexts.PhotoOnly.Now;
                 runBtn.IsEnabled = false;
                 return;
             }
+            // A photo saved lying on its side says so in its header: turn it upright here as the viewer does,
+            // so the AI sees, and the saved result keeps, the same direction the user sees.
+            var origin = codec!.EncodedOrigin;
+            using var turned = origin is SKEncodedOrigin.TopLeft or SKEncodedOrigin.Default ? null : CoverRender.Upright(raw, origin);
+            var decoded = turned ?? raw;
             if (decoded.ColorType == SKColorType.Bgra8888) {
                 sourceSk = decoded.Copy();
             } else {

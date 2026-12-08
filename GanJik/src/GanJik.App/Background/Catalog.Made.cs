@@ -1,6 +1,7 @@
 using System.IO;
 using GanJik.Core;
 using GanJik.Data;
+using GanJik.Files;
 using GanJik.Windows;
 
 namespace GanJik.App.Background;
@@ -118,13 +119,19 @@ public sealed partial class Catalog {
         return now.Made.ByItem(item.Id) is { Tied: true } row && now.Item(row.SourceItemId) is { } source ? (row, source) : null;
     }
 
-    /// <summary>Checks usable made files on their drives' background lines; any whose drive is mounted yet the file is
-    /// gone from disk is recorded as missing so it leaves the screen and does not come back as an empty tile.</summary>
+    /// <summary>
+    /// Looks behind, on each drive's own line, whether the usable made files are still where their records say, with the same
+    /// look as the originals get (<see cref="OriginalFinder.Check"/>): a file renamed or moved on its drive is followed, one
+    /// saved again where it is keeps its record, and only one that Windows itself says is not there, on the very drive its
+    /// record names, is written down as missing so it leaves the screen. Nothing is concluded while the drives are only
+    /// assumed to be where they were last seen (the start), while the file queue is at work (a file it moves is not gone),
+    /// or for a place on the network (a moment's error there looks like a missing file).
+    /// </summary>
     public void CheckMadeMissing(IReadOnlyList<MadeFile> files) {
-        if (closed || files.Count == 0) return;
+        if (closed || !canWrite || files.Count == 0 || drives.Count == 0 || this.files?.Busy == true) return;
         var toCheck = new List<(long ItemId, string Path)>();
         foreach (var file in files) {
-            if (!file.Usable || file.Item is not { Id: > 0 } item || file.Path is not { Length: > 0 } path) continue;
+            if (!file.Usable || file.Item is not { Id: > 0 } item || item.Place.IsNetwork || file.Path is not { Length: > 0 } path) continue;
             toCheck.Add((item.Id, path));
         }
         if (toCheck.Count == 0) return;
@@ -132,47 +139,22 @@ public sealed partial class Catalog {
             var batch = group.ToList();
             string sample = batch[0].Path;
             _ = Disk.Run(sample, WorkRank.Behind, () => {
-                if (closed) return;
-                var missing = new List<long>();
                 foreach (var (itemId, path) in batch) {
-                    if (closed) return;
-                    // Guard against a drive that was just unplugged before the volume table noticed.
-                    string? root = Path.GetPathRoot(path);
-                    if (string.IsNullOrEmpty(root) || !Directory.Exists(root)) {
-                        VolumeQueues.Unanswered();
-                        continue;
+                    if (closed || drives.Count == 0 || this.files?.Busy == true) return;
+                    var now = model;
+                    if (now.Item(itemId) is not { RecycledUtc: 0, MissingSinceUtc: 0 } item || item.Place.IsNetwork) continue;
+                    try {
+                        var check = OriginalFinder.Check(item, now.Volumes);
+                        if (check.State == OriginalState.DriveAway) continue;
+                        // Missing only when Windows says the folder is there without this file, on the disk the record names.
+                        if (check.State == OriginalState.Missing && (!FileIdentity.CertainlyGone(path) || !SameVolumeNow(path, item.Place))) continue;
+                        OriginalFinder.Note(library, this, check).GetAwaiter().GetResult();
+                    } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException) {
+                        ErrorLog.Quiet(problem);
                     }
-                    if (!File.Exists(path)) missing.Add(itemId);
                 }
-                if (missing.Count > 0) NoteMadeMissing(missing);
             });
         }
-    }
-
-    void NoteMadeMissing(IReadOnlyList<long> itemIds) {
-        if (closed || itemIds.Count == 0) return;
-        long since = Clock.NowUtc();
-        if (!canWrite) {
-            Swap(m => MarkMissingInModel(m, itemIds, since));
-            return;
-        }
-        OnRecordsLine(async () => {
-            var still = new List<long>(itemIds.Count);
-            var now = model;
-            foreach (long id in itemIds)
-                if (now.Item(id) is { RecycledUtc: 0, MissingSinceUtc: 0 }) still.Add(id);
-            if (still.Count == 0) return;
-            await library.NoteItemsMissing(still, since).ConfigureAwait(false);
-            Swap(m => MarkMissingInModel(m, still, since));
-        });
-    }
-
-    static LibraryModel MarkMissingInModel(LibraryModel m, IReadOnlyList<long> itemIds, long since) {
-        var updated = new List<ItemRecord>(itemIds.Count);
-        foreach (long id in itemIds)
-            if (m.Item(id) is { RecycledUtc: 0, MissingSinceUtc: 0 } current)
-                updated.Add(current with { MissingSinceUtc = since });
-        return updated.Count > 0 ? m.WithItems(updated) : m;
     }
 
     /// <summary>Where a record's file is now, for a line of text: its path, or the name of the drive that is not plugged in.</summary>

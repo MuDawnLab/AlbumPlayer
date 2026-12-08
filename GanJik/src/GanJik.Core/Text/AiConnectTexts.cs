@@ -18,11 +18,11 @@ public static class AiConnectTexts {
         "구독 중이라면 남는 API 크레딧이 있을 수 있어요",
         "You may already have API credits from your subscription");
     public static readonly LocalText CreditsGemini = new(
-        "Google AI Pro · Ultra (제미나이 구독): Pro는 매달 $10, Ultra는 매달 $40~$100 상당의 Google Cloud / Gemini API 크레딧이 제공돼요(Google Developer Program 연동과 결제 계정 설정이 필요해요). 한 달이 지나도 사라지지 않고 쌓이며(이월), 각 월별 크레딧은 발급일로부터 12개월 동안 유효하고 먼저 만료되는 것부터 자동으로 쓰여요.",
-        "Google AI Pro / Ultra (Gemini): Pro includes $10/month and Ultra includes $40–$100/month in Google Cloud / Gemini API credits (requires linking Google Developer Program and setting up a billing account). Unused credits roll over instead of expiring each month; each monthly credit stays valid for 12 months from issue and the earliest-expiring credits are used first.");
+        "Google AI Pro · Ultra (제미나이 구독): Pro는 매달 $10, Ultra는 요금제에 따라 다른 금액의 Google Cloud 크레딧을 받아요. 받으려면 Google Developer Program 프로필과 결제 계정이 있어야 하고, Gemini API에 쓰려면 결제 계정에 $5 이상을 미리 넣어 두어야 해요. 매달 받은 크레딧은 받은 날부터 12개월 동안 쓸 수 있고, 먼저 끝나는 것부터 쓰여요.",
+        "Google AI Pro / Ultra (Gemini): Pro comes with $10 of Google Cloud credits a month; with Ultra the amount depends on the plan. You need a Google Developer Program profile and a billing account to get them, and a prepaid balance of at least $5 to use them for the Gemini API. Each month's credits can be used for 12 months from the day you get them, and the ones that expire first are used first.");
     public static readonly LocalText CreditsClaude = new(
-        "Claude Max · Team (클로드 구독): 일반 Claude Pro에는 포함되지 않고, Claude Max($100/월) 같은 상위 플랜에 월간 프로모션 API 크레딧이 제공돼요. 이월되지 않고 결제 주기(매달)가 끝나면 남은 크레딧은 사라져요. 잔액과 만료일은 Claude Console › Settings › Billing › Promotional credits에서 볼 수 있어요.",
-        "Claude Max / Team (Claude): Not included in standard Claude Pro, but higher plans such as Claude Max ($100/month) include monthly promotional API credits. They do not roll over and expire at the end of each billing cycle. Check your balance and expiration date in Claude Console › Settings › Billing › Promotional credits.");
+        "Claude Max · Ultra · Team (클로드 구독): 매달 API 크레딧을 받아요. Max는 $100, Ultra는 $200, Team은 좌석마다 Standard $20·Premium $100이고 합쳐서 최대 $500이에요. Pro·Free·Enterprise에는 없어요. 쓰지 않은 크레딧은 결제 주기가 끝나면 사라지고 다음 달로 넘어가지 않아요. claude.ai의 Settings › Billing에서 API credits를 받고(Team은 Organization settings › Billing), 잔액과 만료일은 Claude Console의 Billing 페이지에 있는 Promotional credits에서 볼 수 있어요.",
+        "Claude Max / Ultra / Team (Claude): these plans come with API credits every month: Max $100, Ultra $200, and Team $20 per Standard seat or $100 per Premium seat, up to $500 in all. Pro, Free and Enterprise do not include them. Credits you don't use expire at the end of the billing cycle and do not carry over. Claim them in claude.ai under Settings › Billing › API credits (Team: Organization settings › Billing), and see the balance and expiry date under Promotional credits on the Billing page of the Claude Console.");
     public static readonly LocalText CreditsPolicyNote = new(
         "각 회사의 프로모션 정책과 제공 금액은 바뀔 수 있으니, 본인 콘솔에서 실제 잔액과 만료일을 먼저 확인해 주세요.",
         "Promotional policies and credit amounts can change, so check your own console for your current balance and expiration date.");
@@ -46,9 +46,15 @@ public static class AiConnectTexts {
     public static readonly LocalText UseDefault = new("기본값 쓰기", "Use default");
     public static readonly LocalText RecommendedBadge = new("{0} (추천)", "{0} (Recommended)");
     public static readonly LocalText LoadModels = new("내 키로 모델 불러오기", "Load models with my key");
+    public static readonly LocalText RefreshModels = new("새로고침", "Refresh");
+    public static readonly LocalText ManualModelInput = new("직접 입력", "Type manually");
+    public static readonly LocalText HideManualInput = new("입력 칸 숨기기", "Hide manual input");
     public static readonly LocalText LoadingModels = new("사용 가능한 모델 목록을 불러오는 중…", "Loading available models…");
     public static readonly LocalText ModelsLoaded = new("모델 {0}개를 불러왔어요. 아래에서 고르거나 직접 입력하세요.", "Loaded {0} models. Pick one below or type any model name.");
+    public static readonly LocalText ModelsLoadedCompact = new("모델 {0}개를 불러왔어요.", "Loaded {0} models.");
     public static readonly LocalText ModelPickHint = new("불러온 모델에서 고르기…", "Pick from loaded models…");
+    public static readonly LocalText ModelPickNeedKey = new("API 키를 저장하면 모델 목록이 자동으로 채워져요", "Save your API key to load models automatically");
+    public static readonly LocalText ModelPickChatGptHint = new("로그인하면 사용 가능한 모델이 자동으로 채워져요", "Sign in to load available models automatically");
     public static readonly LocalText ModelsNeedKey = new("API 키(또는 서버 주소)를 먼저 저장해 주세요.", "Please save an API key (or endpoint URL) first.");
     public static readonly LocalText ModelsEmpty = new("불러올 수 있는 모델이 없어요. 모델 이름을 직접 입력해 주세요.", "No available models were returned. Please type a model name directly.");
     public static readonly LocalText ModelsTimeout = new("모델 목록을 불러오는 데 시간이 너무 오래 걸렸어요(30초). 잠시 뒤 다시 시도하거나 모델 이름을 직접 입력해 주세요.", "Loading the model list timed out (30 s). Please try again in a moment or type a model name directly.");

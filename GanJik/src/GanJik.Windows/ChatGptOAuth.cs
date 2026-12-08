@@ -724,20 +724,32 @@ public static class ChatGptOAuth {
         return AiSecretStore.SaveKey(paths.ChatGptOAuthFile, json);
     }
 
+    static bool IsValidHostId(string value) {
+        if (value.StartsWith("urn:uuid:", StringComparison.Ordinal)) {
+            return Guid.TryParseExact(value.AsSpan(9), "D", out _);
+        }
+        if (value.StartsWith("urn:ietf:params:oauth:jwk-thumbprint:", StringComparison.Ordinal)) {
+            return value.Length > 37 && value.Length <= 128;
+        }
+        return false;
+    }
+
+    static string CreateHostId() => "urn:uuid:" + Guid.NewGuid().ToString("D");
+
     static string GetOrCreateHostId(AppPaths paths) {
         try {
             if (File.Exists(paths.ChatGptHostIdFile)) {
                 string existing = File.ReadAllText(paths.ChatGptHostIdFile, Encoding.UTF8).Trim();
-                if (existing.Length is >= 8 and <= 80) return existing;
+                if (IsValidHostId(existing)) return existing;
             }
-            string id = Guid.NewGuid().ToString("N");
+            string id = CreateHostId();
             string? dir = Path.GetDirectoryName(paths.ChatGptHostIdFile);
             if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
             File.WriteAllText(paths.ChatGptHostIdFile, id, Encoding.UTF8);
             return id;
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return Guid.NewGuid().ToString("N");
+            return CreateHostId();
         }
     }
 

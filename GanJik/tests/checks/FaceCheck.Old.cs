@@ -19,6 +19,7 @@ public static partial class FaceCheck {
     /// </summary>
     public static async Task Old() {
         Say("== the names of faces LoveMyShelf knows ==");
+        if (TestMedia.RealFolder() == null) { Say("      (no sample media folder: skipped)"); return; }
         if (!File.Exists(Maker)) { Fail("no OldMaker.exe: run tests\\oldapp\\build.ps1 first"); return; }
         if (await NightCheck.Open() is not { } room) return;
         var catalog = room.Catalog;

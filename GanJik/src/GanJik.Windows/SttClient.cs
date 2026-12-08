@@ -397,8 +397,7 @@ public static class SttClient {
     static string NormalizeSttEndpoint(string raw) {
         string url = (raw ?? "").Trim().TrimEnd('/');
         if (url.Length == 0) return "";
-        if (!url.StartsWith("http://", StringComparison.OrdinalIgnoreCase) && !url.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
-            url = "http://" + url;
+        url = AiClient.EnsureHttpScheme(url);
         if (url.EndsWith("/audio/transcriptions", StringComparison.OrdinalIgnoreCase)) return url;
         if (url.EndsWith("/v1", StringComparison.OrdinalIgnoreCase)) return url + "/audio/transcriptions";
         return url + "/v1/audio/transcriptions";

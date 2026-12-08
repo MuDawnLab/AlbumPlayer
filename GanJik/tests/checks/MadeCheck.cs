@@ -21,7 +21,7 @@ public static class MadeCheck {
     static Task<bool> Until(Func<bool> done, int ms = 15000) => MadeUp.Until(done, ms);
 
     public static async Task Run() {
-        Say("== new files tied to their original: the column at the left of the large view (65 of the talk) ==");
+        Say("== new files tied to their original: the column at the left of the large view ==");
         var media = await Task.Run(() => (Video: TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20), Photo: TestMedia.Photo("night-photo.jpg", 1600, 1200, 7)));
         if (media.Video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;
@@ -305,12 +305,12 @@ public static class MadeCheck {
     }
 
     /// <summary>
-    /// A tile dragged out of the album (306 of the old fixes): another program is handed the thumbnail's picture under the
+    /// A tile dragged out of the album: another program is handed the thumbnail's picture under the
     /// original's name and the moving pictures made from that original; a folder of the program still takes the original;
     /// the four choices of the setting; a tile without a thumbnail; the marks on a tile, and one of them pulled away.
     /// </summary>
     public static async Task Tiles() {
-        Say("== a tile dragged out hands over its thumbnail and its moving pictures (306 of the old fixes) ==");
+        Say("== a tile dragged out hands over its thumbnail and its moving pictures ==");
         var media = await Task.Run(() => (Video: TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20), Photo: TestMedia.Photo("night-photo.jpg", 1600, 1200, 7)));
         if (media.Video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;

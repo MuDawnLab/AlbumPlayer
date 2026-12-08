@@ -109,7 +109,7 @@ public sealed partial class OptionsWindow {
             T("버벅였을 때 무엇을 줄였는지 기억해 뒀다가, 같은 영상이나 같은 종류의 영상(크기, 1초에 몇 장, 형식이 같은 영상)을 다음에 열면 처음부터 그만큼 줄여서 틀어요. 끝까지 잘 나오면 잊어요.",
                 "What was lowered when it stuttered is remembered, and the same video, or one of the same kind (the same size, scenes a second and format), starts lowered that much the next time. Once one plays well to the end, it is forgotten."),
             T("기억하지 않아요. 열 때마다 원래대로 시작해요.", "Nothing is remembered. Every video starts as it is."));
-        kinds.Lines = [T("기억한 것은 이 컴퓨터에만 저장되고, 다른 노트북으로 옮기지 않아요.", "What is remembered stays on this computer and is not carried to another laptop.")];
+        kinds.Lines = [T("기억한 것은 이 컴퓨터에만 저장되고, 다른 컴퓨터로 옮기지 않아요.", "What is remembered stays on this computer and is not carried to another one.")];
         kinds.Shown = () => LightOn;
         kinds.Under = AppSettings.LightDrawing.Key;
         large.Add(kinds);

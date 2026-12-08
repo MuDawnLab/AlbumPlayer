@@ -107,6 +107,16 @@ public sealed class Watched {
         Quietly(library?.KeepWatched(files, pages));
         if (fewer) Cleared?.Invoke();
     }
+
+    /// <summary>Replaces in-memory viewed and resume records after merging a backup into library.sqlite.</summary>
+    public void Reload(IEnumerable<ViewedRecord> viewedItems, IEnumerable<ResumeRecord> resumeItems) {
+        IoGuard.AssertOnUi();
+        viewed.Clear();
+        viewed.AddRange(viewedItems);
+        resume.Clear();
+        foreach (var page in resumeItems) resume.TryAdd(page.Place, page);
+        Cleared?.Invoke();
+    }
 }
 
 /// <summary>
@@ -143,5 +153,15 @@ public sealed class AudioSyncStore {
         }
         if (!changed) return;
         library?.SetAudioSync(path, normalized, Clock.NowUtc()).ContinueWith(t => ErrorLog.Quiet(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
+    }
+
+    /// <summary>Replaces in-memory audio sync offsets after merging a backup into library.sqlite.</summary>
+    public void Reload(IEnumerable<(string Path, double DelaySec)> saved) {
+        lock (gate) {
+            offsets.Clear();
+            foreach (var (path, delay) in saved)
+                if (path.Length > 0 && double.IsFinite(delay) && Math.Abs(delay) >= 0.0005)
+                    offsets[path] = Math.Round(delay, 3);
+        }
     }
 }

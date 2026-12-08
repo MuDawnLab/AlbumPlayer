@@ -788,7 +788,7 @@ public static class AppSettings {
     };
 
     /// <summary>②: what helped a kind of video (its size, scenes a second and format) on this computer is remembered
-    /// (play-kinds.txt beside the database, never carried to the other laptop), and the next of that kind starts with
+    /// (play-kinds.txt beside the database, on this computer only), and the next of that kind starts with
     /// it.</summary>
     public static readonly ChoiceSetting PlayKinds = new() {
         Key = "playKinds",
@@ -2706,6 +2706,44 @@ public static class AppSettings {
         Unit = new LocalText("px", " px"),
     };
 
+    // ㉕ 가장 선명한 장면 찾기 — 라플라시안 분산 · 앞뒤 탐색 범위
+    public static readonly DecimalSetting MathSharpSearchRadius = new() {
+        Key = "mathSharpSearchRadius", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("앞뒤 탐색 범위 (r)", "Search radius around timestamp (r)"),
+        Description = new LocalText("현재 시점의 앞뒤 몇 초 안에서 가장 또렷한 장면을 찾을지 정해요.", "Seconds before and after the current timestamp searched to find the sharpest frame."),
+        Min = 0.1, Max = 3.0, Default = 0.5, Step = 0.1, Digits = 1,
+        Unit = new LocalText("초", " s"),
+    };
+    public static readonly NumberSetting MathSharpMaxSamples = new() {
+        Key = "mathSharpMaxSamples", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("표본 장면 수 (N)", "Sampled frames (N)"),
+        Description = new LocalText("탐색 구간 안에서 선명도를 비교할 최대 장면 수예요. 많을수록 세밀하지만 조금 더 걸려요.", "Maximum number of frames sampled across the search window for sharpness scoring."),
+        Min = 5, Max = 45, Default = 15, Step = 1,
+        Unit = new LocalText("장", " frames"),
+    };
+
+    // ㉖ 여러 장면 겹쳐 깨끗한 한 장 — 미세 흔들림 정렬 · 잔상 방지 가중 합성
+    public static readonly NumberSetting MathSharpStackCount = new() {
+        Key = "mathSharpStackCount", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("기본 겹칠 장면 수 (K)", "Default frames to stack (K)"),
+        Description = new LocalText("노이즈를 줄일 때 기준 시점 앞뒤에서 기본으로 몇 장을 겹칠지 정해요. 창에서 바로 바꿀 수도 있어요.", "Default number of neighboring frames stacked to reduce noise. Can also be changed directly in the window."),
+        Min = 3, Max = 25, Default = 7, Step = 1,
+        Unit = new LocalText("장", " frames"),
+    };
+    public static readonly NumberSetting MathSharpGhostThreshold = new() {
+        Key = "mathSharpGhostThreshold", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("잔상 방지 차이 기준 (τ)", "Ghost rejection threshold (τ)"),
+        Description = new LocalText("기준 장면과 색 차이가 이 값(0–255) 이상 벌어지면 움직이는 물체로 보고 겹치지 않아 잔상을 막아요.", "Channel-mean color difference (0–255) above which a pixel is treated as motion and excluded from stacking to prevent ghosting."),
+        Min = 5, Max = 80, Default = 22, Step = 1,
+    };
+    public static readonly NumberSetting MathSharpAlignRadius = new() {
+        Key = "mathSharpAlignRadius", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("최대 정렬 반경 (R_align)", "Max alignment radius (R_align)"),
+        Description = new LocalText("겹치기 전에 손떨림·미세 흔들림을 상하좌우 최대 몇 픽셀까지 맞출지 정해요. 0이면 정렬 없이 바로 겹쳐요.", "Maximum pixel shift in X/Y searched when aligning minor camera shake before stacking. 0 disables alignment."),
+        Min = 0, Max = 24, Default = 8, Step = 1,
+        Unit = new LocalText("px", " px"),
+    };
+
     /// <summary>Every setting, in the order the options show them (chapter by chapter).</summary>
     public static readonly IReadOnlyList<SettingDef> All = [
         DropAcross, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes, MakeWhen, MakeCpu, MakeRestAbove, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds,
@@ -2743,6 +2781,8 @@ public static class AppSettings {
         MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
         MathSearchHalfLifeDays, MathSearchRecencyWeight,
         MathVideoEraseWindow, MathVideoEraseFeather,
+        MathSharpSearchRadius, MathSharpMaxSamples,
+        MathSharpStackCount, MathSharpGhostThreshold, MathSharpAlignRadius,
     ];
 
     /// <summary>The same settings under the names of the chapters they are in (each setting is in the chapter it belongs
@@ -2783,6 +2823,8 @@ public static class AppSettings {
             MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
             MathSearchHalfLifeDays, MathSearchRecencyWeight,
             MathVideoEraseWindow, MathVideoEraseFeather,
+            MathSharpSearchRadius, MathSharpMaxSamples,
+            MathSharpStackCount, MathSharpGhostThreshold, MathSharpAlignRadius,
         ]),
     ];
 

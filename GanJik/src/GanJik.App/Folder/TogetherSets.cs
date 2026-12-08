@@ -20,6 +20,12 @@ public static class TogetherSets {
     /// <summary>A set was saved, renamed or deleted (on the screen thread).</summary>
     public static event Action? Changed;
 
+    /// <summary>Clears the cached parsed list and notifies listeners after settings are reloaded from a backup.</summary>
+    public static void NotifyChanged() {
+        readFrom = null;
+        Changed?.Invoke();
+    }
+
     static string? readFrom;
     static IReadOnlyList<Set> read = [];
 

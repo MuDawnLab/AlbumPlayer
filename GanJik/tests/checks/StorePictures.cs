@@ -449,7 +449,7 @@ public static class StorePictures {
 
     /// <summary>One language in one run: some words are made once for the whole run.</summary>
     public static async Task Run(bool korean) {
-        string tests = Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
+        if (TestMedia.RealFolder() is not { } tests) { Say("      (no sample media folder: skipped)"); return; }
         await One(tests, korean);
     }
 

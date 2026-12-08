@@ -153,7 +153,7 @@ public sealed partial class Catalog {
 
     static void SplitLetterDigit(string piece, List<string> target) {
         if (piece.Length < 4) { target.Add(piece); return; }
-        // Split transitions between ASCII letters and ASCII digits when at least one side has 2+ chars (e.g. "jur713" -> "jur", "713").
+        // Split transitions between ASCII letters and ASCII digits when at least one side has 2+ chars (e.g. "abc123" -> "abc", "123").
         var parts = new List<string>(3);
         int start = 0;
         static int ClassOf(char c) => char.IsAsciiLetter(c) ? 1 : char.IsAsciiDigit(c) ? 2 : 0;

@@ -227,6 +227,27 @@ public sealed partial class Catalog {
     }
 
     volatile IReadOnlyList<MountedVolume> drives = [];
+    /// <summary>
+    /// Reloads the in-memory library model, watched lists, and audio sync offsets from library.sqlite after a merge
+    /// restore so every open album, viewer, and settings window reflects the newly added records immediately.
+    /// </summary>
+    public Task ReloadAfterMergeRestore() => OnRecordsLine(async () => {
+        if (closed) return;
+        var (volumes, shelf, items, covers) = await library.LoadModelParts().ConfigureAwait(false);
+        var currentDrives = drives;
+        var table = currentDrives.Count > 0 ? new VolumeTable(volumes, currentDrives) : VolumeTable.Provisional(volumes, DriveLetters());
+        var (tagNames, tagPairs) = await library.LoadTags().ConfigureAwait(false);
+        var made = await library.LoadMade().ConfigureAwait(false);
+        var (viewed, resume) = await library.LoadWatched().ConfigureAwait(false);
+        var audioSync = await library.LoadAudioSync().ConfigureAwait(false);
+
+        foreach (var folder in shelf) shelfAlive[folder.Id] = folder.Generation;
+        Swap(_ => new LibraryModel(table, shelf, items, covers, new TagTable(tagNames, tagPairs), new MadeTable(made)));
+        AudioSync.Reload(audioSync);
+        Tiles.DropAll();
+        Dispatcher.UIThread.Post(() => Watched.Reload(viewed, resume));
+    });
+
     /// <summary>The drives as they last answered (their names, for the folder tree). Empty until they were asked.</summary>
     public IReadOnlyList<MountedVolume> Drives => drives;
 

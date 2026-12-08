@@ -64,7 +64,7 @@ public sealed partial class OptionsWindow {
             AiConnectTexts.Step1GeneralTitle.Now, AiConnectTexts.ModeOff.Now, AiConnectTexts.ModeChatGpt.Now, AiConnectTexts.ModeApiKey.Now,
             AiConnectTexts.Step2CompanyTitle.Now, AiConnectTexts.Step3ConnectTitle.Now, AiConnectTexts.ChatGptStepTitle.Now,
             AiConnectTexts.OfflineShortLine.Now, AiConnectTexts.ApiKeyLabel.Now, AiConnectTexts.SaveKey.Now, AiConnectTexts.ClearKey.Now,
-            AiConnectTexts.ModelLabel.Now, AiConnectTexts.LoadModels.Now, AiConnectTexts.ChatGptLoadModels.Now, AiConnectTexts.EffortLabel.Now,
+            AiConnectTexts.ModelLabel.Now, AiConnectTexts.LoadModels.Now, AiConnectTexts.RefreshModels.Now, AiConnectTexts.ManualModelInput.Now, AiConnectTexts.ChatGptLoadModels.Now, AiConnectTexts.EffortLabel.Now,
             AiConnectTexts.EndpointLabel.Now, AiConnectTexts.TestConnection.Now, AiConnectTexts.ChatGptSignInBtn.Now, AiConnectTexts.ChatGptManageUsage.Now,
             AiConnectTexts.CreditsTitle.Now,
             "API", "ChatGPT", "OAuth", "Claude", "Anthropic", "OpenAI", "Gemini", "DeepSeek", "Grok", "xAI", "OpenRouter", "Ollama", "DPAPI", "추론 수준", "Reasoning effort",
@@ -333,7 +333,8 @@ public sealed partial class OptionsWindow {
             noKeyHint: AiConnectTexts.ChatGptAutoLoadHint,
             showDefaultButton: false,
             autoSelectFirstIfEmpty: true,
-            loadButtonLabel: AiConnectTexts.ChatGptLoadModels);
+            loadButtonLabel: AiConnectTexts.ChatGptLoadModels,
+            comboFirst: true);
 
         void StartSignIn(bool otherAccount, bool forceConsent) {
             if (AppState.Paths == null) return;
@@ -575,7 +576,8 @@ public sealed partial class OptionsWindow {
             isReadyForModels: isReady,
             noKeyHint: AiConnectTexts.ModelsAutoLoadHint,
             showDefaultButton: false,
-            autoSelectFirstIfEmpty: true);
+            autoSelectFirstIfEmpty: true,
+            comboFirst: true);
 
         var saveBtn = Press(AiConnectTexts.SaveKey.Now, () => {
             string path = CurrentKeyPath();
@@ -1214,7 +1216,8 @@ public sealed partial class OptionsWindow {
         LocalText? noKeyHint = null,
         bool showDefaultButton = false,
         bool autoSelectFirstIfEmpty = false,
-        LocalText? loadButtonLabel = null) {
+        LocalText? loadButtonLabel = null,
+        bool comboFirst = false) {
         var root = new StackPanel { Spacing = 8 };
 
         var chipsPanel = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -1223,20 +1226,26 @@ public sealed partial class OptionsWindow {
         var modelBox = new TextBox { Classes = { "plain" }, MinHeight = 32, FontSize = 13.5 };
         var fetchedModels = new List<string>();
         bool quietCombo = false;
+        bool manualExpanded = false;
+        bool fetchFailed = false;
+        bool autoFetchedForCurrentProv = false;
+
         var modelCombo = new ComboBox {
             Classes = { "quiet" },
-            MinHeight = 30,
-            FontSize = 13,
-            Padding = new Thickness(9, 2, 4, 3),
+            MinHeight = 32,
+            FontSize = 13.5,
+            Padding = new Thickness(9, 3, 6, 3),
             CornerRadius = new CornerRadius(8),
             HorizontalAlignment = HorizontalAlignment.Stretch,
             MinWidth = 0,
             PlaceholderText = AiConnectTexts.ModelPickHint.Now,
-            IsVisible = false,
+            IsVisible = comboFirst,
         };
         AutomationProperties.SetName(modelCombo, AiConnectTexts.ModelPickHint.Now);
 
-        Control modelInputControl;
+        Control? modelInputControl = null;
+        Button? manualToggleBtn = null;
+        DockPanel? comboRow = null;
         if (showDefaultButton) {
             var modelDefaultBtn = Press(AiConnectTexts.UseDefault.Now, () => {
                 modelBox.Text = "";
@@ -1259,6 +1268,32 @@ public sealed partial class OptionsWindow {
         CancellationTokenSource? fetchCts = null;
         Button? loadBtn = null;
 
+        void UpdateComboFirstVisibility() {
+            if (!comboFirst) return;
+            string prov = getProvider();
+            bool isCustom = prov == AppSettings.AiCustom;
+            bool isChatGpt = prov == AppSettings.AiChatGpt;
+            bool ready = isReadyForModels == null || isReadyForModels();
+            bool showManual = isCustom || fetchFailed || manualExpanded;
+            if (modelInputControl != null) modelInputControl.IsVisible = showManual;
+            if (manualToggleBtn != null) {
+                manualToggleBtn.IsVisible = !isCustom && !fetchFailed;
+                manualToggleBtn.Content = manualExpanded ? AiConnectTexts.HideManualInput.Now : AiConnectTexts.ManualModelInput.Now;
+            }
+            if (comboRow != null) {
+                comboRow.IsVisible = true;
+            }
+            modelCombo.IsVisible = !isCustom || fetchedModels.Count > 0;
+            modelCombo.IsEnabled = fetchedModels.Count > 0 || !string.IsNullOrWhiteSpace(modelBox.Text);
+            if (fetchedModels.Count == 0) {
+                modelCombo.PlaceholderText = !ready
+                    ? (isChatGpt ? AiConnectTexts.ModelPickChatGptHint.Now : AiConnectTexts.ModelPickNeedKey.Now)
+                    : AiConnectTexts.ModelPickHint.Now;
+            } else {
+                modelCombo.PlaceholderText = AiConnectTexts.ModelPickHint.Now;
+            }
+        }
+
         void UpdateHighlights() {
             string prov = getProvider();
             string cur = (modelBox.Text ?? "").Trim();
@@ -1272,7 +1307,19 @@ public sealed partial class OptionsWindow {
                 try {
                     if (modelCombo.SelectedIndex != idx) modelCombo.SelectedIndex = idx;
                 } finally { quietCombo = false; }
+            } else if (comboFirst) {
+                quietCombo = true;
+                try {
+                    if (effective.Length > 0) {
+                        modelCombo.ItemsSource = new[] { effective };
+                        modelCombo.SelectedIndex = 0;
+                    } else {
+                        modelCombo.ItemsSource = null;
+                        modelCombo.SelectedIndex = -1;
+                    }
+                } finally { quietCombo = false; }
             }
+            UpdateComboFirstVisibility();
         }
 
         void SelectModel(string id) {
@@ -1313,16 +1360,19 @@ public sealed partial class OptionsWindow {
         void ResetFetched() {
             fetchCts?.Cancel();
             fetchedModels.Clear();
+            fetchFailed = false;
+            autoFetchedForCurrentProv = false;
             quietCombo = true;
             try {
                 modelCombo.ItemsSource = null;
                 modelCombo.SelectedIndex = -1;
             } finally { quietCombo = false; }
-            modelCombo.IsVisible = false;
+            if (!comboFirst) modelCombo.IsVisible = false;
             fetchStatus.Text = "";
             fetchStatus.IsVisible = false;
             if (loadBtn != null) loadBtn.IsEnabled = true;
             ShowIdleHintIfNeeded();
+            UpdateHighlights();
         }
 
         void FetchModels() {
@@ -1332,6 +1382,7 @@ public sealed partial class OptionsWindow {
             fetchCts = new CancellationTokenSource();
             var ct = fetchCts.Token;
 
+            autoFetchedForCurrentProv = true;
             if (loadBtn != null) loadBtn.IsEnabled = false;
             fetchStatus.IsVisible = true;
             fetchStatus.Classes.Set("accent", false);
@@ -1342,24 +1393,31 @@ public sealed partial class OptionsWindow {
                 if (closed || ct.IsCancellationRequested || getProvider() != requestedProv) return;
                 if (loadBtn != null) loadBtn.IsEnabled = true;
                 if (!t.IsCompletedSuccessfully) {
+                    fetchFailed = true;
                     string errMsg = t.IsCanceled
                         ? AiConnectTexts.ModelsCancelled.Now
                         : AiConnectTexts.ModelsError.Format(t.Exception?.GetBaseException().Message ?? "");
                     fetchStatus.Text = TextRules.KeepWords(errMsg);
                     fetchStatus.Classes.Set("accent", false);
                     fetchStatus.Classes.Set("subtle", true);
+                    UpdateComboFirstVisibility();
                     return;
                 }
                 var res = t.Result;
                 if (res.Ok && res.Models.Count > 0) {
+                    fetchFailed = false;
                     fetchedModels.Clear();
                     fetchedModels.AddRange(res.Models);
+                    string savedModel = (modelBox.Text ?? "").Trim();
+                    if (savedModel.Length > 0 && !fetchedModels.Any(m => string.Equals(m, savedModel, StringComparison.OrdinalIgnoreCase))) {
+                        fetchedModels.Insert(0, savedModel);
+                    }
                     quietCombo = true;
                     try {
                         modelCombo.ItemsSource = fetchedModels.ToArray();
                     } finally { quietCombo = false; }
                     modelCombo.IsVisible = true;
-                    fetchStatus.Text = TextRules.KeepWords(AiConnectTexts.ModelsLoaded.Format(fetchedModels.Count));
+                    fetchStatus.Text = TextRules.KeepWords((comboFirst ? AiConnectTexts.ModelsLoadedCompact : AiConnectTexts.ModelsLoaded).Format(res.Models.Count));
                     fetchStatus.Classes.Set("accent", true);
                     fetchStatus.Classes.Set("subtle", false);
                     if (autoSelectFirstIfEmpty && string.IsNullOrWhiteSpace(modelBox.Text) && string.IsNullOrWhiteSpace(AppState.Settings.Get(modelSetting))) {
@@ -1368,20 +1426,56 @@ public sealed partial class OptionsWindow {
                         UpdateHighlights();
                     }
                 } else {
+                    fetchFailed = true;
                     fetchStatus.Text = TextRules.KeepWords(res.Error);
                     fetchStatus.Classes.Set("accent", false);
                     fetchStatus.Classes.Set("subtle", true);
+                    UpdateComboFirstVisibility();
                 }
             }), TaskScheduler.Default);
         }
 
-        loadBtn = Press((loadButtonLabel ?? AiConnectTexts.LoadModels).Now, FetchModels);
-        var loadRow = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { loadBtn } };
+        if (comboFirst) {
+            loadBtn = Press(AiConnectTexts.RefreshModels.Now, FetchModels);
+            loadBtn.Padding = new Thickness(10, 5);
+            loadBtn.MinHeight = 32;
+            manualToggleBtn = Press(AiConnectTexts.ManualModelInput.Now, () => {
+                manualExpanded = !manualExpanded;
+                UpdateComboFirstVisibility();
+                if (manualExpanded) modelBox.Focus();
+            });
+            manualToggleBtn.Padding = new Thickness(9, 5);
+            manualToggleBtn.MinHeight = 32;
+
+            var rightBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(6, 0, 0, 0) };
+            rightBtns.Children.Add(loadBtn);
+            rightBtns.Children.Add(manualToggleBtn);
+
+            comboRow = new DockPanel { LastChildFill = true };
+            DockPanel.SetDock(rightBtns, Dock.Right);
+            comboRow.Children.Add(rightBtns);
+            comboRow.Children.Add(modelCombo);
+
+            root.Children.Add(chipsPanel);
+            root.Children.Add(comboRow);
+            root.Children.Add(modelInputControl);
+            root.Children.Add(fetchStatus);
+        } else {
+            loadBtn = Press((loadButtonLabel ?? AiConnectTexts.LoadModels).Now, FetchModels);
+            var loadRow = new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { loadBtn } };
+
+            root.Children.Add(chipsPanel);
+            root.Children.Add(modelInputControl);
+            root.Children.Add(loadRow);
+            root.Children.Add(fetchStatus);
+            root.Children.Add(modelCombo);
+        }
 
         string lastProv = "";
         void SyncProvider(string prov) {
             if (prov != lastProv) {
                 lastProv = prov;
+                manualExpanded = false;
                 ResetFetched();
                 chipsPanel.Children.Clear();
                 chipButtons.Clear();
@@ -1411,13 +1505,10 @@ public sealed partial class OptionsWindow {
             if (!modelBox.IsFocused && (modelBox.Text ?? "") != curModel) modelBox.Text = curModel;
             ShowIdleHintIfNeeded();
             UpdateHighlights();
+            if (comboFirst && prov != AppSettings.AiCustom && !autoFetchedForCurrentProv && isReadyForModels != null && isReadyForModels()) {
+                FetchModels();
+            }
         }
-
-        root.Children.Add(chipsPanel);
-        root.Children.Add(modelInputControl);
-        root.Children.Add(loadRow);
-        root.Children.Add(fetchStatus);
-        root.Children.Add(modelCombo);
 
         return new ModelPickerSection {
             Root = root,

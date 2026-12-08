@@ -117,7 +117,7 @@ public static class CoverRender {
     }
 
     // Upright and opaque in one drawing: a photo saved lying on its side says so in its header.
-    internal static SKBitmap Upright(SKBitmap bitmap, SKEncodedOrigin origin) {
+    public static SKBitmap Upright(SKBitmap bitmap, SKEncodedOrigin origin) {
         bool swaps = origin is SKEncodedOrigin.LeftTop or SKEncodedOrigin.RightTop or SKEncodedOrigin.RightBottom or SKEncodedOrigin.LeftBottom;
         var upright = new SKBitmap(new SKImageInfo(swaps ? bitmap.Height : bitmap.Width, swaps ? bitmap.Width : bitmap.Height, SKColorType.Bgra8888, SKAlphaType.Opaque));
         using var canvas = new SKCanvas(upright);

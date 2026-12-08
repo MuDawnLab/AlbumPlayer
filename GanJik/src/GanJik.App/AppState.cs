@@ -104,6 +104,12 @@ public static class AppState {
         SettingsChanged?.Invoke();
     }
 
+    /// <summary>Applies a refreshed settings snapshot loaded from disk (e.g. after merging a backup).</summary>
+    internal static void ReloadSettings(SettingsSnapshot next) {
+        IoGuard.AssertOnUi();
+        Use(next);
+    }
+
     /// <summary>The person changed the large view's keys.</summary>
     public static void ChangeKeys(KeyMap map) {
         IoGuard.AssertOnUi();

@@ -157,6 +157,8 @@ public sealed class EjectBlockedWindow : AppWindow {
         itemsPanel.Children.Add(MakeCardShell(new StackPanel { Spacing = 8, Children = { body, shareBtn, rowStatus } }));
     }
 
+    static readonly object ShareArmed = new();
+
     Border MakeCard(DriveBlocker blocker) {
         var title = new TextBlock { FontSize = 13.5, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap };
         var detail = new TextBlock { FontSize = 12, Classes = { "subtle" }, TextWrapping = TextWrapping.Wrap, IsVisible = false };
@@ -206,8 +208,8 @@ public sealed class EjectBlockedWindow : AppWindow {
                     rowStatus.IsVisible = true;
                     bool forceNow = needsForce;
                     _ = Task.Run(() => forceNow
-                        ? Task.FromResult(DriveLockFinder.ForceKillProcess(blocker.ProcessId))
-                        : DriveLockFinder.TryCloseProcessAsync(blocker.ProcessId)).ContinueWith(t => Dispatcher.UIThread.Post(() => {
+                        ? Task.FromResult(DriveLockFinder.ForceKillProcess(blocker))
+                        : DriveLockFinder.TryCloseProcessAsync(blocker)).ContinueWith(t => Dispatcher.UIThread.Post(() => {
                         if (closed) return;
                         var res = t.IsCompletedSuccessfully ? t.Result : CloseProcessResult.Failed;
                         if (res == CloseProcessResult.Closed) {
@@ -271,6 +273,17 @@ public sealed class EjectBlockedWindow : AppWindow {
     }
 
     void RunDisconnectShares(Button btn, TextBlock rowStatus) {
+        // Cutting a share closes files another PC has open, so the first click only explains that; the second one cuts.
+        if (!ReferenceEquals(btn.Tag, ShareArmed)) {
+            btn.Tag = ShareArmed;
+            btn.Content = DriveTexts.BlockerDisconnectShareAnyway.Now;
+            rowStatus.Text = TextRules.KeepWords(DriveTexts.BlockerShareWarn.Now);
+            rowStatus.Classes.Set("subtle", false);
+            rowStatus.IsVisible = true;
+            return;
+        }
+        btn.Tag = null;
+        btn.Content = DriveTexts.BlockerDisconnectShare.Now;
         btn.IsEnabled = false;
         rowStatus.Text = DriveTexts.BlockerStatusClosing.Now;
         rowStatus.Classes.Set("subtle", true);

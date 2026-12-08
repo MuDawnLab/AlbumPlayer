@@ -13,6 +13,15 @@ internal static class Program {
         // Ending on a problem: the file queue stops where it is and is kept, as it is when the program is closed (the old
         // app's ErrorLog.BeforeCrash = TransferQueue.StopForCrash). Before the window that says so, and five seconds at most.
         ErrorLog.BeforeCrash = () => AppState.Catalog?.Files?.StopForCrash();
+        // Restart handoff after staging a full backup restore: wait until the previous instance closes all SQLite files
+        // and releases its SingleInstance mutex, then continue cleanly into normal startup with the remaining arguments.
+        if (argv.Length >= 1 && argv[0] == GanJik.Data.BackupEngine.RestartWaitSwitch) {
+            argv = argv[1..];
+            var waitArgs = StartArgs.Parse(argv);
+            string waitRoot = Packaging.DataRoot(waitArgs.DataRoot);
+            WaitForPreviousInstanceExit(waitRoot);
+        }
+
         var args = StartArgs.Parse(argv);
         // The records folder is only named here; nothing touches the disk on this thread.
         var paths = new AppPaths(Packaging.DataRoot(args.DataRoot));
@@ -48,8 +57,16 @@ internal static class Program {
             return 3;
         }
         // First-run migration from %LOCALAPPDATA%\PyeongsaengAlbum to %LOCALAPPDATA%\AlbumPlayer before anything creates the folder.
+        // When it can not be done, the program ends here: going on would start empty records in the new folder and leave the
+        // person's own behind in the old one.
         if (!Packaging.IsPackaged && args.DataRoot == null) {
-            Packaging.MigrateLegacyDataFolder();
+            var moved = Packaging.MigrateLegacyDataFolder(out string? problem);
+            if (moved is Packaging.LegacyMove.OldRunning or Packaging.LegacyMove.Failed) {
+                TellLegacyMove(moved, paths.Root, problem);
+                single.Dispose();
+                ErrorLog.Flush(1000);
+                return 4;
+            }
         }
         // Only the program itself, as the person runs it, notes a sudden end for its next start to ask about.
         Report.KeepCrashes = !args.NoFocus && args.Check == null;
@@ -86,6 +103,66 @@ internal static class Program {
             // Pop-ups are real windows of their own, so they show above the native video area. (Drawn inside the
             // window instead, they would be hidden behind the video.)
             .With(new Win32PlatformOptions { OverlayPopups = false });
+
+    /// <summary>The box for a move of the records that could not be done. In the language Windows is in: the one chosen in the app
+    /// is in the records.</summary>
+    static void TellLegacyMove(Packaging.LegacyMove moved, string newRoot, string? problem) {
+        L.Use(L.WindowsLanguage());
+        if (moved == Packaging.LegacyMove.OldRunning) {
+            Dialogs.Tell(L.P("이전 판이 켜져 있어요", "An earlier version is running"), L.P(
+                "앨범 플레이어의 이전 판이 아직 켜져 있어서 기록(썸네일·태그·설정)을 새 폴더로 옮기지 못했어요. 기록은 그대로 있어요.\n\n" +
+                "이전 판을 끈 다음 앨범 플레이어를 다시 켜 주세요.",
+                "An earlier version of Album Player is still running, so your records (thumbnails, tags, settings) could not be moved to the new folder. Your records are untouched.\n\n" +
+                "Close the earlier version, then start Album Player again."));
+            return;
+        }
+        Dialogs.Error(L.P("기록을 옮기지 못했어요", "Could not move your records"), L.P(
+            "기록(썸네일·태그·설정)을 새 폴더로 옮기다가 막혔어요. 기록은 옛 폴더에 그대로 있고, 새 기록은 만들지 않았어요.\n\n" +
+            "옛 폴더 안의 파일을 다른 프로그램이 쓰고 있을 수 있어요. 컴퓨터를 다시 켠 다음 앨범 플레이어를 켜면 이어서 옮겨요.",
+            "Moving your records (thumbnails, tags, settings) to the new folder did not finish. They are still in the old folder, and no new records were made.\n\n" +
+            "Another program may be using a file in the old folder. Restart the computer, then start Album Player again to finish the move.") +
+            "\n\n" + L.P("옛 폴더", "Old folder") + ": " + AppPaths.LegacyRoot() +
+            "\n" + L.P("새 폴더", "New folder") + ": " + newRoot +
+            (string.IsNullOrWhiteSpace(problem) ? "" : "\n" + L.P("까닭", "Reason") + ": " + problem));
+    }
+
+    static void WaitForPreviousInstanceExit(string dataRoot) {
+        try {
+            using var mutex = new Mutex(false, SingleInstance.MutexNameFor(dataRoot));
+            bool taken = false;
+            try { taken = mutex.WaitOne(TimeSpan.FromSeconds(30)); }
+            catch (AbandonedMutexException) { taken = true; }
+            if (taken) {
+                try { mutex.ReleaseMutex(); } catch (ApplicationException) { }
+            }
+            Thread.Sleep(250);
+        } catch (Exception quiet) {
+            ErrorLog.Quiet(quiet);
+            Thread.Sleep(500);
+        }
+    }
+
+    /// <summary>Launches a fresh copy of this executable that waits for the current instance to exit, then starts normally.</summary>
+    internal static bool LaunchRestartProcess() {
+        try {
+            string? exe = Environment.ProcessPath;
+            if (string.IsNullOrWhiteSpace(exe)) return false;
+            var psi = new System.Diagnostics.ProcessStartInfo(exe) {
+                UseShellExecute = false,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(exe) ?? AppContext.BaseDirectory,
+            };
+            psi.ArgumentList.Add(GanJik.Data.BackupEngine.RestartWaitSwitch);
+            if (!string.IsNullOrWhiteSpace(GanJikApp.Args.DataRoot)) {
+                psi.ArgumentList.Add("--data");
+                psi.ArgumentList.Add(GanJikApp.Args.DataRoot);
+            }
+            System.Diagnostics.Process.Start(psi);
+            return true;
+        } catch (Exception problem) {
+            ErrorLog.Quiet(problem);
+            return false;
+        }
+    }
 
     /// <summary>A problem nothing was ready for. Written down in full; told to the person unless a check is running.</summary>
     internal static void Crashed(Exception problem) {

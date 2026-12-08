@@ -482,6 +482,87 @@ public sealed partial class OptionsWindow {
             SearchTags = ["계산식", "수학", "공식", "동영상", "글자", "워터마크", "지우기", "시간축", "중앙값", "배경 복원", "페더링", "delogo", "math", "formula", "video", "erase", "median"],
         });
 
+        AddFormula(video, new FormulaSpec {
+            Title = T("가장 선명한 장면 찾기 (라플라시안 분산 · 앞뒤 탐색 범위)", "Sharpest frame finder (Laplacian variance & search window)"),
+            About = [
+                T("현재 시점 앞뒤 ±r초 안에서 최대 N장의 장면을 뽑아, 각 장면의 밝기(Y)에 3×3 라플라시안 필터를 적용한 분산으로 윤곽의 또렷함을 재고 너무 어둡거나 하얗게 날아간 장면에는 노출 가중치를 낮춰 가장 선명한 시점을 골라요.",
+                  "Samples up to N frames within ±r seconds around the current timestamp, measures edge crispness via 3×3 discrete Laplacian variance on luminance Y, and applies a gentle exposure weight so overly dark or blown-out frames are penalized."),
+            ],
+            Formulas = [
+                T("라플라시안:  L(x, y) = 4·Y(x, y) − Y(x−1, y) − Y(x+1, y) − Y(x, y−1) − Y(x, y+1)",
+                  "Laplacian:  L(x, y) = 4·Y(x, y) − Y(x−1, y) − Y(x+1, y) − Y(x, y−1) − Y(x, y+1)"),
+                T("선명도 점수:  S = Var(L) × w_exp(Ȳ),   w_exp = 0.25 + 0.75 × BrightnessScore(Ȳ)",
+                  "Sharpness score:  S = Var(L) × w_exp(Ȳ),   w_exp = 0.25 + 0.75 × BrightnessScore(Ȳ)"),
+                T("탐색 구간:  [t − r,  t + r] 에서 균등 간격 최대 N장   [기본 r = 0.5초, N = 15장]",
+                  "Search window:  up to N evenly spaced frames in [t − r,  t + r]   [default r = 0.5 s, N = 15]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("라플라시안:  L(x, y) = 4·Y(x, y) − Y(x−1, y) − Y(x+1, y) − Y(x, y−1) − Y(x, y+1)",
+                      "Laplacian:  L(x, y) = 4·Y(x, y) − Y(x−1, y) − Y(x+1, y) − Y(x, y−1) − Y(x, y+1)"),
+                    T("선명도 점수:  S = Var(L) × w_exp(Ȳ),   w_exp = 0.25 + 0.75 × BrightnessScore(Ȳ)",
+                      "Sharpness score:  S = Var(L) × w_exp(Ȳ),   w_exp = 0.25 + 0.75 × BrightnessScore(Ȳ)"),
+                    L.PF("탐색 구간:  [t − {0}초,  t + {0}초] 에서 최대 {1}장 비교",
+                         "Search window:  up to {1} frames in [t − {0} s,  t + {0} s]",
+                         Plain(m.SharpSearchRadius), m.SharpMaxSamples),
+                ];
+            },
+            Vars = [
+                T("뷰어창 [썸네일 만들기]의 [가장 선명한 장면] 버튼과 [선명한 장면 뽑기 · 겹쳐 저장] 창이 모두 이 수치를 기본값으로 써요.",
+                  "Used as defaults by both the [Sharpest scene] button in Thumbnail Making and the [Sharp frame & multi-frame stack] window."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 앞뒤 ±{0}초 · 최대 {1}장 비교",
+                    "Current: ±{0} s · up to {1} frames",
+                    Plain(m.SharpSearchRadius), m.SharpMaxSamples);
+            },
+            Tune = [AppSettings.MathSharpSearchRadius, AppSettings.MathSharpMaxSamples],
+            SearchTags = ["계산식", "수학", "공식", "선명", "라플라시안", "분산", "장면 찾기", "흔들림", "math", "formula", "sharp", "laplacian", "variance"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("여러 장면 겹쳐 깨끗한 한 장 (미세 흔들림 정렬 · 잔상 방지 가중 합성)", "Multi-frame stacking (shake alignment & ghost-resistant fusion)"),
+            About = [
+                T("기준 시점 앞뒤 K장의 연속 장면을 뽑아 2단계 축소·원본 피라미드 SAD 블록 매칭으로 ±R_align 픽셀 안의 손떨림을 맞춘 뒤, 기준 장면과 색 차이가 τ 미만인 픽셀만 코사인 가중치로 겹쳐 움직이는 피사체의 잔상 없이 노이즈만 줄여요.",
+                  "Extracts K neighboring frames, aligns minor camera shake within ±R_align pixels via two-level grayscale SAD block matching, and fuses only pixels whose color difference from the reference is below τ using smooth cosine weights—reducing noise without motion ghosting."),
+            ],
+            Formulas = [
+                T("흔들림 정렬:  (dx_k, dy_k) = argmin_{|dx|,|dy| ≤ R_align} Σ |Y_ref(x, y) − Y_k(x + dx, y + dy)|",
+                  "Shake alignment:  (dx_k, dy_k) = argmin_{|dx|,|dy| ≤ R_align} Σ |Y_ref(x, y) − Y_k(x + dx, y + dy)|"),
+                T("잔상 방지 가중치:  d = (|ΔR| + |ΔG| + |ΔB|) ÷ 3,   w(d) = ½(1 + cos(π · d ÷ τ))  (d < τ),   0  (d ≥ τ)",
+                  "Ghost weight:  d = (|ΔR| + |ΔG| + |ΔB|) ÷ 3,   w(d) = ½(1 + cos(π · d ÷ τ))  (d < τ),   0  (d ≥ τ)"),
+                T("합성 픽셀:  O(x, y) = (I_ref(x, y) + Σ w_k · I_k(x + dx_k, y + dy_k)) ÷ (1 + Σ w_k)",
+                  "Fused pixel:  O(x, y) = (I_ref(x, y) + Σ w_k · I_k(x + dx_k, y + dy_k)) ÷ (1 + Σ w_k)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("흔들림 정렬:  최대 ±{0} px 안에서 2단계 피라미드 SAD 매칭   [기본 {1}장 겹치기]",
+                         "Shake alignment:  2-level pyramid SAD within ±{0} px   [default {1} frames]",
+                         m.SharpAlignRadius, m.SharpStackCount),
+                    L.PF("잔상 방지 가중치:  w(d) = ½(1 + cos(π · d ÷ {0}))  (d < {0}),   0  (d ≥ {0})",
+                         "Ghost weight:  w(d) = ½(1 + cos(π · d ÷ {0}))  (d < {0}),   0  (d ≥ {0})",
+                         m.SharpGhostThreshold),
+                    T("합성 픽셀:  O(x, y) = (I_ref + Σ w_k · I_k) ÷ (1 + Σ w_k)",
+                      "Fused pixel:  O(x, y) = (I_ref + Σ w_k · I_k) ÷ (1 + Σ w_k)"),
+                ];
+            },
+            Vars = [
+                T("τ가 작을수록 움직이는 피사체의 잔상을 엄격하게 막고, 클수록 어두운 장면의 노이즈를 더 강하게 줄여요. 100% 오프라인으로 동작하며 원본은 덮어쓰지 않아요.",
+                  "Smaller τ guards more strictly against moving-subject ghosting; larger τ smooths heavy low-light noise more strongly. Runs 100% offline without overwriting the original."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 기본 {0}장 · 잔상 기준 τ={1} · 최대 정렬 ±{2} px",
+                    "Current: default {0} frames · ghost τ={1} · max align ±{2} px",
+                    m.SharpStackCount, m.SharpGhostThreshold, m.SharpAlignRadius);
+            },
+            Tune = [AppSettings.MathSharpStackCount, AppSettings.MathSharpGhostThreshold, AppSettings.MathSharpAlignRadius],
+            SearchTags = ["계산식", "수학", "공식", "겹치기", "스태킹", "노이즈", "잔상", "고스트", "흔들림", "정렬", "SAD", "math", "formula", "stack", "denoise", "ghost", "align"],
+        });
+
         // ----- 3. Read-ahead, memory & drive cooling -----
         AddFormula(drive, new FormulaSpec {
             Title = T("재생바 · 앨범 스크롤 방향 예측 — α-β 필터", "Seek bar & album scroll prediction — α-β filter"),

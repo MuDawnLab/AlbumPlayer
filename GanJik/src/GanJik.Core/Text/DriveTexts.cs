@@ -52,6 +52,10 @@ public static class DriveTexts {
     public static readonly LocalText BlockerNetworkShareName = new("공유 이름: {0}", "Share: {0}");
     public static readonly LocalText BlockerNetworkOpenFiles = new("열린 파일 {0}개 · {1}", "{0} open files · {1}");
     public static readonly LocalText BlockerDisconnectShare = new("공유 연결 끊기 (관리자)", "Disconnect shares (Admin)");
+    public static readonly LocalText BlockerDisconnectShareAnyway = new("그래도 끊기 (관리자)", "Disconnect anyway (Admin)");
+    public static readonly LocalText BlockerShareWarn = new(
+        "공유를 끊으면 다른 컴퓨터에서 이 드라이브의 파일을 열어 둔 프로그램이 저장하지 않은 내용을 잃을 수 있어요. 그 컴퓨터에서 먼저 저장하고 닫은 뒤 끊는 게 안전해요.",
+        "Disconnecting closes files that another PC has open on this drive, and any unsaved changes there may be lost. It is safer to save and close them on that PC first.");
     public static readonly LocalText BlockerSystemTitle = new("보호된 시스템 항목 · {0} (PID {1})", "Protected system item · {0} (PID {1})");
     public static readonly LocalText BlockerSystemNote = new("Windows 핵심 프로그램이라 안전을 위해 여기서 닫지 않아요.", "Protected Windows system component; cannot be closed here.");
     public static readonly LocalText BlockerStatusClosing = new("닫는 중…", "Closing…");

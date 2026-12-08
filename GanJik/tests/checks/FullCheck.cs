@@ -51,7 +51,7 @@ public static class FullCheck {
     static string[] FilesOf(string folder) => Directory.Exists(folder) ? [.. Directory.GetFiles(folder).Select(f => Path.GetFileName(f)!).Order(StringComparer.Ordinal)] : [];
 
     public static async Task Run() {
-        Say("== a thumbnail's picture at the original's size, and [Copy the moving cover] (107 of the talk) ==");
+        Say("== a thumbnail's picture at the original's size, and [Copy the moving cover] ==");
         var made = await Task.Run(() => (Video: TestMedia.Video("clip-big-6.mp4", 2880, 1620, 30, 6), Photo: TestMedia.Photo("full-photo.jpg", 4000, 3000, 11)));
         if (made.Video == null) { Fail("no test video"); return; }
         if (await NightCheck.Open() is not { } room) return;
@@ -377,9 +377,9 @@ public static class FullCheck {
     // Measure thumbnail output sizes on local sample test media (read-only, top-level files in the test
     // folder): what the card's "about 0.4GB / 2.3GB for 1,000" is said from.
     static async Task Sizes() {
-        string folder = Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
+        string? folder = TestMedia.RealFolder();
         string? ffmpeg = TestMedia.Ffmpeg();
-        if (!Directory.Exists(folder) || ffmpeg == null) { Say("      (no test files folder: the sizes were not measured)"); return; }
+        if (folder == null || ffmpeg == null) { Say("      (no test files folder: the sizes were not measured)"); return; }
         string temp = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "full-sizes-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(temp);
         try {

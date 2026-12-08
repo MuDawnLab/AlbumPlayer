@@ -45,6 +45,14 @@ public sealed partial class Catalog {
         }
     }
 
+    /// <summary>Closes any open FaceStore cleanly so a backup restore can adopt faces.sqlite without file locks.</summary>
+    internal Task CloseFacesForRestore() => OnFacesLine(async () => {
+        faceSearch?.Stop();
+        FaceStore? store;
+        lock (facesGate) { store = faceStore; faceStore = null; faceOpening = null; }
+        if (store != null) { store.Close(); await store.Closed.ConfigureAwait(false); }
+    });
+
     /// <summary>All face information goes: the file itself is deleted, with everything in it. The tags stay.</summary>
     internal async Task<bool> DeleteFaces() {
         bool gone = false;

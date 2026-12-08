@@ -18,10 +18,6 @@ namespace GanJik.Checks;
 /// The pictures are cut from local sample test media (read-only; nothing is written to the source folder).
 /// </summary>
 public static class CoverChecks {
-    static string RealFolder() {
-        string? asked = Environment.GetEnvironmentVariable("GANJIK_REAL");
-        return !string.IsNullOrWhiteSpace(asked) ? asked : Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
-    }
 
     static readonly (int W, int H)[] Shapes = [(2400, 1350), (2400, 1350), (1350, 2400), (1800, 2400), (2400, 1800), (2400, 2400), (2400, 1350), (2400, 800)];
 
@@ -33,8 +29,7 @@ public static class CoverChecks {
         var have = Directory.GetFiles(folder, "*.jpg").OrderBy(f => f, StringComparer.Ordinal).ToList();
         if (have.Count >= 40) return have;
         var sources = new List<string>();
-        string real = RealFolder();
-        if (Directory.Exists(real)) {
+        if (TestMedia.RealFolder() is { } real) {
             foreach (string file in Directory.EnumerateFiles(real, "*.*", SearchOption.AllDirectories)) {
                 string e = Path.GetExtension(file).ToLowerInvariant();
                 if (e is ".jpg" or ".jpeg" or ".png" || e == ".webp" && new FileInfo(file).Length < 3_000_000) sources.Add(file);
@@ -209,10 +204,9 @@ public static class CoverChecks {
         Say("== the first scene asked of a player just opened is the scene asked for ==");
         string? ffprobe = TestMedia.Ffprobe();
         if (ffprobe == null || !await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("no FFmpeg tools or no libmpv"); return; }
-        string real = RealFolder();
         var files = new List<(string Path, double AtMs)>();
         foreach (var (name, at) in new[] { ("4K60p 테스트.mp4", 8000.0), (@"download\Puppy in the Garden.mp4", 5000.0), ("GIF Sample.gif", 1500.0), ("Landscape Video.mkv", 20000.0), ("GIF Creator Test.webp", 3000.0) })
-            if (File.Exists(Path.Combine(real, name))) files.Add((Path.Combine(real, name), at));
+            if (TestMedia.RealFile(name) is { } path) files.Add((path, at));
         if (await Task.Run(() => TestMedia.Video("v5-4k30.mp4", 3840, 2160, 30, 10)) is { } madeUp) files.Add((madeUp, 4000));
         try {
             foreach (bool oldWay in new[] { true, false }) {
@@ -276,11 +270,9 @@ public static class CoverChecks {
         if (ffmpeg == null || ffprobe == null) { Fail("no FFmpeg in .ffmpeg\\bin"); return; }
         string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
-        string real = RealFolder();
         var videos = new List<(string Path, double AtMs, string What)>();
         foreach (var (name, at) in new[] { ("4K60p 테스트.mp4", 8000.0), ("Landscape Video.mkv", 20000.0), (@"download\Puppy in the Garden.mp4", 1000.0), ("GIF Sample.gif", 300.0), ("GIF Creator Test.webp", 500.0) }) {
-            string path = Path.Combine(real, name);
-            if (File.Exists(path)) videos.Add((path, at, Path.GetFileName(name)));
+            if (TestMedia.RealFile(name) is { } path) videos.Add((path, at, Path.GetFileName(name)));
         }
         if (await Task.Run(() => TestMedia.Video("v5-4k30.mp4", 3840, 2160, 30, 10)) is { } madeUp) videos.Add((madeUp, 2000, "made-up 4K 30"));
         try {
@@ -319,8 +311,7 @@ public static class CoverChecks {
                 frame = null;
             }
             // A big photo too (no clip): what reading it for a 2,400 cover costs.
-            string photo = Path.Combine(real, "High-Resolution Photo.jpg");
-            if (File.Exists(photo)) {
+            if (TestMedia.RealFile("High-Resolution Photo.jpg") is { } photo) {
                 using var peak = new PeakMemory();
                 var clock = Stopwatch.StartNew();
                 var outcome = await catalog.SaveCover(new CoverDraft { Path = photo });

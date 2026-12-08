@@ -23,8 +23,8 @@ public sealed record PlayCopy(string Original, long Size, long ModifiedFt, int W
 /// (Catalog.PlayCopies), at the screen's size in H.264, which a weak graphics card decodes by itself. They are kept in
 /// their own folder on C: with a list (index.txt); past the room the person allows, the ones not played for longest
 /// are deleted. The original is never touched: a copy is used only while the original has the size and time it had
-/// when the copy was made, and is deleted when it has not. This computer's only: the program that carries the records
-/// between the two laptops does not carry this folder.
+/// when the copy was made, and is deleted when it has not. This computer's only: the copies are not meant to go with the
+/// records to another computer.
 /// </summary>
 public sealed class PlayCopies {
     const string Head = "# Album Player: copies to play 4K videos from. original, size, changed, width, height, format, file, played, bytes";

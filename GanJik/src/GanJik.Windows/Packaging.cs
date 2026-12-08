@@ -43,18 +43,88 @@ public static class Packaging {
         return family != null ? Path.Combine(local, "Packages", family, "LocalState") : Path.Combine(local, AppInfo.DataName);
     }
 
+    /// <summary>How moving the records from the previous folder name went.</summary>
+    public enum LegacyMove {
+        /// <summary>Nothing to move: the records are in the new folder already, or there were none in the old one.</summary>
+        Nothing,
+        /// <summary>The records were moved into the new folder.</summary>
+        Moved,
+        /// <summary>A copy of the previous version is running on the old folder: nothing was moved.</summary>
+        OldRunning,
+        /// <summary>The move failed every time it was tried. Nothing new may be made in the new folder this run.</summary>
+        Failed,
+    }
+
+    const string SetAsideName = "before-move-from-" + AppInfo.LegacyDataName;
+
     /// <summary>
-    /// First-run migration for unpackaged builds: renames %LOCALAPPDATA%\PyeongsaengAlbum to %LOCALAPPDATA%\AlbumPlayer
-    /// when the new folder does not exist yet. Failures (e.g. locked files) are swallowed so startup continues normally.
+    /// First-run migration for unpackaged builds: moves the records in %LOCALAPPDATA%\PyeongsaengAlbum to %LOCALAPPDATA%\AlbumPlayer.
+    /// Whether that is still to do is decided by the record file itself (library.sqlite missing in the new folder and present in the
+    /// old one), not by whether the new folder exists: the error log, for one, may have made it already. A copy of the previous
+    /// version that still runs on the old folder holds its "only one copy" lock; while it does nothing is moved. The move is tried
+    /// a few times, and library.sqlite goes last, so a move that stops part way is picked up again at the next start.
+    /// <paramref name="problem"/> is the last error when the outcome is <see cref="LegacyMove.Failed"/>.
     /// </summary>
-    public static void MigrateLegacyDataFolder() {
-        try {
-            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
-            if (string.IsNullOrWhiteSpace(local)) return;
-            string legacyDir = Path.Combine(local, AppInfo.LegacyDataName);
-            string newDir = Path.Combine(local, AppInfo.DataName);
-            if (!Directory.Exists(newDir) && Directory.Exists(legacyDir))
-                Directory.Move(legacyDir, newDir);
-        } catch (Exception) { }
+    public static LegacyMove MigrateLegacyDataFolder(out string? problem) {
+        problem = null;
+        string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+        if (string.IsNullOrWhiteSpace(local)) return LegacyMove.Nothing;
+        string legacyDir = Path.Combine(local, AppInfo.LegacyDataName);
+        string newDir = Path.Combine(local, AppInfo.DataName);
+        if (!StillToMove(legacyDir, newDir)) return LegacyMove.Nothing;
+
+        // The previous version names its lock after the old folder (the same naming as now). Held here for the whole move, so
+        // that copy can not start meanwhile either. Let go on this same thread.
+        using var other = SingleInstance.HoldOther(legacyDir);
+        if (other == null) return LegacyMove.OldRunning;
+
+        const int Attempts = 5;
+        for (int attempt = 1; attempt <= Attempts; attempt++) {
+            try {
+                MoveRecords(legacyDir, newDir);
+                if (!StillToMove(legacyDir, newDir)) return LegacyMove.Moved;
+                problem = "library.sqlite is still in " + legacyDir;
+            } catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) {
+                problem = failure.Message;
+                ErrorLog.Quiet(failure);
+            }
+            if (attempt < Attempts) Thread.Sleep(400 * attempt);
+        }
+        return LegacyMove.Failed;
+    }
+
+    static bool StillToMove(string legacyDir, string newDir) =>
+        !File.Exists(Path.Combine(newDir, "library.sqlite")) && File.Exists(Path.Combine(legacyDir, "library.sqlite"));
+
+    /// <summary>
+    /// The whole folder is renamed when the new one is not there. When it is (an error log, a move that stopped part way), each entry
+    /// of the old folder is moved in on its own; an entry of the same name already in the new folder is set aside under
+    /// <see cref="SetAsideName"/>, never deleted. library.sqlite comes last, after its -wal and -shm files.
+    /// </summary>
+    static void MoveRecords(string legacyDir, string newDir) {
+        if (!Directory.Exists(newDir)) {
+            Directory.Move(legacyDir, newDir);
+            return;
+        }
+        string library = Path.Combine(legacyDir, "library.sqlite");
+        var entries = new DirectoryInfo(legacyDir).EnumerateFileSystemInfos()
+            .Where(entry => !PathText.Same(entry.FullName, library))
+            .Select(entry => entry.FullName).ToList();
+        entries.Add(library);
+        foreach (string from in entries) {
+            string name = Path.GetFileName(from);
+            string to = Path.Combine(newDir, name);
+            if (File.Exists(to) || Directory.Exists(to)) {
+                string aside = Path.Combine(newDir, SetAsideName);
+                Directory.CreateDirectory(aside);
+                string target = Path.Combine(aside, name);
+                for (int n = 2; File.Exists(target) || Directory.Exists(target); n++) target = Path.Combine(aside, name + "." + n);
+                if (Directory.Exists(to)) Directory.Move(to, target); else File.Move(to, target);
+            }
+            if (Directory.Exists(from)) Directory.Move(from, to); else File.Move(from, to);
+        }
+        // The old folder is left alone when anything is still in it.
+        try { if (!Directory.EnumerateFileSystemEntries(legacyDir).Any()) Directory.Delete(legacyDir); }
+        catch (Exception failure) when (failure is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(failure); }
     }
 }

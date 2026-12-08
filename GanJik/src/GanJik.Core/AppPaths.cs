@@ -39,6 +39,12 @@ public sealed class AppPaths {
     public string CoversDir => Path.Combine(Root, "covers");
     public string TilesDir => Path.Combine(Root, "tiles");
     public string WorkDir => Path.Combine(Root, "work");
+    /// <summary>Safety snapshots kept before restoring a backup, one timestamped subfolder per restore.</summary>
+    public string BackupBeforeRestoreDir => Path.Combine(Root, "backup-before-restore");
+    /// <summary>Staging directory for a full restore that is swapped in atomically on the next startup.</summary>
+    public string RestoreStagingDir => Path.Combine(Root, "restore-staging");
+    /// <summary>One-time startup notice written when a staged full restore finishes or rolls back.</summary>
+    public string RestoreNoticeFile => Path.Combine(Root, "restore-notice.json");
     /// <summary>Optional local AI models downloaded by the user on demand (Real-ESRGAN, LaMa ONNX).</summary>
     public string ModelsDir => Path.Combine(Root, "models");
     public string RealEsrganDir => Path.Combine(ModelsDir, "realesrgan");

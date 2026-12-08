@@ -14,8 +14,9 @@ namespace GanJik.Checks;
 // look, and turned. No sound, hidden windows. What came of it is written at GanJik.Core.Drawing.
 public static partial class MpvProbe {
     public static async Task Smaller() {
-        string file = Environment.GetEnvironmentVariable("GANJIK_SCENE_FILE") is { Length: > 0 } asked ? asked
-            : Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일", "4K60p 테스트.mp4"));
+        string? file = Environment.GetEnvironmentVariable("GANJIK_SCENE_FILE") is { Length: > 0 } asked ? asked
+            : TestMedia.RealFile("4K60p 테스트.mp4");
+        if (file == null) { Say("      (no sample video: skipped)"); return; }
         Say($"== made smaller first: {Path.GetFileName(file)} ==");
         if (!await Task.Run(() => File.Exists(file)) || !await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("no such file, or no libmpv"); return; }
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight));

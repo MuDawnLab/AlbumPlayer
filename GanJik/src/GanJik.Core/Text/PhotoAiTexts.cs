@@ -211,6 +211,18 @@ public static class PhotoAiTexts {
     public static readonly LocalText RunningApi = new("외부 AI API로 처리하는 중…", "Processing with external AI API…");
     public static readonly LocalText CancelRun = new("작업 취소", "Cancel");
     public static readonly LocalText Cancelled = new("작업을 취소했어요.", "Cancelled.");
+    public static readonly LocalText RemoteTimedOut = new(
+        "정해 둔 시간 안에 끝나지 않아 멈췄어요. {0}에도 작업 취소를 보냈지만, 이미 처리한 만큼은 요금이 나갈 수 있어요.",
+        "It did not finish in the time allowed, so it was stopped. A cancel request was sent to {0} too, but the work already done may still be charged.");
+    public static readonly LocalText RemoteTimedOutNoStop = new(
+        "정해 둔 시간 안에 끝나지 않아 멈췄어요. {0}에 작업 취소를 보내지 못했어요. 서버에서 끝까지 처리되면 요금이 나갈 수 있으니 {0} 사이트에서 확인해 주세요.",
+        "It did not finish in the time allowed, so it was stopped. The cancel request could not be sent to {0}. If the server finishes the job it may be charged, so please check on the {0} site.");
+    public static readonly LocalText RemoteCancelled = new(
+        "작업을 취소했어요. {0}에도 취소를 보냈지만, 이미 처리한 만큼은 요금이 나갈 수 있어요.",
+        "Cancelled. A cancel request was sent to {0} too, but the work already done may still be charged.");
+    public static readonly LocalText RemoteCancelledNoStop = new(
+        "작업을 취소했지만 {0}에 취소를 보내지 못했어요. 서버에서 끝까지 처리되면 요금이 나갈 수 있으니 {0} 사이트에서 확인해 주세요.",
+        "Cancelled, but the cancel request could not be sent to {0}. If the server finishes the job it may be charged, so please check on the {0} site.");
 
     // Transparent cost & transfer confirmation card (for external API)
     public static readonly LocalText ConfirmTitle = new("외부 AI API 전송 및 예상 비용 확인", "Confirm external API upload & estimated cost");
@@ -303,6 +315,9 @@ public static class VideoAiTexts {
     public static readonly LocalText ApiCostSummary = new(
         "예상 전송 용량: 약 {0}  ·  예상 요금: {1}  ({2})",
         "Estimated upload: ~{0}  ·  Estimated cost: {1}  ({2})");
+    public static readonly LocalText ConfirmTransfer = new(
+        "전송 내용: 이 영상의 {0} 구간 (약 {1}) → {2}",
+        "Will send: {0} of this video (~{1}) → {2}");
     public static readonly LocalText ApiNeedSetup = new(
         "외부 동영상 AI 지우기는 fal.ai 또는 Replicate API 키가 필요해요. 아래 버튼으로 설정 창에서 키를 연결할 수 있어요.",
         "External video AI erasing requires a fal.ai or Replicate API key. Connect a key in Settings below.");

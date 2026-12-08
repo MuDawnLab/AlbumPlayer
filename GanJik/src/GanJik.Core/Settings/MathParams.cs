@@ -100,6 +100,15 @@ public sealed record MathValues {
     public int VideoEraseWindow { get; init; } = 15;
     public int VideoEraseFeather { get; init; } = 6;
 
+    // ㉕ Sharpest frame finder — Laplacian variance & exposure weighting
+    public double SharpSearchRadius { get; init; } = 0.5;
+    public int SharpMaxSamples { get; init; } = 15;
+
+    // ㉖ Multi-frame stacking — pyramid shake alignment & ghost-resistant cosine fusion
+    public int SharpStackCount { get; init; } = 7;
+    public int SharpGhostThreshold { get; init; } = 22;
+    public int SharpAlignRadius { get; init; } = 8;
+
     // ⑬ Similar photos (pHash · 2D DCT · Hamming distance)
     public int SimilarStrict { get; init; } = 2;
     public int SimilarNormal { get; init; } = 4;
@@ -207,6 +216,13 @@ public static class MathParams {
 
             VideoEraseWindow = s.Get(AppSettings.MathVideoEraseWindow),
             VideoEraseFeather = s.Get(AppSettings.MathVideoEraseFeather),
+
+            SharpSearchRadius = s.Get(AppSettings.MathSharpSearchRadius),
+            SharpMaxSamples = s.Get(AppSettings.MathSharpMaxSamples),
+
+            SharpStackCount = s.Get(AppSettings.MathSharpStackCount),
+            SharpGhostThreshold = s.Get(AppSettings.MathSharpGhostThreshold),
+            SharpAlignRadius = s.Get(AppSettings.MathSharpAlignRadius),
 
             SimilarStrict = s.Get(AppSettings.MathSimilarStrict),
             SimilarNormal = s.Get(AppSettings.MathSimilarNormal),

@@ -48,7 +48,19 @@ public sealed record FolderRecordsMoved(int Items, int ShelfFolders, bool Busy, 
 
 /// <summary>What a restore added. <see cref="NewCoverIds"/>: the number each added cover had in the backup and the
 /// number it has here (its files are the caller's to copy from the backup's folder to this one).</summary>
-public sealed record RestoreReport(int Volumes, int ShelfFolders, int Items, int Covers, int Tags, IReadOnlyDictionary<long, long> NewCoverIds);
+public sealed record RestoreReport(int Volumes, int ShelfFolders, int Items, int Covers, int Tags, IReadOnlyDictionary<long, long> NewCoverIds) {
+    public IReadOnlyDictionary<long, long> VolumeIds { get; init; } = new Dictionary<long, long>();
+    public IReadOnlyDictionary<long, long> ItemIds { get; init; } = new Dictionary<long, long>();
+    /// <summary>Covers of the backup that were here already, at the same revision: their number in the backup and here.</summary>
+    public IReadOnlyDictionary<long, long> KnownCoverIds { get; init; } = new Dictionary<long, long>();
+    public int Made { get; init; }
+    public int NotSame { get; init; }
+    public int Viewed { get; init; }
+    public int Resume { get; init; }
+    public int AudioSync { get; init; }
+    public int TogetherSets { get; init; }
+    public bool SettingsOverwritten { get; init; }
+}
 
 public sealed partial class LibraryStore {
     // ----- the file-work journal: more than one row at a time, and records fixed together with a step -----
@@ -510,95 +522,282 @@ public sealed partial class LibraryStore {
 
     /// <summary>
     /// Takes what a backup holds into these records, beside what is here: drives, added folders, originals with
-    /// their covers and tags. What is here already is left as it is, so reading the same backup twice adds nothing
-    /// the second time. A drive is the same drive by serial number, size and file system; an original by its place;
-    /// a cover by its original, the moment it was made and its size; a tag by its name. The file-work journal is
-    /// never taken over.
+    /// their covers and tags, made-file ties, similar-photo judgements, recently viewed, resume positions, audio
+    /// sync offsets, and saved folder sets. What is here already is left as it is, so reading the same backup twice
+    /// adds nothing the second time. Older backup schemas are upgraded on an isolated temporary copy before reading.
+    /// The file-work journal is never taken over.
     /// </summary>
-    public Task<RestoreReport> RestoreFromBackup(string backupFile) => db.Write(conn => {
-        using var from = DbWorker.Open(backupFile, readOnly: true);
-        if (from.Long("PRAGMA application_id") != LibrarySchema.ApplicationId) throw new InvalidDataException("Not a GanJik backup.");
-        if (from.Long("PRAGMA user_version") != LibrarySchema.Version) throw new InvalidDataException("The backup was made by another version of GanJik.");
-        int addedVolumes = 0, addedShelf = 0, addedItems = 0, addedCovers = 0, addedTags = 0;
-        var volumeIds = new Dictionary<long, long>();
-        var here = ReadVolumes(conn);
-        foreach (var volume in ReadVolumes(from)) {
-            var same = here.FirstOrDefault(v => v.Serial == volume.Serial && v.TotalBytes == volume.TotalBytes &&
-                string.Equals(v.FileSystem, volume.FileSystem, StringComparison.OrdinalIgnoreCase));
-            if (same != null) { volumeIds[volume.Id] = same.Id; continue; }
-            long id = conn.Insert(
-                "INSERT INTO volume(serial, total_bytes, file_system, label, drive_kind, last_letter, last_seen_utc) VALUES($s, $b, $f, $l, $k, $d, $t)",
-                ("$s", (long)volume.Serial), ("$b", volume.TotalBytes), ("$f", volume.FileSystem), ("$l", volume.Label),
-                ("$k", (int)volume.Kind), ("$d", volume.LastLetter), ("$t", volume.LastSeenUtc));
-            volumeIds[volume.Id] = id;
-            here.Add(volume with { Id = id });
-            addedVolumes++;
-        }
-        StoredPath Here(StoredPath place) => place.IsNetwork ? place : new StoredPath(volumeIds[place.VolumeId], place.Path);
+    public Task<RestoreReport> RestoreFromBackup(string backupFile, bool overwriteSettings = false) => db.Write(conn => {
+        string? upgradedTemp = null;
+        try {
+            string sourcePath = PrepareBackupForRead(backupFile, out upgradedTemp);
+            using var from = DbWorker.Open(sourcePath, readOnly: true);
+            int addedVolumes = 0, addedShelf = 0, addedItems = 0, addedCovers = 0, addedTags = 0;
+            var volumeIds = new Dictionary<long, long>();
+            var here = ReadVolumes(conn);
+            foreach (var volume in ReadVolumes(from)) {
+                var same = here.FirstOrDefault(v => v.Serial == volume.Serial && v.TotalBytes == volume.TotalBytes &&
+                    string.Equals(v.FileSystem, volume.FileSystem, StringComparison.OrdinalIgnoreCase));
+                if (same != null) { volumeIds[volume.Id] = same.Id; continue; }
+                long id = conn.Insert(
+                    "INSERT INTO volume(serial, total_bytes, file_system, label, drive_kind, last_letter, last_seen_utc) VALUES($s, $b, $f, $l, $k, $d, $t)",
+                    ("$s", (long)volume.Serial), ("$b", volume.TotalBytes), ("$f", volume.FileSystem), ("$l", volume.Label),
+                    ("$k", (int)volume.Kind), ("$d", volume.LastLetter), ("$t", volume.LastSeenUtc));
+                volumeIds[volume.Id] = id;
+                here.Add(volume with { Id = id });
+                addedVolumes++;
+            }
+            bool TryHere(StoredPath place, out StoredPath mapped) {
+                if (place.IsNetwork) { mapped = place; return true; }
+                if (volumeIds.TryGetValue(place.VolumeId, out long mappedId)) { mapped = new StoredPath(mappedId, place.Path); return true; }
+                mapped = default;
+                return false;
+            }
 
-        foreach (var folder in ReadShelf(from)) {
-            var place = Here(folder.Place);
-            if (conn.Long("SELECT COUNT(*) FROM shelf_folder WHERE IFNULL(volume_id, 0)=$v AND path=$p", ("$v", place.VolumeId), ("$p", place.Path)) > 0) continue;
-            double rank = conn.Rows("SELECT IFNULL(MAX(rank), 0) + 1 FROM shelf_folder", r => r.GetDouble(0))[0];
-            conn.Exec("INSERT INTO shelf_folder(volume_id, path, rank, hidden, off_uncovered, added_utc) VALUES($v, $p, $r, $h, $o, $t)",
-                ("$v", VolumeOrNull(place)), ("$p", place.Path), ("$r", rank), ("$h", folder.Hidden ? 1 : 0), ("$o", folder.OffUncovered ? 1 : 0), ("$t", folder.AddedUtc));
-            addedShelf++;
-        }
+            foreach (var folder in ReadShelf(from)) {
+                if (!TryHere(folder.Place, out var place)) continue;
+                if (conn.Long("SELECT COUNT(*) FROM shelf_folder WHERE IFNULL(volume_id, 0)=$v AND path=$p", ("$v", place.VolumeId), ("$p", place.Path)) > 0) continue;
+                double rank = conn.Rows("SELECT IFNULL(MAX(rank), 0) + 1 FROM shelf_folder", r => r.GetDouble(0))[0];
+                conn.Exec("INSERT INTO shelf_folder(volume_id, path, rank, hidden, off_uncovered, added_utc) VALUES($v, $p, $r, $h, $o, $t)",
+                    ("$v", VolumeOrNull(place)), ("$p", place.Path), ("$r", rank), ("$h", folder.Hidden ? 1 : 0), ("$o", folder.OffUncovered ? 1 : 0), ("$t", folder.AddedUtc));
+                addedShelf++;
+            }
 
-        var itemIds = new Dictionary<long, long>();
-        foreach (var item in from.Rows(ItemColumns, ReadItem)) {
-            long before = conn.Long("SELECT IFNULL(MAX(id), 0) FROM item");
-            // (The record of a file in the Recycle Bin is the one of that very file here, or a new one: never that of a
-            // file that is at its place now.)
-            var now = item.RecycledUtc == 0 ? EnsureItem(conn, item with { Id = 0, Place = Here(item.Place) })
-                : conn.Rows(ItemColumns + " WHERE IFNULL(volume_id, 0)=$v AND path=$p AND recycled_utc<>0 AND size=$s AND modified_ft=$m", ReadItem,
-                    ("$v", Here(item.Place).VolumeId), ("$p", Here(item.Place).Path), ("$s", item.Size), ("$m", item.ModifiedFt)).FirstOrDefault()
-                ?? InsertItem(conn, item with { Id = 0, Place = Here(item.Place) });
-            itemIds[item.Id] = now.Id;
-            if (now.Id > before) addedItems++;
-        }
+            var itemIds = new Dictionary<long, long>();
+            foreach (var item in from.Rows(ItemColumns, ReadItem)) {
+                if (!TryHere(item.Place, out var place)) continue;
+                long before = conn.Long("SELECT IFNULL(MAX(id), 0) FROM item");
+                // The record of a file in the Recycle Bin matches only that recycled record, never an active file at the same place.
+                var now = item.RecycledUtc == 0 ? EnsureItem(conn, item with { Id = 0, Place = place })
+                    : conn.Rows(ItemColumns + " WHERE IFNULL(volume_id, 0)=$v AND path=$p AND recycled_utc<>0 AND size=$s AND modified_ft=$m", ReadItem,
+                        ("$v", place.VolumeId), ("$p", place.Path), ("$s", item.Size), ("$m", item.ModifiedFt)).FirstOrDefault()
+                    ?? InsertItem(conn, item with { Id = 0, Place = place });
+                itemIds[item.Id] = now.Id;
+                if (now.Id > before) addedItems++;
+            }
 
-        var coverIds = new Dictionary<long, long>();
-        // Two covers of one original made in the same instant with the same size look alike here: the second of
-        // them in the backup is here already only if two such covers are here.
-        var alike = new Dictionary<(long Item, long Created, int Width, int Height), int>();
-        foreach (var cover in ReadCovers(from)) {
-            if (!itemIds.TryGetValue(cover.ItemId, out long itemId)) continue;
-            var key = (itemId, cover.CreatedUtc, cover.Width, cover.Height);
-            int nth = alike[key] = alike.GetValueOrDefault(key) + 1;
-            if (conn.Long("SELECT COUNT(*) FROM cover WHERE item_id=$i AND created_utc=$c AND width=$w AND height=$h",
-                    ("$i", itemId), ("$c", cover.CreatedUtc), ("$w", cover.Width), ("$h", cover.Height)) >= nth) continue;
-            long id = conn.Insert(
-                """
-                INSERT INTO cover(item_id, rank, scene_ms, width, height, crop_x, crop_y, crop_w, crop_h, rotation,
-                    brightness, contrast, saturation, temperature, sharpness, drawings, hidden, trashed_utc, outside_picture,
-                    has_clip, clip_ms, revision, upscale_choice, created_utc, updated_utc, spots, light, tones, clip_from_ms)
-                VALUES($item, $rank, $scene, $w, $h, $cx, $cy, $cw, $ch, $rot, $b, $c, $s, $t, $sh, $draw, $hidden, $trash, $outside,
-                    $clip, $clipms, $rev, $up, $created, $updated, $spots, $light, $tones, $clipfrom)
-                """,
-                ("$item", itemId), ("$rank", cover.Rank), ("$scene", cover.SceneMs), ("$w", cover.Width), ("$h", cover.Height),
-                ("$cx", cover.Crop.X), ("$cy", cover.Crop.Y), ("$cw", cover.Crop.Width), ("$ch", cover.Crop.Height), ("$rot", cover.Rotation),
-                ("$b", cover.Adjust.Brightness), ("$c", cover.Adjust.Contrast), ("$s", cover.Adjust.Saturation),
-                ("$t", cover.Adjust.Temperature), ("$sh", cover.Adjust.Sharpness), ("$draw", cover.Drawings.Text ?? ""),
-                ("$hidden", cover.Hidden ? 1 : 0), ("$trash", cover.TrashedUtc), ("$outside", cover.OutsidePicture),
-                ("$clip", cover.HasClip ? 1 : 0), ("$clipms", cover.ClipMs), ("$rev", cover.Revision), ("$up", (int)cover.Upscale),
-                ("$created", cover.CreatedUtc), ("$updated", cover.UpdatedUtc), ("$spots", cover.Spots.Text), ("$light", LightNumbers.Stored(cover.Adjust.Numbers)), ("$tones", cover.Adjust.MoreText()), ("$clipfrom", cover.ClipFromMs));
-            coverIds[cover.Id] = id;
-            addedCovers++;
-        }
+            var coverIds = new Dictionary<long, long>();
+            var knownCoverIds = new Dictionary<long, long>();
+            // Two covers of one original made in the same instant with the same size look alike: the Nth backup
+            // cover is considered already present only if at least N matching covers already exist.
+            var alike = new Dictionary<(long Item, long Created, int Width, int Height), int>();
+            foreach (var cover in ReadCovers(from)) {
+                if (!itemIds.TryGetValue(cover.ItemId, out long itemId)) continue;
+                var key = (itemId, cover.CreatedUtc, cover.Width, cover.Height);
+                int nth = alike[key] = alike.GetValueOrDefault(key) + 1;
+                if (conn.Long("SELECT COUNT(*) FROM cover WHERE item_id=$i AND created_utc=$c AND width=$w AND height=$h",
+                        ("$i", itemId), ("$c", cover.CreatedUtc), ("$w", cover.Width), ("$h", cover.Height)) >= nth) {
+                    // Already here (an earlier merge of this backup): when it is still the same revision, its picture files may
+                    // be filled in from the backup where they are missing.
+                    var already = conn.Rows("SELECT id, revision FROM cover WHERE item_id=$i AND created_utc=$c AND width=$w AND height=$h ORDER BY id LIMIT 1 OFFSET $n",
+                        r => (Id: r.GetInt64(0), Revision: r.GetInt32(1)),
+                        ("$i", itemId), ("$c", cover.CreatedUtc), ("$w", cover.Width), ("$h", cover.Height), ("$n", nth - 1)).FirstOrDefault();
+                    if (already.Id != 0 && already.Revision == cover.Revision) knownCoverIds[cover.Id] = already.Id;
+                    continue;
+                }
+                long id = conn.Insert(
+                    """
+                    INSERT INTO cover(item_id, rank, scene_ms, width, height, crop_x, crop_y, crop_w, crop_h, rotation,
+                        brightness, contrast, saturation, temperature, sharpness, drawings, hidden, trashed_utc, outside_picture,
+                        has_clip, clip_ms, revision, upscale_choice, created_utc, updated_utc, spots, light, tones, clip_from_ms)
+                    VALUES($item, $rank, $scene, $w, $h, $cx, $cy, $cw, $ch, $rot, $b, $c, $s, $t, $sh, $draw, $hidden, $trash, $outside,
+                        $clip, $clipms, $rev, $up, $created, $updated, $spots, $light, $tones, $clipfrom)
+                    """,
+                    ("$item", itemId), ("$rank", cover.Rank), ("$scene", cover.SceneMs), ("$w", cover.Width), ("$h", cover.Height),
+                    ("$cx", cover.Crop.X), ("$cy", cover.Crop.Y), ("$cw", cover.Crop.Width), ("$ch", cover.Crop.Height), ("$rot", cover.Rotation),
+                    ("$b", cover.Adjust.Brightness), ("$c", cover.Adjust.Contrast), ("$s", cover.Adjust.Saturation),
+                    ("$t", cover.Adjust.Temperature), ("$sh", cover.Adjust.Sharpness), ("$draw", cover.Drawings.Text ?? ""),
+                    ("$hidden", cover.Hidden ? 1 : 0), ("$trash", cover.TrashedUtc), ("$outside", cover.OutsidePicture),
+                    ("$clip", cover.HasClip ? 1 : 0), ("$clipms", cover.ClipMs), ("$rev", cover.Revision), ("$up", (int)cover.Upscale),
+                    ("$created", cover.CreatedUtc), ("$updated", cover.UpdatedUtc), ("$spots", cover.Spots.Text), ("$light", LightNumbers.Stored(cover.Adjust.Numbers)), ("$tones", cover.Adjust.MoreText()), ("$clipfrom", cover.ClipFromMs));
+                coverIds[cover.Id] = id;
+                addedCovers++;
+            }
 
-        foreach (string name in from.Rows("SELECT name FROM tag ORDER BY id", r => r.GetString(0))) {
-            if (TagId(conn, name, make: false) != 0) continue;
-            TagId(conn, name, make: true);
-            addedTags++;
+            foreach (string name in from.Rows("SELECT name FROM tag ORDER BY id", r => r.GetString(0))) {
+                if (TagId(conn, name, make: false) != 0) continue;
+                TagId(conn, name, make: true);
+                addedTags++;
+            }
+            foreach (var (itemId, tag) in from.Rows("SELECT it.item_id, t.name FROM item_tag it JOIN tag t ON t.id = it.tag_id", r => (r.GetInt64(0), r.GetString(1)))) {
+                if (!itemIds.TryGetValue(itemId, out long item)) continue;
+                conn.Exec("INSERT OR IGNORE INTO item_tag(item_id, tag_id) VALUES($i, $t)", ("$i", item), ("$t", TagId(conn, tag, make: false)));
+            }
+
+            int addedMade = RestoreMade(conn, from, itemIds);
+            int addedNotSame = RestoreNotSame(conn, from, itemIds);
+            int addedViewed = RestoreViewed(conn, from);
+            int addedResume = RestoreResume(conn, from);
+            int addedAudioSync = RestoreAudioSync(conn, from);
+            int addedTogether = MergeTogetherSets(conn, from, volumeIds);
+            if (overwriteSettings) ApplyBackupSettings(conn, from);
+
+            return new RestoreReport(addedVolumes, addedShelf, addedItems, addedCovers, addedTags, coverIds) {
+                VolumeIds = volumeIds,
+                ItemIds = itemIds,
+                KnownCoverIds = knownCoverIds,
+                Made = addedMade,
+                NotSame = addedNotSame,
+                Viewed = addedViewed,
+                Resume = addedResume,
+                AudioSync = addedAudioSync,
+                TogetherSets = addedTogether,
+                SettingsOverwritten = overwriteSettings,
+            };
+        } finally {
+            if (upgradedTemp != null) DeleteTempDbFiles(upgradedTemp);
         }
-        foreach (var (itemId, tag) in from.Rows("SELECT it.item_id, t.name FROM item_tag it JOIN tag t ON t.id = it.tag_id", r => (r.GetInt64(0), r.GetString(1)))) {
-            if (!itemIds.TryGetValue(itemId, out long item)) continue;
-            conn.Exec("INSERT OR IGNORE INTO item_tag(item_id, tag_id) VALUES($i, $t)", ("$i", item), ("$t", TagId(conn, tag, make: false)));
-        }
-        RestoreMade(conn, from, itemIds);
-        return new RestoreReport(addedVolumes, addedShelf, addedItems, addedCovers, addedTags, coverIds);
     }, durable: true);
+
+    static string PrepareBackupForRead(string backupFile, out string? tempCopy) {
+        tempCopy = null;
+        int version;
+        using (var probe = DbWorker.Open(backupFile, readOnly: true)) {
+            if (probe.Long("PRAGMA application_id") != LibrarySchema.ApplicationId)
+                throw new InvalidDataException("Not an Album Player backup.");
+            version = (int)probe.Long("PRAGMA user_version");
+            if (version > LibrarySchema.Version)
+                throw new InvalidDataException("The backup was made by a newer version of Album Player.");
+            if (version == LibrarySchema.Version) return backupFile;
+        }
+        // Upgrade older schema versions on an isolated temporary copy so the caller's backup file is never mutated.
+        string temp = Path.Combine(Path.GetTempPath(), "ap-upgrade-" + Guid.NewGuid().ToString("N") + ".sqlite");
+        File.Copy(backupFile, temp, overwrite: true);
+        try {
+            using (var conn = DbWorker.Open(temp, readOnly: false)) {
+                var state = LibrarySchema.Prepare(conn);
+                if (state != DbOpenState.Ready) throw new InvalidDataException("Could not upgrade older backup schema.");
+                conn.Exec("PRAGMA journal_mode=DELETE;");
+            }
+            string formatCopy = LibrarySchema.CopyName(temp, version);
+            if (File.Exists(formatCopy)) DeleteTempDbFiles(formatCopy);
+            tempCopy = temp;
+            return temp;
+        } catch {
+            DeleteTempDbFiles(temp);
+            string formatCopy = LibrarySchema.CopyName(temp, version);
+            if (File.Exists(formatCopy)) DeleteTempDbFiles(formatCopy);
+            throw;
+        }
+    }
+
+    static void DeleteTempDbFiles(string path) {
+        foreach (string suffix in new[] { "", "-wal", "-shm", "-journal" }) {
+            try { if (File.Exists(path + suffix)) File.Delete(path + suffix); }
+            catch (Exception quiet) when (quiet is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(quiet); }
+        }
+    }
+
+    static int RestoreNotSame(SqliteConnection conn, SqliteConnection from, IReadOnlyDictionary<long, long> itemIds) {
+        int added = 0;
+        foreach (var (a, b, utc) in from.Rows("SELECT item_a, item_b, decided_utc FROM not_same", r => (r.GetInt64(0), r.GetInt64(1), r.GetInt64(2)))) {
+            if (!itemIds.TryGetValue(a, out long ma) || !itemIds.TryGetValue(b, out long mb) || ma == mb) continue;
+            added += conn.Exec("INSERT OR IGNORE INTO not_same(item_a, item_b, decided_utc) VALUES($a, $b, $t)",
+                ("$a", Math.Min(ma, mb)), ("$b", Math.Max(ma, mb)), ("$t", utc));
+        }
+        return added;
+    }
+
+    static int RestoreViewed(SqliteConnection conn, SqliteConnection from) {
+        int added = 0;
+        foreach (var row in from.Rows("SELECT path, kind, size, modified_ft, viewed_utc FROM viewed",
+                r => (Path: r.GetString(0), Kind: r.GetInt32(1), Size: r.GetInt64(2), Mod: r.GetInt64(3), Utc: r.GetInt64(4)))) {
+            added += conn.Exec("INSERT OR IGNORE INTO viewed(path, kind, size, modified_ft, viewed_utc) VALUES($p, $k, $s, $m, $t)",
+                ("$p", row.Path), ("$k", row.Kind), ("$s", row.Size), ("$m", row.Mod), ("$t", row.Utc));
+        }
+        return added;
+    }
+
+    static int RestoreResume(SqliteConnection conn, SqliteConnection from) {
+        int added = 0;
+        foreach (var row in from.Rows("SELECT place, seed, file, used_utc FROM resume",
+                r => (Place: r.GetString(0), Seed: r.GetInt32(1), File: r.GetString(2), Utc: r.GetInt64(3)))) {
+            added += conn.Exec("INSERT OR IGNORE INTO resume(place, seed, file, used_utc) VALUES($p, $s, $f, $t)",
+                ("$p", row.Place), ("$s", row.Seed), ("$f", row.File), ("$t", row.Utc));
+        }
+        return added;
+    }
+
+    static int RestoreAudioSync(SqliteConnection conn, SqliteConnection from) {
+        int added = 0;
+        foreach (var row in from.Rows("SELECT path, delay_sec, updated_utc FROM audio_sync",
+                r => (Path: r.GetString(0), Delay: r.GetDouble(1), Utc: r.GetInt64(2)))) {
+            added += conn.Exec("INSERT OR IGNORE INTO audio_sync(path, delay_sec, updated_utc) VALUES($p, $d, $t)",
+                ("$p", row.Path), ("$d", row.Delay), ("$t", row.Utc));
+        }
+        return added;
+    }
+
+    const string TogetherSetsSettingKey = AppSettings.UiPrefix + "togetherSets";
+
+    static int MergeTogetherSets(SqliteConnection conn, SqliteConnection from, IReadOnlyDictionary<long, long> volumeIds) {
+        string backupRaw = from.Text("SELECT value FROM setting WHERE key=$k", ("$k", TogetherSetsSettingKey)) ?? "";
+        if (backupRaw.Length == 0) return 0;
+        string currentRaw = conn.Text("SELECT value FROM setting WHERE key=$k", ("$k", TogetherSetsSettingKey)) ?? "";
+
+        static List<(string Name, bool Deep, List<StoredPath> Folders)> ParseSets(string raw) {
+            var list = new List<(string, bool, List<StoredPath>)>();
+            foreach (string line in raw.Split('\n', StringSplitOptions.RemoveEmptyEntries)) {
+                string[] parts = line.Split('\t');
+                if (parts.Length < 3 || parts[0].Length == 0) continue;
+                var folders = new List<StoredPath>();
+                foreach (string part in parts.Skip(2)) {
+                    int cut = part.IndexOf('|');
+                    if (cut > 0 && long.TryParse(part[..cut], System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out long vol) && cut + 1 < part.Length)
+                        folders.Add(new StoredPath(vol, part[(cut + 1)..]));
+                }
+                if (folders.Count > 0) list.Add((parts[0], parts[1] == "1", folders));
+            }
+            return list;
+        }
+
+        static bool SameFolders(List<StoredPath> a, List<StoredPath> b) =>
+            a.Count == b.Count && a.All(b.Contains);
+
+        var current = ParseSets(currentRaw);
+        var backup = ParseSets(backupRaw);
+        int added = 0;
+        foreach (var (name, deep, folders) in backup) {
+            var mapped = new List<StoredPath>(folders.Count);
+            bool ok = true;
+            foreach (var f in folders) {
+                if (f.IsNetwork) mapped.Add(f);
+                else if (volumeIds.TryGetValue(f.VolumeId, out long newVol)) mapped.Add(new StoredPath(newVol, f.Path));
+                else { ok = false; break; }
+            }
+            if (!ok || mapped.Count == 0) continue;
+            if (current.Any(e => e.Deep == deep && SameFolders(e.Folders, mapped))) continue;
+            string chosen = name;
+            if (current.Any(e => string.Equals(e.Name, chosen, StringComparison.OrdinalIgnoreCase))) {
+                for (int n = 2; ; n++) {
+                    string candidate = name + " (" + n.ToString(System.Globalization.CultureInfo.InvariantCulture) + ")";
+                    if (!current.Any(e => string.Equals(e.Name, candidate, StringComparison.OrdinalIgnoreCase))) { chosen = candidate; break; }
+                }
+            }
+            current.Add((chosen, deep, mapped));
+            added++;
+        }
+        if (added > 0) {
+            string encoded = string.Join("\n", current.Select(s => s.Name + "\t" + (s.Deep ? "1" : "0") + "\t" + string.Join("\t", s.Folders.Select(f => f.ToString()))));
+            conn.Exec("INSERT INTO setting(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                ("$k", TogetherSetsSettingKey), ("$v", encoded));
+        }
+        return added;
+    }
+
+    static void ApplyBackupSettings(SqliteConnection conn, SqliteConnection from) {
+        // Preserve already-merged togetherSets (with remapped volume IDs) while taking all other settings from the backup.
+        string? mergedTogether = conn.Text("SELECT value FROM setting WHERE key=$k", ("$k", TogetherSetsSettingKey));
+        conn.Exec("DELETE FROM setting");
+        foreach (var (key, value) in from.Rows("SELECT key, value FROM setting", r => (r.GetString(0), r.GetString(1)))) {
+            if (string.Equals(key, TogetherSetsSettingKey, StringComparison.Ordinal)) continue;
+            conn.Exec("INSERT INTO setting(key, value) VALUES($k, $v)", ("$k", key), ("$v", value));
+        }
+        if (!string.IsNullOrEmpty(mergedTogether)) {
+            conn.Exec("INSERT INTO setting(key, value) VALUES($k, $v) ON CONFLICT(key) DO UPDATE SET value=excluded.value",
+                ("$k", TogetherSetsSettingKey), ("$v", mergedTogether));
+        }
+    }
 
     /// <summary>Changes the state of every job of a batch that is in one of the given states (pausing a batch,
     /// letting it go on, cancelling what is left of it).</summary>
@@ -635,21 +834,57 @@ public sealed partial class LibraryStore {
     public Task<int> ForgetEndedJobs() => db.Write(conn =>
         conn.Exec("DELETE FROM job WHERE state IN ($done, $failed)", ("$done", (int)JobState.Done), ("$failed", (int)JobState.Failed)));
 
+    /// <summary>Summary counts of active records for backup display and manifest metadata.</summary>
+    public Task<(int Folders, int Items, int Covers, int Tags)> SummaryCounts() => db.Read(conn => (
+        (int)conn.Long("SELECT COUNT(*) FROM shelf_folder"),
+        (int)conn.Long("SELECT COUNT(*) FROM item WHERE recycled_utc=0"),
+        (int)conn.Long("SELECT COUNT(*) FROM cover WHERE trashed_utc=0"),
+        (int)conn.Long("SELECT COUNT(*) FROM tag")));
+
     /// <summary>
-    /// A copy of the records for a backup, written to another file: everything that cannot be made again, without
-    /// the file-work journal. A journal carried to another computer (or back onto this one later) would make
-    /// unfinished moves and deletes go on against whatever drives are plugged in then.
+    /// Creates a consistent standalone snapshot of the open WAL database using VACUUM INTO on the serialized
+    /// worker thread (falling back to SQLite Online Backup API if the connection is read-only).
+    /// </summary>
+    public Task SnapshotTo(string toFile) => db.Read(conn => {
+        IoGuard.AssertOffUi();
+        WriteCleanSnapshot(conn, toFile);
+        return true;
+    });
+
+    /// <summary>
+    /// A copy of the records for a backup, written to another file via VACUUM INTO on the serialized worker thread:
+    /// everything that cannot be made again, without the file-work journal. A journal carried to another computer
+    /// (or back onto this one later) would make unfinished moves and deletes go on against whatever drives are plugged in then.
     /// </summary>
     public Task ExportForBackup(string toFile) => db.Read(conn => {
         IoGuard.AssertOffUi();
-        if (File.Exists(toFile)) File.Delete(toFile);
+        WriteCleanSnapshot(conn, toFile);
         using (var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = toFile, Pooling = false }.ToString())) {
             copy.Open();
-            conn.BackupDatabase(copy);
             copy.CreateCollation(DbWorker.NamesCollation, (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
-            copy.Exec("PRAGMA journal_mode=DELETE; DELETE FROM job_step; DELETE FROM job; DELETE FROM meta WHERE key='batch_seq';");
-            copy.Exec("VACUUM;");
+            copy.Exec("PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON;");
+            int removed = copy.Exec("DELETE FROM job_step") + copy.Exec("DELETE FROM job") + copy.Exec("DELETE FROM meta WHERE key='batch_seq'");
+            if (removed > 0) copy.Exec("VACUUM;");
+            if (copy.Text("PRAGMA quick_check") != "ok")
+                throw new InvalidDataException("Backup database integrity check failed.");
         }
         return true;
     });
+
+    internal static void WriteCleanSnapshot(SqliteConnection conn, string toFile) {
+        string? dir = Path.GetDirectoryName(Path.GetFullPath(toFile));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        DeleteTempDbFiles(toFile);
+        try {
+            // VACUUM INTO writes a defragmented, standalone, transactionally consistent snapshot in DELETE journal mode.
+            conn.Exec("VACUUM INTO $to", ("$to", toFile));
+        } catch (SqliteException) {
+            DeleteTempDbFiles(toFile);
+            using var copy = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = toFile, Pooling = false }.ToString());
+            copy.Open();
+            conn.BackupDatabase(copy);
+            copy.CreateCollation(DbWorker.NamesCollation, (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
+            copy.Exec("PRAGMA journal_mode=DELETE;");
+        }
+    }
 }

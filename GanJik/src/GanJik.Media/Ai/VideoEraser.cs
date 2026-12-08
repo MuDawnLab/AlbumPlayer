@@ -114,14 +114,16 @@ public static class VideoEraser {
             var pixelBoxes = ToPixelBoxes(boxes, w, h);
             if (pixelBoxes.Count == 0) return null;
 
-            var filters = new List<string>(pixelBoxes.Count);
-            foreach (var b in pixelBoxes)
-                filters.Add($"delogo=x={b.X}:y={b.Y}:w={b.W}:h={b.H}");
-            string vf = FilterText.Chain(filters);
-            string args = $"-v error -nostdin -ss {t.ToString("0.###", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -vf {Ffmpeg.Quote(vf)} -f image2pipe -vcodec png -";
-            var (exit, output, _) = Ffmpeg.Run(ffmpeg, args, 25000, stop, quiet: true);
-            if (exit != 0 || output.Length < 32) return null;
-            return SKBitmap.Decode(output);
+            string maskPath = CreateRemoveLogoMask(w, h, pixelBoxes);
+            try {
+                string vf = BuildRemoveLogoFilter(maskPath);
+                string args = $"-v error -nostdin -ss {t.ToString("0.###", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -vf {Ffmpeg.Quote(vf)} -f image2pipe -vcodec png -";
+                var (exit, output, _) = Ffmpeg.Run(ffmpeg, args, 25000, stop, quiet: true);
+                if (exit != 0 || output.Length < 32) return null;
+                return SKBitmap.Decode(output);
+            } finally {
+                ClearFile(maskPath);
+            }
         }
 
         using var rawTarget = ExtractFrameBitmap(ffmpeg, sourcePath, t, stop);
@@ -278,7 +280,7 @@ public static class VideoEraser {
 
         try {
             return req.Method switch {
-                VideoEraseMethod.Delogo => RunDelogo(ffmpeg, ffprobe, encoders, req, pixelBoxes, hasRange, startSec, clipDurSec, outW, outH, fps, hasAudio, progress, stop),
+                VideoEraseMethod.Delogo => RunDelogo(ffmpeg, ffprobe, encoders, req, pixelBoxes, hasRange, startSec, clipDurSec, uprightW, uprightH, outW, outH, fps, hasAudio, progress, stop),
                 VideoEraseMethod.TemporalMedian => RunTemporalMedian(ffmpeg, ffprobe, encoders, req, pixelBoxes, hasRange, startSec, clipDurSec, uprightW, uprightH, outW, outH, fps, hasAudio, progress, stop),
                 VideoEraseMethod.LocalLama => RunLocalLama(ffmpeg, ffprobe, encoders, req, pixelBoxes, hasRange, startSec, clipDurSec, uprightW, uprightH, outW, outH, fps, hasAudio, progress, stop),
                 VideoEraseMethod.ExternalApi => await RunExternalApiAsync(ffmpeg, ffprobe, encoders, req, pixelBoxes, hasRange, startSec, clipDurSec, uprightW, uprightH, outW, outH, fps, hasAudio, progress, stop).ConfigureAwait(false),
@@ -292,7 +294,31 @@ public static class VideoEraser {
         }
     }
 
-    // ───────── Method 1: Offline FFmpeg Delogo ─────────
+    // ───────── Method 1: Offline FFmpeg Surround Interpolation (removelogo, LGPL) ─────────
+
+    static string CreateRemoveLogoMask(int width, int height, List<PixelBox> boxes) {
+        string maskPath = Path.Combine(Path.GetTempPath(), $"ap-mask-{Guid.NewGuid():N}.png");
+        using var bmp = new SKBitmap(new SKImageInfo(width, height, SKColorType.Gray8, SKAlphaType.Opaque));
+        using (var canvas = new SKCanvas(bmp)) {
+            canvas.Clear(SKColors.Black);
+            using var paint = new SKPaint { Color = SKColors.White, Style = SKPaintStyle.Fill };
+            foreach (var b in boxes)
+                canvas.DrawRect(b.X, b.Y, b.W, b.H, paint);
+        }
+        using var img = SKImage.FromBitmap(bmp);
+        using var data = img.Encode(SKEncodedImageFormat.Png, 100);
+        using var fs = File.Create(maskPath);
+        data.SaveTo(fs);
+        return maskPath;
+    }
+
+    static string BuildRemoveLogoFilter(string maskPath) {
+        string escaped = maskPath
+            .Replace("\\", "/", StringComparison.Ordinal)
+            .Replace(":", "\\:", StringComparison.Ordinal)
+            .Replace("'", "\\'", StringComparison.Ordinal);
+        return $"removelogo='{escaped}'";
+    }
 
     static VideoEraseOutcome RunDelogo(
         string ffmpeg,
@@ -303,6 +329,8 @@ public static class VideoEraser {
         bool hasRange,
         double startSec,
         double clipDurSec,
+        int uprightW,
+        int uprightH,
         int outW,
         int outH,
         double fps,
@@ -312,48 +340,50 @@ public static class VideoEraser {
         var usual = encoders.Choose(stop);
         if (usual == H264Encoder.None) return VideoEraseOutcome.Fail(CutTexts.NoEncoder.Now);
 
-        var filters = new List<string>(boxes.Count + 4);
-        foreach (var b in boxes) {
-            filters.Add($"delogo=x={b.X}:y={b.Y}:w={b.W}:h={b.H}");
-        }
-        filters.AddRange(FilterText.ForH264(outW, outH));
-        string vf = FilterText.Chain(filters);
+        string maskPath = CreateRemoveLogoMask(uprightW, uprightH, boxes);
+        try {
+            var filters = new List<string>(5) { BuildRemoveLogoFilter(maskPath) };
+            filters.AddRange(FilterText.ForH264(outW, outH));
+            string vf = FilterText.Chain(filters);
 
-        string trimArgs = hasRange
-            ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
-            : "";
+            string trimArgs = hasRange
+                ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+                : "";
 
-        bool usualTried = false;
-        string lastErr = "";
-        foreach (var encoder in H264Chooser.ToTry(usual)) {
-            stop.ThrowIfCancellationRequested();
-            if (encoder == usual) usualTried = true;
-            string encArgs = H264.Arguments(encoder, EncodeQuality, outW, outH, fps);
-
-            // Try audio stream copy first for speed, then fall back to AAC re-encode if container rejects copy.
-            string[] audioModes = hasAudio ? ["-c:a copy", "-c:a aac -b:a 192k"] : ["-an"];
-            foreach (string audioArg in audioModes) {
+            bool usualTried = false;
+            string lastErr = "";
+            foreach (var encoder in H264Chooser.ToTry(usual)) {
                 stop.ThrowIfCancellationRequested();
-                string args = $"-v error -nostdin -y {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
-                    + $" -map 0:V:0{(hasAudio ? " -map 0:a?" : "")} -sn -dn -vf {Ffmpeg.Quote(vf)} {encArgs} {audioArg}"
-                    + $" -map_metadata 0 -movflags use_metadata_tags+faststart -truncate 0 -progress pipe:1 -nostats -f mp4 {Ffmpeg.Quote(req.OutputTempPath)}";
+                if (encoder == usual) usualTried = true;
+                string encArgs = H264.Arguments(encoder, EncodeQuality, outW, outH, fps);
 
-                var (exit, errors) = Ffmpeg.RunLines(ffmpeg, args, TimeoutMs, stop, line => {
-                    if (CutRules.Written(line) is { } secs)
-                        progress?.Invoke(Math.Clamp(secs / clipDurSec, 0, 0.99));
-                });
+                // Try audio stream copy first for speed, then fall back to AAC re-encode if container rejects copy.
+                string[] audioModes = hasAudio ? ["-c:a copy", "-c:a aac -b:a 192k"] : ["-an"];
+                foreach (string audioArg in audioModes) {
+                    stop.ThrowIfCancellationRequested();
+                    string args = $"-v error -nostdin -y {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
+                        + $" -map 0:V:0{(hasAudio ? " -map 0:a?" : "")} -sn -dn -vf {Ffmpeg.Quote(vf)} {encArgs} {audioArg}"
+                        + $" -map_metadata 0 -movflags use_metadata_tags+faststart -truncate 0 -progress pipe:1 -nostats -f mp4 {Ffmpeg.Quote(req.OutputTempPath)}";
 
-                if (exit == 0 && ProbeUsable(ffprobe, req.OutputTempPath, stop)) {
-                    if (encoder != usual && usualTried) encoders.Doubt(usual, stop);
-                    double durMs = Ffmpeg.Probe(ffprobe, req.OutputTempPath, stop)?.DurationMs ?? clipDurSec * 1000;
-                    progress?.Invoke(1.0);
-                    return VideoEraseOutcome.Success(durMs);
+                    var (exit, errors) = Ffmpeg.RunLines(ffmpeg, args, TimeoutMs, stop, line => {
+                        if (CutRules.Written(line) is { } secs)
+                            progress?.Invoke(Math.Clamp(secs / clipDurSec, 0, 0.99));
+                    });
+
+                    if (exit == 0 && ProbeUsable(ffprobe, req.OutputTempPath, stop)) {
+                        if (encoder != usual && usualTried) encoders.Doubt(usual, stop);
+                        double durMs = Ffmpeg.Probe(ffprobe, req.OutputTempPath, stop)?.DurationMs ?? clipDurSec * 1000;
+                        progress?.Invoke(1.0);
+                        return VideoEraseOutcome.Success(durMs);
+                    }
+                    lastErr = LastErrorLine(errors);
+                    ClearFile(req.OutputTempPath);
                 }
-                lastErr = LastErrorLine(errors);
-                ClearFile(req.OutputTempPath);
             }
+            return VideoEraseOutcome.Fail(string.IsNullOrWhiteSpace(lastErr) ? EditTexts.Failed.Now : lastErr);
+        } finally {
+            ClearFile(maskPath);
         }
-        return VideoEraseOutcome.Fail(string.IsNullOrWhiteSpace(lastErr) ? EditTexts.Failed.Now : lastErr);
     }
 
     // ───────── Method 2: Offline Streaming Temporal Median Background Restoration ─────────

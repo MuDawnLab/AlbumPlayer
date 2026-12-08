@@ -520,55 +520,173 @@ public static class ImageEditApiClient {
         return await RunReplicatePredictionAsync(model, cfg.ApiKey, buf.WrittenMemory.ToArray(), ct).ConfigureAwait(false);
     }
 
-    static async Task<ImageEditApiResult> RunReplicatePredictionAsync(string modelSlug, string apiKey, byte[] jsonBytes, CancellationToken ct) {
+    static Task<ImageEditApiResult> RunReplicatePredictionAsync(string modelSlug, string apiKey, byte[] jsonBytes, CancellationToken ct) =>
+        RunReplicateAsync(modelSlug, apiKey, jsonBytes, Http, maxPolls: 75, video: false, progress: null, progressFrom: 0, progressStep: 0, progressMax: 0, ct);
+
+    // ───────── Remote jobs that cost money: asked to stop when they are not waited for any more ─────────
+
+    /// <summary>
+    /// A job on a paid server that this app stops waiting for (the person cancelled, or it ran past the time it is given) is
+    /// asked to stop there too, so the server does not go on working and charging. The answer says that, and that what the
+    /// server already did may still be charged; when the stop could not be sent, the person is asked to look on the site.
+    /// </summary>
+    static async Task<ImageEditApiResult> StopRemoteAsync(string providerName, string? cancelUrl, HttpMethod method, string authScheme, string apiKey, bool timedOut) {
+        bool sent = false;
+        if (!string.IsNullOrEmpty(cancelUrl)) {
+            try {
+                using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+                using var req = new HttpRequestMessage(method, cancelUrl);
+                req.Headers.TryAddWithoutValidation("Authorization", authScheme + " " + apiKey);
+                using var resp = await Http.SendAsync(req, stop.Token).ConfigureAwait(false);
+                // (A job that ended in the meantime answers that it can not be cancelled: nothing is running any more.)
+                sent = resp.IsSuccessStatusCode || (int)resp.StatusCode is 400 or 404 or 409 or 422;
+            } catch (Exception problem) when (problem is HttpRequestException or OperationCanceledException or IOException) {
+                ErrorLog.Quiet(problem);
+            }
+        }
+        string message = timedOut
+            ? (sent ? PhotoAiTexts.RemoteTimedOut : PhotoAiTexts.RemoteTimedOutNoStop).Format(providerName)
+            : (sent ? PhotoAiTexts.RemoteCancelled : PhotoAiTexts.RemoteCancelledNoStop).Format(providerName);
+        return ImageEditApiResult.Fail(message);
+    }
+
+    /// <summary>
+    /// One Replicate prediction: created without waiting on the request (so its cancel address is known at once), then asked
+    /// about every two seconds. Past <paramref name="maxPolls"/>, or when the person cancels, it is cancelled on Replicate too.
+    /// </summary>
+    static async Task<ImageEditApiResult> RunReplicateAsync(string modelSlug, string apiKey, byte[] jsonBytes, HttpClient http, int maxPolls,
+        bool video, Action<double>? progress, double progressFrom, double progressStep, double progressMax, CancellationToken ct) {
         string url = $"https://api.replicate.com/v1/models/{modelSlug}/predictions";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url) {
-            Content = new ByteArrayContent(jsonBytes),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-        req.Headers.TryAddWithoutValidation("Prefer", "wait=60");
+        string? pollUrl = null, cancelUrl = null, status = null, outputUrl = null, errorMsg = null;
 
-        using var resp = await Http.SendAsync(req, ct).ConfigureAwait(false);
-        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
-
-        string? pollUrl = null;
-        string? status = null;
-        string? outputUrl = null;
-        string? errorMsg = null;
-
-        void ParsePrediction(string json) {
+        void Parse(string json) {
             using var doc = JsonDocument.Parse(json);
             var root = doc.RootElement;
-            status = root.TryGetProperty("status", out var st) ? st.GetString() : null;
+            status = root.TryGetProperty("status", out var st) && st.ValueKind == JsonValueKind.String ? st.GetString() : null;
             errorMsg = root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String ? err.GetString() : null;
-            if (root.TryGetProperty("urls", out var urls) && urls.TryGetProperty("get", out var g))
-                pollUrl = g.GetString();
+            if (root.TryGetProperty("urls", out var urls) && urls.ValueKind == JsonValueKind.Object) {
+                if (urls.TryGetProperty("get", out var g) && g.ValueKind == JsonValueKind.String) pollUrl = g.GetString();
+                if (urls.TryGetProperty("cancel", out var c) && c.ValueKind == JsonValueKind.String) cancelUrl = c.GetString();
+            }
             if (root.TryGetProperty("output", out var output))
-                outputUrl = FindFirstImageUrl(output);
+                outputUrl = video ? FindFirstMediaUrl(output) : FindFirstImageUrl(output);
         }
 
-        ParsePrediction(body);
-        int polls = 0;
-        while (status is "starting" or "processing" && !string.IsNullOrEmpty(pollUrl) && polls < 45) {
-            polls++;
-            await Task.Delay(2000, ct).ConfigureAwait(false);
-            using var pollReq = new HttpRequestMessage(HttpMethod.Get, pollUrl);
-            pollReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
-            using var pollResp = await Http.SendAsync(pollReq, ct).ConfigureAwait(false);
-            string pollBody = await pollResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!pollResp.IsSuccessStatusCode)
-                return ImageEditApiResult.Fail(ExtractApiError(pollBody, (int)pollResp.StatusCode));
-            ParsePrediction(pollBody);
+        try {
+            using (var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = new ByteArrayContent(jsonBytes) }) {
+                req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                using var resp = await http.SendAsync(req, ct).ConfigureAwait(false);
+                string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                    return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
+                Parse(body);
+            }
+            int polls = 0;
+            while (status is "starting" or "processing" && !string.IsNullOrEmpty(pollUrl) && polls < maxPolls) {
+                polls++;
+                await Task.Delay(2000, ct).ConfigureAwait(false);
+                if (progress != null) progress(Math.Min(progressMax, progressFrom + polls * progressStep));
+                using var pollReq = new HttpRequestMessage(HttpMethod.Get, pollUrl);
+                pollReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", apiKey);
+                using var pollResp = await http.SendAsync(pollReq, ct).ConfigureAwait(false);
+                string pollBody = await pollResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!pollResp.IsSuccessStatusCode)
+                    return ImageEditApiResult.Fail(ExtractApiError(pollBody, (int)pollResp.StatusCode));
+                Parse(pollBody);
+            }
+        } catch (OperationCanceledException) when (cancelUrl != null) {
+            // The person cancelled, or a request ran past the client's own time.
+            return await StopRemoteAsync("Replicate", cancelUrl, HttpMethod.Post, "Bearer", apiKey, timedOut: !ct.IsCancellationRequested).ConfigureAwait(false);
         }
 
+        if (status is "starting" or "processing")
+            return await StopRemoteAsync("Replicate", cancelUrl, HttpMethod.Post, "Bearer", apiKey, timedOut: true).ConfigureAwait(false);
         if (status != "succeeded")
             return ImageEditApiResult.Fail(string.IsNullOrWhiteSpace(errorMsg) ? $"Replicate status: {status ?? "unknown"}" : errorMsg);
         if (string.IsNullOrEmpty(outputUrl))
-            return ImageEditApiResult.Fail(L.P("Replicate 응답에서 결과 이미지를 찾지 못했어요.", "No output image URL found in Replicate response."));
-        return await DownloadImageBytesAsync(outputUrl, ct).ConfigureAwait(false);
+            return ImageEditApiResult.Fail(video
+                ? L.P("Replicate 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in Replicate response.")
+                : L.P("Replicate 응답에서 결과 이미지를 찾지 못했어요.", "No output image URL found in Replicate response."));
+        if (!video) return await DownloadImageBytesAsync(outputUrl, ct).ConfigureAwait(false);
+        progress?.Invoke(0.92);
+        return await DownloadMediaBytesAsync(outputUrl, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// One job on fal.ai's queue: sent, then its status asked about every two seconds. The result is fetched only once the
+    /// queue says COMPLETED. Past <paramref name="maxPolls"/>, or when the person cancels, the job is cancelled on fal.ai too
+    /// (its cancel address, or the status address with /cancel in place of /status).
+    /// </summary>
+    static async Task<ImageEditApiResult> RunFalQueueAsync(string model, string apiKey, byte[] jsonBytes, int maxPolls,
+        Action<double>? progress, double progressStep, double progressMax, CancellationToken ct) {
+        string? statusUrl = null, responseUrl = null, cancelUrl = null, directUrl = null;
+        bool completed = false;
+        try {
+            progress?.Invoke(0.15);
+            using (var req = new HttpRequestMessage(HttpMethod.Post, "https://queue.fal.run/" + model) { Content = new ByteArrayContent(jsonBytes) }) {
+                req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
+                req.Headers.TryAddWithoutValidation("Authorization", "Key " + apiKey);
+                using var resp = await VideoHttp.SendAsync(req, ct).ConfigureAwait(false);
+                string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                    return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
+                using var doc = JsonDocument.Parse(body);
+                var root = doc.RootElement;
+                if (root.TryGetProperty("status_url", out var su) && su.ValueKind == JsonValueKind.String) statusUrl = su.GetString();
+                if (root.TryGetProperty("response_url", out var ru) && ru.ValueKind == JsonValueKind.String) responseUrl = ru.GetString();
+                if (root.TryGetProperty("cancel_url", out var cu) && cu.ValueKind == JsonValueKind.String) cancelUrl = cu.GetString();
+                directUrl = FindFirstMediaUrl(root);
+            }
+            if (cancelUrl == null && statusUrl != null && statusUrl.EndsWith("/status", StringComparison.Ordinal))
+                cancelUrl = statusUrl[..^"/status".Length] + "/cancel";
+
+            if (!string.IsNullOrEmpty(directUrl) && string.IsNullOrEmpty(statusUrl)) {
+                progress?.Invoke(0.90);
+                return await DownloadMediaBytesAsync(directUrl, ct).ConfigureAwait(false);
+            }
+            if (string.IsNullOrEmpty(statusUrl) || string.IsNullOrEmpty(responseUrl))
+                return ImageEditApiResult.Fail(L.P("fal.ai 동영상 작업 상태를 받지 못했어요.", "Did not receive fal.ai video queue status URL."));
+
+            for (int poll = 0; poll < maxPolls; poll++) {
+                await Task.Delay(2000, ct).ConfigureAwait(false);
+                progress?.Invoke(Math.Min(progressMax, 0.20 + poll * progressStep));
+                using var sReq = new HttpRequestMessage(HttpMethod.Get, statusUrl);
+                sReq.Headers.TryAddWithoutValidation("Authorization", "Key " + apiKey);
+                using var sResp = await VideoHttp.SendAsync(sReq, ct).ConfigureAwait(false);
+                string sBody = await sResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                if (!sResp.IsSuccessStatusCode)
+                    return ImageEditApiResult.Fail(ExtractApiError(sBody, (int)sResp.StatusCode));
+                string? st = null;
+                using (var sDoc = JsonDocument.Parse(sBody)) {
+                    if (sDoc.RootElement.TryGetProperty("status", out var sp) && sp.ValueKind == JsonValueKind.String)
+                        st = sp.GetString();
+                }
+                if (string.Equals(st, "COMPLETED", StringComparison.OrdinalIgnoreCase)) { completed = true; break; }
+                if (string.Equals(st, "FAILED", StringComparison.OrdinalIgnoreCase))
+                    return ImageEditApiResult.Fail(ExtractApiError(sBody, 500));
+            }
+        } catch (OperationCanceledException) when (cancelUrl != null && !completed) {
+            return await StopRemoteAsync("fal.ai", cancelUrl, HttpMethod.Put, "Key", apiKey, timedOut: !ct.IsCancellationRequested).ConfigureAwait(false);
+        }
+        // Not finished in the time it is given: the result is not asked for, and the job is stopped there.
+        if (!completed)
+            return await StopRemoteAsync("fal.ai", cancelUrl, HttpMethod.Put, "Key", apiKey, timedOut: true).ConfigureAwait(false);
+
+        using var fReq = new HttpRequestMessage(HttpMethod.Get, responseUrl);
+        fReq.Headers.TryAddWithoutValidation("Authorization", "Key " + apiKey);
+        using var fResp = await VideoHttp.SendAsync(fReq, ct).ConfigureAwait(false);
+        string fBody = await fResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+        if (!fResp.IsSuccessStatusCode)
+            return ImageEditApiResult.Fail(ExtractApiError(fBody, (int)fResp.StatusCode));
+        string? outUrl;
+        using (var fDoc = JsonDocument.Parse(fBody)) {
+            outUrl = FindFirstMediaUrl(fDoc.RootElement);
+        }
+        if (string.IsNullOrEmpty(outUrl))
+            return ImageEditApiResult.Fail(L.P("fal.ai 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in fal.ai response."));
+        progress?.Invoke(0.92);
+        return await DownloadMediaBytesAsync(outUrl, ct).ConfigureAwait(false);
     }
 
     // ───────── Video Inpainting (fal.ai Queue & Replicate ProPainter) ─────────
@@ -591,73 +709,7 @@ public static class ImageEditApiClient {
             w.WriteEndObject();
         }
 
-        progress?.Invoke(0.15);
-        using var req = new HttpRequestMessage(HttpMethod.Post, "https://queue.fal.run/" + model) {
-            Content = new ByteArrayContent(buf.WrittenMemory.ToArray()),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        req.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-
-        using var resp = await VideoHttp.SendAsync(req, ct).ConfigureAwait(false);
-        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
-
-        string? statusUrl = null;
-        string? responseUrl = null;
-        string? directUrl = null;
-        using (var doc = JsonDocument.Parse(body)) {
-            var root = doc.RootElement;
-            if (root.TryGetProperty("status_url", out var su) && su.ValueKind == JsonValueKind.String) statusUrl = su.GetString();
-            if (root.TryGetProperty("response_url", out var ru) && ru.ValueKind == JsonValueKind.String) responseUrl = ru.GetString();
-            directUrl = FindFirstMediaUrl(root);
-        }
-
-        if (!string.IsNullOrEmpty(directUrl) && string.IsNullOrEmpty(statusUrl)) {
-            progress?.Invoke(0.90);
-            return await DownloadMediaBytesAsync(directUrl, ct).ConfigureAwait(false);
-        }
-
-        if (string.IsNullOrEmpty(statusUrl) || string.IsNullOrEmpty(responseUrl))
-            return ImageEditApiResult.Fail(L.P("fal.ai 동영상 작업 상태를 받지 못했어요.", "Did not receive fal.ai video queue status URL."));
-
-        for (int poll = 0; poll < 150; poll++) {
-            ct.ThrowIfCancellationRequested();
-            await Task.Delay(2000, ct).ConfigureAwait(false);
-            progress?.Invoke(Math.Min(0.85, 0.20 + poll * 0.01));
-
-            using var sReq = new HttpRequestMessage(HttpMethod.Get, statusUrl);
-            sReq.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-            using var sResp = await VideoHttp.SendAsync(sReq, ct).ConfigureAwait(false);
-            string sBody = await sResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!sResp.IsSuccessStatusCode)
-                return ImageEditApiResult.Fail(ExtractApiError(sBody, (int)sResp.StatusCode));
-
-            string? st = null;
-            using (var sDoc = JsonDocument.Parse(sBody)) {
-                if (sDoc.RootElement.TryGetProperty("status", out var sp) && sp.ValueKind == JsonValueKind.String)
-                    st = sp.GetString();
-            }
-            if (string.Equals(st, "COMPLETED", StringComparison.OrdinalIgnoreCase)) break;
-            if (string.Equals(st, "FAILED", StringComparison.OrdinalIgnoreCase))
-                return ImageEditApiResult.Fail(ExtractApiError(sBody, 500));
-        }
-
-        using var fReq = new HttpRequestMessage(HttpMethod.Get, responseUrl);
-        fReq.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-        using var fResp = await VideoHttp.SendAsync(fReq, ct).ConfigureAwait(false);
-        string fBody = await fResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!fResp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(fBody, (int)fResp.StatusCode));
-
-        string? outUrl = null;
-        using (var fDoc = JsonDocument.Parse(fBody)) {
-            outUrl = FindFirstMediaUrl(fDoc.RootElement);
-        }
-        if (string.IsNullOrEmpty(outUrl))
-            return ImageEditApiResult.Fail(L.P("fal.ai 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in fal.ai response."));
-        progress?.Invoke(0.92);
-        return await DownloadMediaBytesAsync(outUrl, ct).ConfigureAwait(false);
+        return await RunFalQueueAsync(model, cfg.ApiKey, buf.WrittenMemory.ToArray(), maxPolls: 150, progress, progressStep: 0.01, progressMax: 0.85, ct).ConfigureAwait(false);
     }
 
     static async Task<ImageEditApiResult> EraseVideoReplicateAsync(
@@ -682,56 +734,8 @@ public static class ImageEditApiClient {
         }
 
         progress?.Invoke(0.15);
-        string url = $"https://api.replicate.com/v1/models/{model}/predictions";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url) {
-            Content = new ByteArrayContent(buf.WrittenMemory.ToArray()),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.ApiKey);
-        req.Headers.TryAddWithoutValidation("Prefer", "wait=60");
-
-        using var resp = await VideoHttp.SendAsync(req, ct).ConfigureAwait(false);
-        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
-
-        string? pollUrl = null;
-        string? status = null;
-        string? outputUrl = null;
-        string? errorMsg = null;
-
-        void Parse(string json) {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            status = root.TryGetProperty("status", out var st) ? st.GetString() : null;
-            errorMsg = root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String ? err.GetString() : null;
-            if (root.TryGetProperty("urls", out var urls) && urls.TryGetProperty("get", out var g))
-                pollUrl = g.GetString();
-            if (root.TryGetProperty("output", out var output))
-                outputUrl = FindFirstMediaUrl(output);
-        }
-
-        Parse(body);
-        int polls = 0;
-        while (status is "starting" or "processing" && !string.IsNullOrEmpty(pollUrl) && polls < 150) {
-            polls++;
-            await Task.Delay(2000, ct).ConfigureAwait(false);
-            progress?.Invoke(Math.Min(0.88, 0.25 + polls * 0.01));
-            using var pollReq = new HttpRequestMessage(HttpMethod.Get, pollUrl);
-            pollReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.ApiKey);
-            using var pollResp = await VideoHttp.SendAsync(pollReq, ct).ConfigureAwait(false);
-            string pollBody = await pollResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!pollResp.IsSuccessStatusCode)
-                return ImageEditApiResult.Fail(ExtractApiError(pollBody, (int)pollResp.StatusCode));
-            Parse(pollBody);
-        }
-
-        if (status != "succeeded")
-            return ImageEditApiResult.Fail(string.IsNullOrWhiteSpace(errorMsg) ? $"Replicate status: {status ?? "unknown"}" : errorMsg);
-        if (string.IsNullOrEmpty(outputUrl))
-            return ImageEditApiResult.Fail(L.P("Replicate 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in Replicate response."));
-        progress?.Invoke(0.92);
-        return await DownloadMediaBytesAsync(outputUrl, ct).ConfigureAwait(false);
+        return await RunReplicateAsync(model, cfg.ApiKey, buf.WrittenMemory.ToArray(), VideoHttp, maxPolls: 180, video: true, progress,
+            progressFrom: 0.25, progressStep: 0.01, progressMax: 0.88, ct).ConfigureAwait(false);
     }
 
     // ───────── Video Upscaling (fal.ai Queue & Replicate) ─────────
@@ -753,73 +757,7 @@ public static class ImageEditApiClient {
             w.WriteEndObject();
         }
 
-        progress?.Invoke(0.15);
-        using var req = new HttpRequestMessage(HttpMethod.Post, "https://queue.fal.run/" + model) {
-            Content = new ByteArrayContent(buf.WrittenMemory.ToArray()),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        req.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-
-        using var resp = await VideoHttp.SendAsync(req, ct).ConfigureAwait(false);
-        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
-
-        string? statusUrl = null;
-        string? responseUrl = null;
-        string? directUrl = null;
-        using (var doc = JsonDocument.Parse(body)) {
-            var root = doc.RootElement;
-            if (root.TryGetProperty("status_url", out var su) && su.ValueKind == JsonValueKind.String) statusUrl = su.GetString();
-            if (root.TryGetProperty("response_url", out var ru) && ru.ValueKind == JsonValueKind.String) responseUrl = ru.GetString();
-            directUrl = FindFirstMediaUrl(root);
-        }
-
-        if (!string.IsNullOrEmpty(directUrl) && string.IsNullOrEmpty(statusUrl)) {
-            progress?.Invoke(0.90);
-            return await DownloadMediaBytesAsync(directUrl, ct).ConfigureAwait(false);
-        }
-
-        if (string.IsNullOrEmpty(statusUrl) || string.IsNullOrEmpty(responseUrl))
-            return ImageEditApiResult.Fail(L.P("fal.ai 동영상 작업 상태를 받지 못했어요.", "Did not receive fal.ai video queue status URL."));
-
-        for (int poll = 0; poll < 180; poll++) {
-            ct.ThrowIfCancellationRequested();
-            await Task.Delay(2000, ct).ConfigureAwait(false);
-            progress?.Invoke(Math.Min(0.86, 0.20 + poll * 0.008));
-
-            using var sReq = new HttpRequestMessage(HttpMethod.Get, statusUrl);
-            sReq.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-            using var sResp = await VideoHttp.SendAsync(sReq, ct).ConfigureAwait(false);
-            string sBody = await sResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!sResp.IsSuccessStatusCode)
-                return ImageEditApiResult.Fail(ExtractApiError(sBody, (int)sResp.StatusCode));
-
-            string? st = null;
-            using (var sDoc = JsonDocument.Parse(sBody)) {
-                if (sDoc.RootElement.TryGetProperty("status", out var sp) && sp.ValueKind == JsonValueKind.String)
-                    st = sp.GetString();
-            }
-            if (string.Equals(st, "COMPLETED", StringComparison.OrdinalIgnoreCase)) break;
-            if (string.Equals(st, "FAILED", StringComparison.OrdinalIgnoreCase))
-                return ImageEditApiResult.Fail(ExtractApiError(sBody, 500));
-        }
-
-        using var fReq = new HttpRequestMessage(HttpMethod.Get, responseUrl);
-        fReq.Headers.TryAddWithoutValidation("Authorization", "Key " + cfg.ApiKey);
-        using var fResp = await VideoHttp.SendAsync(fReq, ct).ConfigureAwait(false);
-        string fBody = await fResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!fResp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(fBody, (int)fResp.StatusCode));
-
-        string? outUrl = null;
-        using (var fDoc = JsonDocument.Parse(fBody)) {
-            outUrl = FindFirstMediaUrl(fDoc.RootElement);
-        }
-        if (string.IsNullOrEmpty(outUrl))
-            return ImageEditApiResult.Fail(L.P("fal.ai 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in fal.ai response."));
-        progress?.Invoke(0.92);
-        return await DownloadMediaBytesAsync(outUrl, ct).ConfigureAwait(false);
+        return await RunFalQueueAsync(model, cfg.ApiKey, buf.WrittenMemory.ToArray(), maxPolls: 180, progress, progressStep: 0.008, progressMax: 0.86, ct).ConfigureAwait(false);
     }
 
     static async Task<ImageEditApiResult> UpscaleVideoReplicateAsync(
@@ -843,56 +781,8 @@ public static class ImageEditApiClient {
         }
 
         progress?.Invoke(0.15);
-        string url = $"https://api.replicate.com/v1/models/{model}/predictions";
-        using var req = new HttpRequestMessage(HttpMethod.Post, url) {
-            Content = new ByteArrayContent(buf.WrittenMemory.ToArray()),
-        };
-        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json");
-        req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.ApiKey);
-        req.Headers.TryAddWithoutValidation("Prefer", "wait=60");
-
-        using var resp = await VideoHttp.SendAsync(req, ct).ConfigureAwait(false);
-        string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-        if (!resp.IsSuccessStatusCode)
-            return ImageEditApiResult.Fail(ExtractApiError(body, (int)resp.StatusCode));
-
-        string? pollUrl = null;
-        string? status = null;
-        string? outputUrl = null;
-        string? errorMsg = null;
-
-        void Parse(string json) {
-            using var doc = JsonDocument.Parse(json);
-            var root = doc.RootElement;
-            status = root.TryGetProperty("status", out var st) ? st.GetString() : null;
-            errorMsg = root.TryGetProperty("error", out var err) && err.ValueKind == JsonValueKind.String ? err.GetString() : null;
-            if (root.TryGetProperty("urls", out var urls) && urls.TryGetProperty("get", out var g))
-                pollUrl = g.GetString();
-            if (root.TryGetProperty("output", out var output))
-                outputUrl = FindFirstMediaUrl(output);
-        }
-
-        Parse(body);
-        int polls = 0;
-        while (status is "starting" or "processing" && !string.IsNullOrEmpty(pollUrl) && polls < 180) {
-            polls++;
-            await Task.Delay(2000, ct).ConfigureAwait(false);
-            progress?.Invoke(Math.Min(0.88, 0.25 + polls * 0.008));
-            using var pollReq = new HttpRequestMessage(HttpMethod.Get, pollUrl);
-            pollReq.Headers.Authorization = new AuthenticationHeaderValue("Bearer", cfg.ApiKey);
-            using var pollResp = await VideoHttp.SendAsync(pollReq, ct).ConfigureAwait(false);
-            string pollBody = await pollResp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-            if (!pollResp.IsSuccessStatusCode)
-                return ImageEditApiResult.Fail(ExtractApiError(pollBody, (int)pollResp.StatusCode));
-            Parse(pollBody);
-        }
-
-        if (status != "succeeded")
-            return ImageEditApiResult.Fail(string.IsNullOrWhiteSpace(errorMsg) ? $"Replicate status: {status ?? "unknown"}" : errorMsg);
-        if (string.IsNullOrEmpty(outputUrl))
-            return ImageEditApiResult.Fail(L.P("Replicate 응답에서 결과 동영상 주소를 찾지 못했어요.", "No output video URL found in Replicate response."));
-        progress?.Invoke(0.92);
-        return await DownloadMediaBytesAsync(outputUrl, ct).ConfigureAwait(false);
+        return await RunReplicateAsync(model, cfg.ApiKey, buf.WrittenMemory.ToArray(), VideoHttp, maxPolls: 210, video: true, progress,
+            progressFrom: 0.25, progressStep: 0.008, progressMax: 0.88, ct).ConfigureAwait(false);
     }
 
     static string? FindFirstMediaUrl(JsonElement el) {

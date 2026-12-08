@@ -23,7 +23,7 @@ public partial class GanJikApp : Application {
     FolderWindow? main;
     ImportingWindow? importing;
     DispatcherTimer? importWatch;
-    bool closing, afterFirst;
+    bool closing, afterFirst, suppressFinishing;
     IDisposable? lagWatch, hangWatch;
     // The windows were closed while what the person asked for goes on.
     Finishing? finishing;
@@ -129,6 +129,36 @@ public partial class GanJikApp : Application {
         }
     }
 
+    // One-time notice after startup applied (or safely rolled back) a staged full backup restore.
+    static void TellRestore(FolderWindow window) {
+        if (AppState.Paths is not { } paths) return;
+        string root = paths.Root;
+        _ = Task.Run(() => GanJik.Data.BackupEngine.TakeStartupNotice(root)).ContinueWith(task => {
+            if (!task.IsCompletedSuccessfully || task.Result is not { } notice) return;
+            Dispatcher.UIThread.Post(() => {
+                if (!window.IsVisible) return;
+                if (notice.Success) {
+                    window.Notices.Show(new Notice(
+                        BackupTexts.StartupRestoredTitle.Now,
+                        BackupTexts.StartupRestoredBody.Format(notice.FolderCount, notice.CoverCount, notice.TagCount),
+                        NoticeKind.Done) {
+                        Seconds = NoticeRules.WithButtons,
+                        Actions = [new NoticeAction(Texts.Ok.Now, () => { })],
+                    });
+                } else {
+                    window.Notices.Show(new Notice(
+                        BackupTexts.StartupRolledBackTitle.Now,
+                        BackupTexts.StartupRolledBackBody.Now,
+                        NoticeKind.Warning) {
+                        Seconds = NoticeRules.WithButtons,
+                        Stays = true,
+                        Actions = [new NoticeAction(Texts.Ok.Now, () => { })],
+                    });
+                }
+            });
+        }, TaskScheduler.Default);
+    }
+
     // The first folder window: on the folder that was on screen last (from what is remembered on C:), or on what
     // was handed over on the command line, or, the very first time, on This PC with the folder tree open.
     void OpenFirst(IClassicDesktopStyleApplicationLifetime desktop) {
@@ -137,7 +167,7 @@ public partial class GanJikApp : Application {
         if (catalog == null) {
             // The records could not be opened at all: said plainly, and the program ends when the box is closed.
             ErrorLog.Flush(500);
-            if (!Args.NoFocus) Dialogs.Error(L.P(AppInfo.NameKo, AppInfo.Name), WhyNoRecords(AppState.Library?.Problem));
+            if (!Args.NoFocus) Dialogs.Error(L.P(AppInfo.NameKo, AppInfo.Name), WhyNoRecords(AppState.Library?.Problem ?? Loading?.Exception?.GetBaseException()));
             BeginShutdown(desktop);
             return;
         }
@@ -166,7 +196,7 @@ public partial class GanJikApp : Application {
             AppState.Remember("newsSeen", AppInfo.Version);
         }
         if (PendingPath is { } path) window.OpenFromOutside(path);
-        if (Args.Check == null && !Args.NoFocus) TellImport(window);
+        if (Args.Check == null && !Args.NoFocus) { TellImport(window); TellRestore(window); }
         if (AppState.LibraryState == GanJik.Data.DbOpenState.ReadOnlyNewer)
             window.Notices.Show(new Notice(Texts.RecordsNewerTitle.Now, Texts.RecordsNewerBody.Now, NoticeKind.Warning) { Seconds = 6 });
         // What comes after the first screen: asking the drives, reading the rest of what is remembered. It starts
@@ -204,6 +234,9 @@ public partial class GanJikApp : Application {
 
     /// <summary>What is said when the records could not be opened, and what to do about it.</summary>
     internal static string WhyNoRecords(Exception? problem) {
+        // A full restore failed and its rollback did not finish: the records were deliberately not opened.
+        if (problem is GanJik.Data.RestoreUndoBlockedException blocked)
+            return BackupTexts.UndoBlockedTitle.Now + "\n\n" + BackupTexts.UndoBlockedBody.Format(blocked.SafetyDir);
         if (problem is not GanJik.Data.RecordsCopyException copy) return Texts.RecordsClosedTitle.Now + "\n\n" + Texts.RecordsClosedBody.Now;
         // (The copy is as big as the records. A little more is named, for what is written besides.)
         const long Ten = 10L * 1024 * 1024;
@@ -242,9 +275,11 @@ public partial class GanJikApp : Application {
         if (text != SingleInstance.ComeForward) window.OpenFromOutside(text);
     }
 
-    /// <summary>Closes every open window and exits cleanly so the update helper can replace files and restart.</summary>
+    /// <summary>Closes every open window and exits cleanly so the update helper or restart handoff can take over.</summary>
     internal static void RequestUpdateShutdown() {
         if (Current is not GanJikApp app || app.ApplicationLifetime is not IClassicDesktopStyleApplicationLifetime desktop) return;
+        app.suppressFinishing = true;
+        if (app.finishing is { } going) { app.finishing = null; going.Cancel(); }
         foreach (var w in desktop.Windows.ToArray()) {
             try { w.Close(); } catch (Exception) { }
         }
@@ -257,7 +292,7 @@ public partial class GanJikApp : Application {
     // once, as before.)
     void BeginShutdown(IClassicDesktopStyleApplicationLifetime desktop) {
         if (closing || finishing != null) return;
-        if (Args.Check == null && !Args.NoFocus && AppState.Catalog is { } catalog && Finishing.Begin(catalog, () => { finishing = null; EndNow(desktop); }) is { } going) {
+        if (!suppressFinishing && Args.Check == null && !Args.NoFocus && AppState.Catalog is { } catalog && Finishing.Begin(catalog, () => { finishing = null; EndNow(desktop); }) is { } going) {
             finishing = going;
             return;
         }

@@ -57,6 +57,9 @@ public sealed class CoverPane {
     readonly GridPeek peek = new() { Margin = new Thickness(0, 6, 0, 4) };
     readonly TextBlock peekNote = new() { FontSize = 12, Classes = { "subtle" }, TextWrapping = TextWrapping.Wrap, LineHeight = 18 };
     readonly TextBlock sceneTime = new() { FontSize = 12.5, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) };
+    readonly Button sharpSceneButton;
+    readonly TextBlock sharpSceneNote = new() { FontSize = 11.5, Classes = { "subtle" }, TextWrapping = TextWrapping.Wrap, LineHeight = 16, IsVisible = false };
+    CancellationTokenSource? sharpSceneCts;
     // A thumbnail that came from the old app with something drawn on it: what is drawn is in its picture only.
     readonly TextBlock drawnNote = new() { FontSize = 12, TextWrapping = TextWrapping.Wrap, LineHeight = 18, Margin = new Thickness(0, 0, 0, 4), IsVisible = false };
     readonly TextBlock heading = new() { FontSize = 14, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 4) };
@@ -189,7 +192,12 @@ public sealed class CoverPane {
         sceneBackButton.Content = backWords;
         sceneForwardButton.Content = forwardWords;
         sceneRows.Children.Add(Row(sceneBackButton, sceneForwardButton, skipBackButton, skipForwardButton));
-        sceneRows.Children.Add(sceneTime);
+        sharpSceneButton = Plain(SharpFrameTexts.CoverFindBtn, SharpFrameTexts.CoverFindTip, FindSharpestSceneHere);
+        sharpSceneButton.Padding = new Thickness(8, 2, 8, 3);
+        sharpSceneButton.MinHeight = 24;
+        sharpSceneButton.FontSize = 11.5;
+        sceneRows.Children.Add(Row(sceneTime, sharpSceneButton));
+        sceneRows.Children.Add(sharpSceneNote);
         sceneRows.Children.Add(Row(playButton, Plain(CoverTexts.ChooseScene, CoverTexts.ChooseSceneTip, OpenScenePicker)));
 
         column.Children.Add(Heading(CoverTexts.Shape, top: 10));
@@ -443,6 +451,12 @@ public sealed class CoverPane {
         hold = null;
         picker?.Close();
         picker = null;
+        sharpSceneCts?.Cancel();
+        sharpSceneCts?.Dispose();
+        sharpSceneCts = null;
+        sharpSceneNote.IsVisible = false;
+        sharpSceneNote.Text = "";
+        sharpSceneButton.IsEnabled = true;
         scenes?.Dispose();
         scenes = null;
         // (A part that was set and not saved goes with what was being made: [Cancel] throws it away.)
@@ -657,6 +671,9 @@ public sealed class CoverPane {
             // (The bar under the picture runs with the video; here the time is written when it stands still.)
             string words = playing ? CoverTexts.ScenePlaying.Now : CoverTexts.SceneTime.Format(TimeText.Stamp(status.PositionMs), TimeText.Length(status.DurationMs));
             if (sceneTime.Text != words) sceneTime.Text = words;
+            bool canSharp = motion && request is { Outside: false } r && FileKinds.IsVideo(r.Path);
+            if (sharpSceneButton.IsVisible != canSharp) sharpSceneButton.IsVisible = canSharp;
+            if (!canSharp && sharpSceneNote.IsVisible) sharpSceneNote.IsVisible = false;
             ShowStops(now, motion, playing, status.PositionMs);
             // (While spots are drawn the lines are the chosen spot's, or what the next one begins with.)
             var spot = status.Spot;
@@ -720,6 +737,53 @@ public sealed class CoverPane {
     }
 
     void LetGoOfTurn() { turnHeld = false; turnBegins = false; }
+
+    void FindSharpestSceneHere() {
+        if (!IsOn || request is not { Outside: false } req || !FileKinds.IsVideo(req.Path)) return;
+        sharpSceneCts?.Cancel();
+        sharpSceneCts?.Dispose();
+        sharpSceneCts = new CancellationTokenSource();
+        var ct = sharpSceneCts.Token;
+        int myRound = round;
+        string path = viewer.Status.MadeView ?? req.Path;
+        double centerSec = Math.Max(0, viewer.Status.PositionMs / 1000.0);
+
+        sharpSceneButton.IsEnabled = false;
+        sharpSceneNote.Text = SharpFrameTexts.CoverSearching.Now;
+        sharpSceneNote.IsVisible = true;
+
+        _ = Task.Run(async () => {
+            var (ffmpeg, ffprobe) = Ffmpeg.Find();
+            if (ffmpeg == null) return null;
+            return await SharpFrameEngine.FindSharpestAsync(
+                ffmpeg, ffprobe, path, centerSec, includeFrames: false, stop: ct).ConfigureAwait(false);
+        }, ct).ContinueWith(t => Dispatcher.UIThread.Post(() => {
+            if (gone || !IsOn || round != myRound) {
+                if (t.IsCompletedSuccessfully) t.Result?.Dispose();
+                return;
+            }
+            sharpSceneButton.IsEnabled = true;
+            if (t.IsCanceled) return;
+            if (!t.IsCompletedSuccessfully || t.Result == null) {
+                sharpSceneNote.Text = SharpFrameTexts.CoverFindFailed.Now;
+                sharpSceneNote.IsVisible = true;
+                return;
+            }
+            using var res = t.Result;
+            double deltaMs = res.BestTimeMs - res.CenterMs;
+            if (Math.Abs(deltaMs) < 15.0 || res.ImprovementPercent < 0.5) {
+                sharpSceneNote.Text = SharpFrameTexts.CoverAlreadyBest.Now;
+            } else {
+                Engine?.GoToScene(res.BestTimeMs);
+                string secText = (Math.Abs(deltaMs) / 1000.0).ToString("0.00", Inv);
+                string pctText = Math.Round(res.ImprovementPercent).ToString("0", Inv);
+                sharpSceneNote.Text = deltaMs >= 0
+                    ? SharpFrameTexts.CoverMovedAhead.Format(secText, pctText)
+                    : SharpFrameTexts.CoverMovedBehind.Format(secText, pctText);
+            }
+            sharpSceneNote.IsVisible = true;
+        }), TaskScheduler.Default);
+    }
 
     // The bar and the box say the same angle, whatever turned it (the bar, the buttons, the box, A and S, a line drawn to level,
     // Ctrl+Z, [Undo]): the player's; while the bar is held, and until the player has caught up with it, the one the bar said last.

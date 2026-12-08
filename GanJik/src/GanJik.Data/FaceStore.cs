@@ -204,6 +204,82 @@ public sealed class FaceStore {
 
     public Task<(long Pictures, long Faces)> Count() => db.Read(conn => (conn.Long("SELECT COUNT(*) FROM picture"), conn.Long("SELECT COUNT(*) FROM face")));
 
+    /// <summary>Summary counts for backup metadata: pictures scanned, faces detected, and distinct named people.</summary>
+    public Task<(long Pictures, long Faces, long People)> Stats() => db.Read(conn => (
+        conn.Long("SELECT COUNT(*) FROM picture"),
+        conn.Long("SELECT COUNT(*) FROM face"),
+        conn.Long("SELECT COUNT(DISTINCT name) FROM face WHERE name<>''")));
+
+    /// <summary>Creates a clean standalone snapshot of faces.sqlite via VACUUM INTO on the serialized worker thread.</summary>
+    public Task ExportForBackup(string toFile) => db.Read(conn => {
+        IoGuard.AssertOffUi();
+        LibraryStore.WriteCleanSnapshot(conn, toFile);
+        using (var check = new SqliteConnection(new SqliteConnectionStringBuilder { DataSource = toFile, Pooling = false }.ToString())) {
+            check.Open();
+            check.CreateCollation(DbWorker.NamesCollation, (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
+            check.Exec("PRAGMA journal_mode=DELETE;");
+            if (check.Text("PRAGMA quick_check") != "ok")
+                throw new InvalidDataException("Face backup database integrity check failed.");
+        }
+        return true;
+    });
+
+    /// <summary>
+    /// Adopts a backed-up faces.sqlite into an empty target PC during merge restore by rebinding the library
+    /// birth token and remapping cover, volume, and item IDs to the target library's IDs.
+    /// </summary>
+    public static void AdoptForMerge(string sourceFacesDb, string targetFacesDb, string targetLibraryBirth,
+        IReadOnlyDictionary<long, long> volumeIds, IReadOnlyDictionary<long, long> itemIds, IReadOnlyDictionary<long, long> coverIds) {
+        IoGuard.AssertOffUi();
+        string? dir = Path.GetDirectoryName(Path.GetFullPath(targetFacesDb));
+        if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        string part = targetFacesDb + ".adopt-part";
+        foreach (string f in FilesOf(part)) { if (File.Exists(f)) File.Delete(f); }
+        File.Copy(sourceFacesDb, part, overwrite: true);
+        try {
+            using (var conn = DbWorker.Open(part, readOnly: false)) {
+                if (conn.Long("PRAGMA application_id") != ApplicationId || conn.Long("PRAGMA user_version") > Version)
+                    throw new InvalidDataException("Not a compatible faces database.");
+                if (conn.Text("PRAGMA quick_check") != "ok")
+                    throw new InvalidDataException("Face database integrity check failed.");
+                using var tx = conn.BeginTransaction(deferred: false);
+                conn.Exec("INSERT INTO meta(key, value) VALUES('library', $l) ON CONFLICT(key) DO UPDATE SET value=excluded.value", ("$l", targetLibraryBirth));
+                var rows = conn.Rows("SELECT id, kind, cover_id, volume_id, item_id FROM picture",
+                    r => (Id: r.GetInt64(0), Kind: r.GetInt32(1), CoverId: r.GetInt64(2), VolumeId: r.GetInt64(3), ItemId: r.GetInt64(4)));
+                foreach (var row in rows) {
+                    long newItem = row.ItemId != 0 && itemIds.TryGetValue(row.ItemId, out long mi) ? mi : 0;
+                    if (row.Kind == (int)FacePictureKind.Cover) {
+                        if (row.CoverId == 0 || !coverIds.TryGetValue(row.CoverId, out long newCover)) {
+                            conn.Exec("DELETE FROM picture WHERE id=$id", ("$id", row.Id));
+                            continue;
+                        }
+                        conn.Exec("UPDATE picture SET cover_id=$c, item_id=$i WHERE id=$id",
+                            ("$c", newCover), ("$i", newItem), ("$id", row.Id));
+                    } else {
+                        long newVol = row.VolumeId == 0 ? 0 : (volumeIds.TryGetValue(row.VolumeId, out long mv) ? mv : -1);
+                        if (newVol < 0) {
+                            conn.Exec("DELETE FROM picture WHERE id=$id", ("$id", row.Id));
+                            continue;
+                        }
+                        conn.Exec("UPDATE picture SET volume_id=$v, item_id=$i WHERE id=$id",
+                            ("$v", newVol), ("$i", newItem), ("$id", row.Id));
+                    }
+                }
+                tx.Commit();
+                conn.Exec("PRAGMA journal_mode=DELETE;");
+            }
+            foreach (string side in new[] { "-wal", "-shm", "-journal" }) {
+                if (File.Exists(targetFacesDb + side)) File.Delete(targetFacesDb + side);
+            }
+            File.Move(part, targetFacesDb, overwrite: true);
+        } finally {
+            foreach (string f in FilesOf(part)) {
+                try { if (File.Exists(f)) File.Delete(f); }
+                catch (Exception quiet) when (quiet is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(quiet); }
+            }
+        }
+    }
+
     /// <summary>The files there are of it, for deleting them all (once it is closed) and for the checks.</summary>
     public static IReadOnlyList<string> FilesOf(string path) => [path, path + "-wal", path + "-shm", path + "-journal"];
 }

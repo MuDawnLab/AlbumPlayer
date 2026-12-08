@@ -1504,8 +1504,15 @@ public sealed partial class OptionsWindow {
             T("찾지 못했을 때는 썸네일을 오른쪽 클릭해서 [[원본 다시 찾기]]를 누르고, 옮긴 위치의 파일을 골라 주세요. 그러면 전처럼 쓸 수 있어요.", "When it can't be found, right-click the thumbnail, click [[Find the original again]] and choose the file in its new place. Then it works as before.")],
             Tips = [T("앨범 플레이어 안에서 {{F2}}로 이름을 바꾸거나 파일을 옮기면 기록도 함께 바뀌어서 이런 일이 생기지 않아요.", "If you rename with {{F2}} or move files inside Album Player, its records change along with them, so this doesn't happen.")] });
 
-        // ----- Records (the old app's backup chapter; there is no backing up and restoring in it yet) -----
+        // ----- Records (backup & restore, folder location, privacy policy) -----
         var records = Add("backup", T("기록", "Records"));
+        records.Add(new Part(BackupRecordsCard, () => [
+            BackupTexts.CardTitle.Now, BackupTexts.CardLead.Now, BackupTexts.StoreWarning.Now,
+            BackupTexts.SafeOriginals.Now, BackupTexts.SafeSecrets.Now,
+            BackupTexts.OpenBackupButton.Now, BackupTexts.OpenRestoreButton.Now,
+            GuideTexts.OpenRecords.Now, BackupTexts.SearchKeywords.Now,
+            "백업", "복원", "이사", "새 컴퓨터", "포맷", "backup", "restore",
+        ]));
         records.Add(new Card { Title = GuideTexts.RecordsTitle.Now, Lines = GuideTexts.RecordsBody.Now.Split('\n', StringSplitOptions.RemoveEmptyEntries),
             Buttons = [(GuideTexts.OpenRecords.Now, () => { if (AppState.Paths is { } paths) _ = GanJik.Windows.Feedback.Open(paths.Root, folder: true); })] });
         // The privacy policy: one line that opens the page in the browser, found by its words.

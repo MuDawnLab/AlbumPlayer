@@ -26,9 +26,9 @@ public static partial class FaceCheck {
     internal static List<string> Scenes(int perVideo = 3) {
         string folder = Path.Combine(TestMedia.Folder, "faces");
         Directory.CreateDirectory(folder);
-        string real = Path.GetFullPath(Path.Combine(TestMedia.Root(), "..", "테스트 파일"));
+        string? real = TestMedia.RealFolder();
         if (TestMedia.Ffmpeg() is not { } ffmpeg) return [];
-        if (Directory.Exists(real))
+        if (real != null)
             foreach (string video in Directory.GetFiles(real, "*.mp4").Where(f => PexelsName().IsMatch(Path.GetFileName(f))).Order(StringComparer.Ordinal)) {
                 for (int i = 0; i < perVideo; i++) {
                     string to = Path.Combine(folder, Path.GetFileName(video)[..8] + "-" + i + ".png");

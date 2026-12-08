@@ -143,7 +143,7 @@ public static class SimilarChecks {
             await Settle(compare, 200);
             End("details (Tab)");
             await Snap(compare, "similar-compare-near-details");
-            // Full screen (166 of the old fixes): the window's title bar floats with the top band and takes no room, so the
+            // Full screen: the window's title bar floats with the top band and takes no room, so the
             // pictures reach the top of the screen; both go when the mouse is away, and all is as before afterwards.
             compare.ToggleFullScreen();
             await Settle(compare, 500);

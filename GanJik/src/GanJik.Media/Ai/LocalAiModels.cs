@@ -137,8 +137,8 @@ public static class LocalAiModels {
     public static string FormatBytes(long bytes) {
         if (bytes < 1024) return bytes.ToString(CultureInfo.InvariantCulture) + " B";
         if (bytes < 1024 * 1024) return (bytes / 1024.0).ToString("0.0", CultureInfo.InvariantCulture) + " KB";
-        if (bytes < 1024L * 1024 * 1024) return (bytes / (1024.0 * 1024.0)).ToString("0.1", CultureInfo.InvariantCulture) + " MB";
-        return (bytes / (1024.0 * 1024.0 * 1024.0)).ToString("0.2", CultureInfo.InvariantCulture) + " GB";
+        if (bytes < 1024L * 1024 * 1024) return (bytes / (1024.0 * 1024.0)).ToString("0.0", CultureInfo.InvariantCulture) + " MB";
+        return (bytes / (1024.0 * 1024.0 * 1024.0)).ToString("0.00", CultureInfo.InvariantCulture) + " GB";
     }
 
     /// <summary>
@@ -190,7 +190,11 @@ public static class LocalAiModels {
 
             if (kind == LocalModelKind.RealEsrgan) {
                 progress?.Report(new ModelDownloadProgress(total, total, 100, PhotoAiTexts.ModelExtracting.Now));
+                // The release asset carries no published SHA-256, so check its exact size (from the GitHub release API) before unzipping.
                 VerifyZipHeaderAndSize(partFile, minBytes: 20_000_000);
+                long gotBytes = new FileInfo(partFile).Length;
+                if (gotBytes != RealEsrganExpectedBytes)
+                    throw new InvalidDataException($"Downloaded archive size {gotBytes} does not match the release size {RealEsrganExpectedBytes}.");
                 string stageDir = Path.Combine(paths.ModelsDir, "realesrgan_stage_" + Guid.NewGuid().ToString("N")[..8]);
                 Directory.CreateDirectory(stageDir);
                 try {
@@ -332,7 +336,11 @@ public static class LocalAiModels {
             using var reg = ct.Register(() => {
                 try { if (!proc.HasExited) proc.Kill(entireProcessTree: true); } catch { }
             });
-            string stderr = await proc.StandardError.ReadToEndAsync(ct).ConfigureAwait(false);
+            // Read both pipes at once: if only stderr is drained, a full stdout pipe can stall the process.
+            var errTask = proc.StandardError.ReadToEndAsync(ct);
+            var outTask = proc.StandardOutput.ReadToEndAsync(ct);
+            await Task.WhenAll(errTask, outTask).ConfigureAwait(false);
+            string stderr = errTask.Result;
             await proc.WaitForExitAsync(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
 
