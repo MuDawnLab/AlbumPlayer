@@ -210,7 +210,9 @@ public static class WorkTexts {
     // ----- the file queue window -----
     public static readonly LocalText QueueTitle = new("파일 대기열", "File queue");
     public static readonly LocalText QueueEmpty = new(
-        "기다리는 작업이 없어요. 파일을 다른 폴더로 옮기거나 복사하면 여기에 보여요.", "Nothing is waiting. Files you move or copy to another folder show up here.");
+        "기다리는 작업이 없어요. 파일 옮기기·복사나 움짤·영상 자르기·자막·AI 작업을 시작하면 여기에 차례대로 보여요.",
+        "Nothing is waiting. File moves/copies, GIFs, video cuts, subtitles, and AI jobs appear here in order when started.");
+    public static readonly LocalText QueueSettings = new("대기열·하드 식히기 설정", "Queue & drive cooling settings");
     public static readonly LocalText QueueAllDone = new("모두 끝났어요.", "Everything is done.");
     public static readonly LocalText QueueLeft = new("남은 용량 {0}", "{0} left");
     public static readonly LocalText QueueSendingOne = new("1개 보내는 중", "Sending 1");

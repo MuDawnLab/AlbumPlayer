@@ -50,7 +50,10 @@ public sealed class SubtitleExplorerWindow : AppWindow {
     readonly TextBox search = new() { Classes = { "plain" }, Width = 190 };
     readonly TextBlock info = new() { FontSize = 12, Classes = { "subtle" }, Margin = new Thickness(10, 4, 10, 6), TextTrimming = TextTrimming.CharacterEllipsis };
     readonly TextBlock aiSubInfo = new() { FontSize = 11.5, Classes = { "subtle" }, Margin = new Thickness(10, 2, 10, 0), TextTrimming = TextTrimming.CharacterEllipsis, IsVisible = false };
-    readonly TextBlock empty = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 420, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, LineHeight = 21, Classes = { "subtle" } };
+    readonly TextBlock empty = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 420, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, LineHeight = 21, Classes = { "subtle" } };
+    readonly StackPanel emptyPanel = new() { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsVisible = false };
+    readonly WrapPanel emptyActions = new() { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
+    readonly Button emptyOpenBtn, emptyAiGenBtn;
     readonly Button jumpNow, sync, syncMore, undo, save, edit, visible, open, language, aiGenSub, aiSub, fontSmaller, fontLarger;
     readonly StackPanel fontRow;
     readonly TextBox fontSizeBox = new() { Classes = { "number" }, Width = 42, MinWidth = 0, MinHeight = 26, Padding = new Thickness(4, 2), FontSize = 12.5, MaxLength = 2, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
@@ -79,12 +82,18 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         jumpNow = Tool(ViewerTexts.SubtitleNow, JumpToCurrent, ViewerTexts.SubtitleNowTip);
         sync = Tool(ViewerTexts.SyncToLine, () => Sync(false), ViewerTexts.SyncTip);
         syncMore = Tool("▾", OpenSyncMenu);
+        ToolTip.SetTip(syncMore, TextRules.KeepWords(L.P("싱크를 세부적으로 조절하거나 되돌리는 메뉴를 열어요", "Open more subtitle sync options")));
         undo = Tool(ViewerTexts.Undo, () => viewer.Engine?.EditSubtitle((file, _) => file.Undo()));
+        ToolTip.SetTip(undo, TextRules.KeepWords(L.P("방금 바꾼 자막 내용이나 시간 이동을 되돌려요", "Undo the last subtitle edit or timing shift")));
         save = Tool(ViewerTexts.Save, () => Save(false, null), ViewerTexts.SaveTip);
         edit = Tool(ViewerTexts.EditLine, BeginEdit);
+        ToolTip.SetTip(edit, TextRules.KeepWords(L.P("선택한 자막 줄의 글자를 수정해요", "Edit the text of the selected subtitle line")));
         visible = Tool("", () => viewer.Run("subtitlesShow"));
+        ToolTip.SetTip(visible, TextRules.KeepWords(L.P("영상 화면에 자막을 보이거나 숨겨요", "Show or hide subtitles on the video")));
         open = Tool(ViewerTexts.OpenSubtitleFile, ChooseFile);
+        ToolTip.SetTip(open, TextRules.KeepWords(L.P("다른 .srt·.ass·.vtt 자막 파일을 열어요", "Open another .srt, .ass, or .vtt subtitle file")));
         language = Tool("", OpenLanguages);
+        ToolTip.SetTip(language, TextRules.KeepWords(L.P("자막 파일에 들어 있는 다른 언어 트랙을 골라요", "Switch to another language track in this subtitle file")));
         aiGenSub = Tool(AiConnectTexts.SttExplorerButton, StartGenerateSubtitles, AiConnectTexts.SttMenuTip);
         aiSub = Tool(AiConnectTexts.SubButton, OpenAiSubtitleMenu, AiConnectTexts.SubTip);
         foreach (var button in new[] { jumpNow, sync, syncMore, undo, save, edit, visible, open, language, aiGenSub, aiSub }) bar.Children.Add(button);
@@ -143,7 +152,16 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             else if (e.Key == Key.Enter && (e.KeyModifiers & KeyModifiers.Control) != 0) { EndEdit(true); e.Handled = true; }
         };
         editor.Children.Add(editBox);
-        editor.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, HorizontalAlignment = HorizontalAlignment.Right, Children = { cancelEdit, applyEdit } });
+        var editBar = new DockPanel { LastChildFill = true };
+        var editBtns = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Children = { cancelEdit, applyEdit } };
+        DockPanel.SetDock(editBtns, Dock.Right);
+        editBar.Children.Add(editBtns);
+        editBar.Children.Add(new TextBlock {
+            Text = L.P("Ctrl+Enter로 적용 · Esc로 취소", "Ctrl+Enter to apply · Esc to cancel"),
+            FontSize = 11.5, Classes = { "subtle" }, VerticalAlignment = VerticalAlignment.Center,
+            TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(2, 0, 8, 0),
+        });
+        editor.Children.Add(editBar);
 
         DockPanel.SetDock(confirmButtons, Dock.Right);
         confirm.Children.Add(confirmButtons);
@@ -156,9 +174,18 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             DockPanel.SetDock(control, dock);
             whole.Children.Add(control);
         }
+        emptyOpenBtn = new Button { Classes = { "plain" }, Content = ViewerTexts.OpenSubtitleFile.Now, MinHeight = 30, Padding = new Thickness(12, 3) };
+        emptyOpenBtn.Click += (_, _) => ChooseFile();
+        emptyAiGenBtn = new Button { Classes = { "plain", "chosen" }, Content = L.P("AI로 자막 만들기", "Generate subtitles with AI"), MinHeight = 30, Padding = new Thickness(12, 3) };
+        emptyAiGenBtn.Click += (_, _) => StartGenerateSubtitles();
+        emptyActions.Children.Add(emptyOpenBtn);
+        emptyActions.Children.Add(emptyAiGenBtn);
+        emptyPanel.Children.Add(empty);
+        emptyPanel.Children.Add(emptyActions);
+
         var middle = new Panel();
         middle.Children.Add(list);
-        middle.Children.Add(empty);
+        middle.Children.Add(emptyPanel);
         whole.Children.Add(middle);
         Body = whole;
 
@@ -273,7 +300,8 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             Back();
             Dispatcher.UIThread.Post(Back, DispatcherPriority.Loaded);
         }
-        empty.IsVisible = rows.Count == 0;
+        emptyPanel.IsVisible = rows.Count == 0;
+        emptyActions.IsVisible = file == null && status.Motion;
         empty.Text = TextRules.KeepWords((file == null ? status.HasOwnSubtitle ? ViewerTexts.SubtitleOwn : ViewerTexts.SubtitleNoFile : ViewerTexts.SubtitleNoMatch).Now);
         if (file == null) { info.Text = ""; Title = ViewerTexts.SubtitleExplorer.Now; return; }
         string moved = file.MovedMs != 0 ? " · " + ViewerTexts.SubtitleMoved.Format(file.MovedMs / 1000.0) : "";
@@ -294,8 +322,8 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         save.IsEnabled = file?.Dirty == true;
         visible.Content = (status.SubtitlesVisible ? ViewerTexts.HideSubtitles : ViewerTexts.ShowSubtitles).Now;
         visible.IsEnabled = has || status.HasOwnSubtitle;
-        open.IsEnabled = status.Motion;
-        aiGenSub.IsEnabled = status.Motion && !sttBusy;
+        open.IsEnabled = emptyOpenBtn.IsEnabled = status.Motion;
+        aiGenSub.IsEnabled = emptyAiGenBtn.IsEnabled = status.Motion && !sttBusy;
         aiSub.IsEnabled = has && !aiSubBusy;
         language.IsVisible = file is { Groups.Count: > 1 };
         if (file != null && language.IsVisible) language.Content = file.GroupLabel(file.ActiveGroup) + "  ▾";
@@ -468,7 +496,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         if (!viewer.Status.Motion || sttBusy) return;
         if (!GanJik.Windows.SttClient.IsAnyReady(AppState.Settings, AppState.Paths)) {
             Ask(AiConnectTexts.SttNeedKey.Now,
-                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai", AppSettings.SttProvider.Key); }),
+                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai.stt", AppSettings.SttProvider.Key); }),
                 (ViewerTexts.Close.Now, HideConfirm));
             return;
         }
@@ -532,7 +560,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         }
         if (!GanJik.Windows.AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
             Ask(AiConnectTexts.SubNeedAi.Now,
-                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai", AppSettings.SubAiProvider.Key); }),
+                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai.chat", AppSettings.SubAiProvider.Key); }),
                 (ViewerTexts.Close.Now, HideConfirm));
             return;
         }

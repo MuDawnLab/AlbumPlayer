@@ -32,7 +32,7 @@ public sealed record LagDiagnoseInfo(
         } else {
             lines.Add(L.P("영상: 현재 재생 중인 영상 없음 (일반 4K·버벅임 설정 기준)", "Video: none playing now (general 4K/lag settings review)"));
         }
-        if (HwDec.Length > 0) lines.Add(L.P("하드웨어 가속: ", "Hardware decode: ") + (HwDec is "no" or "" ? L.P("꺼짐 (CPU 디코딩)", "Off (CPU)") : HwDec));
+        if (HwDec.Length > 0) lines.Add(L.P("하드웨어 가속: ", "Hardware acceleration: ") + (HwDec is "no" or "" ? L.P("꺼짐 (CPU로 재생)", "Off (CPU playback)") : L.P("켜짐 (그래픽 카드 가속)", "On (Graphics card acceleration)")));
         if (DroppedFrames > 0) lines.Add(L.P("놓친 장면: ", "Dropped frames: ") + DroppedFrames.ToString("N0", L.Culture));
         if (DriveKind.Length > 0) lines.Add(L.P("드라이브 종류: ", "Drive type: ") + DriveKind);
         if (Stutter.Length > 0) lines.Add(L.P("감지된 버벅임: ", "Detected stutter: ") + Stutter);

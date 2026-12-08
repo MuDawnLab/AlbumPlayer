@@ -220,7 +220,7 @@ public sealed partial class OptionsWindow {
         coolTarget.Shown = () => AppState.Settings.Get(AppSettings.CoolDrive);
         coolTarget.Under = AppSettings.CoolDrive.Key;
         browse.Add(coolTarget);
-        var coolTau = Number(AppSettings.CoolTauMinutes, T("하드가 식는 시간 상수 (τ)", "Drive cooling time constant (τ)"), [10, 15, 20, 30], 4, T("분", "min"), v => T(Plain(v) + "분", Plain(v) + " min"),
+        var coolTau = Number(AppSettings.CoolTauMinutes, T("하드가 식는 속도 기준", "Drive cooling speed reference"), [10, 15, 20, 30], 4, T("분", "min"), v => T(Plain(v) + "분", Plain(v) + " min"),
             v => v == 10 ? T("빨리 식는 하드 · 짧게 쉬어요", "Cools fast · shorter rest") : v == 30 ? T("천천히 식는 하드 · 길게 쉬어요", "Cools slowly · longer rest") : "");
         coolTau.Lines = [AppSettings.CoolTauMinutes.Description!.Now];
         coolTau.Shown = () => AppState.Settings.Get(AppSettings.CoolDrive);

@@ -152,7 +152,10 @@ public sealed partial class FolderWindow {
 
     // A small box under a button for a name: Enter or [Save] keeps it, Esc or [Cancel] leaves it.
     void AskName(Control at, string title, string start, Action<string> done) {
-        var box = new TextBox { Text = start, MaxLength = TogetherSets.NameMost, MinWidth = 240 };
+        var box = new TextBox {
+            Text = start, MaxLength = TogetherSets.NameMost, MinWidth = 240,
+            PlaceholderText = L.P("예: 여행 사진 모음, 2026년 영상", "e.g., Travel photos, 2026 videos"),
+        };
         Avalonia.Automation.AutomationProperties.SetName(box, title);
         var save = new Button { Classes = { "plain", "primary" }, Content = TogetherTexts.SaveButton.Now };
         var cancel = new Button { Classes = { "plain" }, Content = TogetherTexts.Cancel.Now };

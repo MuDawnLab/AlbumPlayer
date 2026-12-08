@@ -39,6 +39,10 @@ public sealed class AppPaths {
     public string CoversDir => Path.Combine(Root, "covers");
     public string TilesDir => Path.Combine(Root, "tiles");
     public string WorkDir => Path.Combine(Root, "work");
+    /// <summary>Optional local AI models downloaded by the user on demand (Real-ESRGAN, LaMa ONNX).</summary>
+    public string ModelsDir => Path.Combine(Root, "models");
+    public string RealEsrganDir => Path.Combine(ModelsDir, "realesrgan");
+    public string LamaDir => Path.Combine(ModelsDir, "lama");
     public string ErrorsFile => Path.Combine(Root, "errors.txt");
     /// <summary>DPAPI-encrypted AI API key (legacy single-file path, kept for Gemini backward compatibility).</summary>
     public string AiKeyFile => Path.Combine(Root, "ai-key.bin");
@@ -66,6 +70,13 @@ public sealed class AppPaths {
         AppSettings.SttOpenAi => Path.Combine(Root, "stt-key-openai.bin"),
         AppSettings.SttCustom => Path.Combine(Root, "stt-key-custom.bin"),
         _ => SttKeyFile,
+    };
+
+    /// <summary>Per-provider DPAPI-encrypted key file for optional photo/video AI editing APIs.</summary>
+    public string ImageEditKeyFileFor(string provider) => provider switch {
+        AppSettings.ImgEditFal => Path.Combine(Root, "ai-key-fal.bin"),
+        AppSettings.ImgEditReplicate => Path.Combine(Root, "ai-key-replicate.bin"),
+        _ => AiKeyFileFor(provider),
     };
 
     /// <summary>The folder of one cover: covers\ab\id (ab = the low byte of the id, so no folder grows huge).</summary>

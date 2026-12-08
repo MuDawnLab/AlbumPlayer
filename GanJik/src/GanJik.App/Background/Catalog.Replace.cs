@@ -14,7 +14,7 @@ namespace GanJik.App.Background;
 
 /// <summary>What a new file made from an original does to it when it takes its place: the video's times kept (a video), the box kept
 /// (a photo's pixels; a video's box in parts of its picture, with the turn it was drawn at).</summary>
-public sealed record OriginalChange(VideoTrim? Trim = null, PhotoCrop? Crop = null, CropFraction? Box = null, double BoxTurn = 0);
+public sealed record OriginalChange(VideoTrim? Trim = null, PhotoCrop? Crop = null, CropFraction? Box = null, double BoxTurn = 0, bool PhotoEdit = false);
 
 /// <summary>How a new file took its original's place: done (the old one is in the Recycle Bin and Ctrl+Z puts it back), or why not,
 /// and where the new file is then (null: nowhere, nothing was made or it went).</summary>
@@ -239,8 +239,8 @@ public sealed partial class Catalog {
             }
             if (change.Trim == null && facts is { DurationMs: > 0 } whole) change = change with { Trim = new VideoTrim([new Part(0, whole.DurationMs)], whole.DurationMs) };
         }
-        // (The record stays with the new file only for what it knows was done: without either, nothing is tried.)
-        if (change.Trim == null && change.Crop == null) return ReplaceOutcome.Not(ReplaceTexts.Failed.Now);
+        // (The record stays with the new file only for what it knows was done: without any change marker, nothing is tried.)
+        if (change.Trim == null && change.Crop == null && !change.PhotoEdit) return ReplaceOutcome.Not(ReplaceTexts.Failed.Now);
         // A view showing the new file lets go of it while it moves, and opens it where it is then.
         var (letGoMade, madeViewers) = await LetGoInViewers(made, ReplaceTexts.Working.Now).ConfigureAwait(false);
         try {

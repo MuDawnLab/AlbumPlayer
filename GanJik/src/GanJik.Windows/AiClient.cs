@@ -174,7 +174,7 @@ public static class AiClient {
             return AiModelsResult.Fail(L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL."));
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return AiModelsResult.Fail(AiConnectTexts.ModelsError.Format(ex.Message));
+            return AiModelsResult.Fail(AiConnectTexts.ModelsError.Format(FriendlyError.Explain(ex)));
         }
     }
 
@@ -548,7 +548,7 @@ public static class AiClient {
             return AiResult.Fail(L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL."), transient: true);
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return AiResult.Fail(L.P("AI 요청 중 오류가 났어요: ", "AI request error: ") + ex.Message);
+            return AiResult.Fail(FriendlyError.Explain(ex));
         }
     }
 
@@ -663,7 +663,7 @@ public static class AiClient {
             return AiResult.Fail(L.P("네트워크 연결이 중간에 끊겼어요. 잠시 뒤 다시 시도해 주세요.", "The network stream was interrupted. Please try again in a moment."), transient: true);
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return AiResult.Fail(L.P("AI 요청 중 오류가 났어요: ", "AI request error: ") + ex.Message);
+            return AiResult.Fail(FriendlyError.Explain(ex));
         }
     }
 
@@ -1180,7 +1180,7 @@ public static class AiClient {
             return AiResult.Fail(L.P("네트워크 연결이 중간에 끊겼어요. 잠시 뒤 다시 시도해 주세요.", "The network stream was interrupted. Please try again in a moment."), transient: true);
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return AiResult.Fail(L.P("ChatGPT 요청 중 오류가 났어요: ", "ChatGPT request error: ") + ex.Message);
+            return AiResult.Fail(FriendlyError.Explain(ex));
         }
     }
 

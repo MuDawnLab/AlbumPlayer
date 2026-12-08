@@ -43,6 +43,9 @@ public sealed class ProblemBox : AskingWindow {
         details = problem.Details();
         Line(problem.Title.Now, 15, top: 0).FontWeight = FontWeight.SemiBold;
         Line(problem.Ask.Now, 13, top: 6);
+        box.PlaceholderText = L.P(
+            "예: 4K 영상을 넘길 때 잠깐 멈춰요 (비워 두고 아래 정보만 보내도 돼요)",
+            "e.g., 4K videos briefly freeze when switching (you can leave this blank and send only the info below)");
         Avalonia.Automation.AutomationProperties.SetName(box, problem.Ask.Now);
         // F11 and the other keys stay the box's while it is being written in.
         box.AddHandler(KeyDownEvent, (_, e) => { if (e.Key == Key.F11) e.Handled = true; });

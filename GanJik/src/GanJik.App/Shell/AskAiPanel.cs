@@ -87,6 +87,28 @@ public sealed class AskAiPanel : StackPanel {
         qRow.Children.Add(sendDirectBtn);
         qRow.Children.Add(questionBox);
         directBox.Children.Add(qRow);
+
+        // One-click example question chips
+        var chipRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 4 };
+        foreach (var (ko, en) in new (string Ko, string En)[] {
+            ("4K 영상이 버벅여", "4K video is stuttering"),
+            ("어두운 화면으로 바꿔 줘", "Switch to dark mode"),
+            ("어제 본 파일 찾아 줘", "Find files I viewed yesterday"),
+        }) {
+            string k = ko, e = en;
+            var chip = new Button {
+                Classes = { "plain" }, MinHeight = 24, MinWidth = 0,
+                Padding = new Thickness(9, 2, 9, 3), FontSize = 12,
+            };
+            Tx.Follow(chip, b => b.Content = L.P(k, e));
+            chip.Click += (_, _) => {
+                questionBox.Text = L.P(k, e);
+                SendDirect();
+            };
+            chipRow.Children.Add(chip);
+        }
+        directBox.Children.Add(chipRow);
+
         directBox.Children.Add(safeNote);
         directBox.Children.Add(directAnswer);
         directBox.Children.Add(proposalList);
@@ -160,15 +182,18 @@ public sealed class AskAiPanel : StackPanel {
                 directAnswer.Classes.Set("subtle", false);
                 directAnswer.Text = TextRules.KeepWords(t.IsCanceled
                     ? L.P("요청을 취소했어요.", "Request cancelled.")
-                    : L.P("AI 요청 중 오류가 났어요: ", "AI request error: ") + (t.Exception?.GetBaseException().Message ?? ""));
+                    : FriendlyError.Explain(t.Exception));
+                if (!small && !t.IsCanceled) aiSettingsLink.IsVisible = true;
                 return;
             }
             var res = t.Result;
             directAnswer.Classes.Set("subtle", false);
             if (!res.Ok) {
                 directAnswer.Text = TextRules.KeepWords(res.Error);
+                if (!small) aiSettingsLink.IsVisible = true;
                 return;
             }
+            if (!small) aiSettingsLink.IsVisible = !AiClient.IsReady(AppState.Settings, AppState.Paths);
             directAnswer.Text = TextRules.KeepWords(res.Answer);
             lastProposals = res.Changes;
             lastSearch = res.SearchQuery;

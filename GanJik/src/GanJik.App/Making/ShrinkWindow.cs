@@ -121,7 +121,7 @@ public sealed class ShrinkWindow : AppWindow {
             bool stopped = task.IsCanceled || task.Exception?.GetBaseException() is OperationCanceledException;
             Line((stopped ? MovingTexts.ShrinkStopped : MovingTexts.ShrinkFailed).Now, 16, strong: true);
             if (task.IsCompletedSuccessfully) Line(MovingTexts.ShrinkStill.Now, 13, subtle: true, top: 6);
-            else if (!stopped && task.Exception != null) { ErrorLog.Quiet(task.Exception); Line(task.Exception.GetBaseException().Message, 13, subtle: true, top: 6); }
+            else if (!stopped && task.Exception != null) { ErrorLog.Quiet(task.Exception); Line(FriendlyError.Explain(task.Exception), 13, subtle: true, top: 6); }
         } else {
             var line = Line("", 18, strong: true);
             catalog.Disk.Run(path, WorkRank.OnScreen, () => new System.IO.FileInfo(path).Length).ContinueWith(size => Dispatcher.UIThread.Post(() => line.Text = Mb(size.IsCompletedSuccessfully ? size.Result : 0) + " → " + Mb(made.Bytes)), TaskScheduler.Default);

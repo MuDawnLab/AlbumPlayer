@@ -22,8 +22,8 @@ public static class FolderTexts {
     public static readonly LocalText SearchScopeAddedAbout = new("[간직하기]에 추가한 모든 폴더의 기억된 목록에서 찾아요. 잠든 외장 하드는 깨우지 않아요.", "Search remembered lists of all folders added to Album Player without waking sleeping drives.");
     public static readonly LocalText SearchScopeWholePc = new("내 PC 전체", "Whole PC");
     public static readonly LocalText SearchScopeWholePcShort = new("PC", "PC");
-    public static readonly LocalText SearchScopeWholePcAbout = new("Everything이 켜져 있으면 내 컴퓨터 전체의 사진·영상·폴더를 빠르게 찾아요. 꺼져 있으면 기억된 폴더에서 찾아요.", "Searches photos, videos, and folders across your whole PC via Everything when running, or remembered folders otherwise.");
-    public static readonly LocalText WholePcFallbackNote = new("Everything이 켜져 있지 않아 기억된 폴더에서만 찾았어요", "Everything isn't running, so only remembered folders were searched");
+    public static readonly LocalText SearchScopeWholePcAbout = new("무료 파일 검색 프로그램(Everything)이 켜져 있으면 내 컴퓨터 전체의 사진·영상·폴더를 빠르게 찾아요. 꺼져 있으면 기억된 폴더에서 찾아요.", "Searches photos, videos, and folders across your whole PC via Everything (free file search tool) when running, or remembered folders otherwise.");
+    public static readonly LocalText WholePcFallbackNote = new("무료 파일 검색 프로그램(Everything)이 켜져 있지 않아 기억된 폴더에서만 찾았어요", "Everything (free file search tool) isn't running, so only remembered folders were searched");
     public static readonly LocalText WholePcSearching = new("내 PC 전체에서 찾는 중이에요…", "Searching whole PC…");
     public static readonly LocalText Format = new("형식", "Format");
     public static readonly LocalText FormatCount = new("형식 {0}", "{0} formats");
@@ -138,6 +138,11 @@ public static class FolderTexts {
         "A folder added to Album Player opens at once with no lag, even while its drive is asleep.");
     public static readonly LocalText NoFoldersUncovered = new("[간직하기]에 폴더를 추가하면 여기에 모여요", "Add a folder to Album Player and its files gather here");
     public static readonly LocalText ChooseFolderToAdd = new("폴더 고르기", "Choose a folder");
+    public static readonly LocalText TurnOnRecent = new("최근 본 것 켜기", "Turn on Recently viewed");
+    public static readonly LocalText ChooseSimilarFolders = new("찾을 폴더 고르기", "Choose folders to search");
+    public static readonly LocalText ShowAllItems = new("전체 보기", "Show all");
+    public static readonly LocalText ClearSearch = new("검색 지우기", "Clear search");
+    public static readonly LocalText RefreshNow = new("새로 고침", "Refresh");
 
     // Adding a folder to GanJik
     public static readonly LocalText AddToGanJik = new("[간직하기]에 추가", "Add to Album Player");

@@ -142,6 +142,68 @@ public sealed unsafe class OnnxSession : IDisposable {
         }
     }
 
+    /// <summary>Runs the model on multiple float input tensors and returns all requested outputs as flat float arrays.</summary>
+    public float[][] RunMulti(
+        IReadOnlyList<(string Name, float[] Data, long[] Shape)> inputs,
+        IReadOnlyList<string> outputNames) {
+        IoGuard.AssertOffUi();
+        int inCount = inputs.Count;
+        int outCount = outputNames.Count;
+        var inTensors = new nint[inCount];
+        var outTensors = new nint[outCount];
+        var inNames = new nint[inCount];
+        var outNames = new nint[outCount];
+        var pins = new GCHandle[inCount];
+        try {
+            for (int i = 0; i < inCount; i++) {
+                inNames[i] = Marshal.StringToCoTaskMemUTF8(inputs[i].Name);
+                pins[i] = GCHandle.Alloc(inputs[i].Data, GCHandleType.Pinned);
+                fixed (long* dims = inputs[i].Shape) {
+                    nint created = 0;
+                    Check(((delegate* unmanaged<nint, void*, nuint, long*, nuint, int, nint*, nint>)api[49])(
+                        memory, (void*)pins[i].AddrOfPinnedObject(), (nuint)(inputs[i].Data.Length * sizeof(float)),
+                        dims, (nuint)inputs[i].Shape.Length, 1, &created));
+                    inTensors[i] = created;
+                }
+            }
+            for (int i = 0; i < outCount; i++)
+                outNames[i] = Marshal.StringToCoTaskMemUTF8(outputNames[i]);
+
+            fixed (nint* pInNames = inNames)
+            fixed (nint* pInTensors = inTensors)
+            fixed (nint* pOutNames = outNames)
+            fixed (nint* pOutTensors = outTensors) {
+                Check(((delegate* unmanaged<nint, nint, byte**, nint*, nuint, byte**, nuint, nint*, nint>)api[9])(
+                    session, 0, (byte**)pInNames, pInTensors, (nuint)inCount, (byte**)pOutNames, (nuint)outCount, pOutTensors));
+            }
+
+            var results = new float[outCount][];
+            for (int i = 0; i < outCount; i++) {
+                nint info = 0;
+                try {
+                    Check(((delegate* unmanaged<nint, nint*, nint>)api[65])(outTensors[i], &info));
+                    nuint rank;
+                    Check(((delegate* unmanaged<nint, nuint*, nint>)api[61])(info, &rank));
+                    var size = new long[(int)rank];
+                    fixed (long* sizes = size) Check(((delegate* unmanaged<nint, long*, nuint, nint>)api[62])(info, sizes, rank));
+                    long total = 1;
+                    foreach (long one in size) total *= one;
+                    if (total <= 0 || total > int.MaxValue / 4) throw new InvalidDataException("output size");
+                    float* values;
+                    Check(((delegate* unmanaged<nint, float**, nint>)api[51])(outTensors[i], &values));
+                    results[i] = new ReadOnlySpan<float>(values, (int)total).ToArray();
+                } finally { if (info != 0) ((delegate* unmanaged<nint, void>)api[99])(info); }
+            }
+            return results;
+        } finally {
+            foreach (nint t in outTensors) if (t != 0) ((delegate* unmanaged<nint, void>)api[96])(t);
+            foreach (nint t in inTensors) if (t != 0) ((delegate* unmanaged<nint, void>)api[96])(t);
+            foreach (var h in pins) if (h.IsAllocated) h.Free();
+            foreach (nint n in inNames) if (n != 0) Marshal.FreeCoTaskMem(n);
+            foreach (nint n in outNames) if (n != 0) Marshal.FreeCoTaskMem(n);
+        }
+    }
+
     public void Dispose() {
         if (api == null) return;
         if (memory != 0) { ((delegate* unmanaged<nint, void>)api[94])(memory); memory = 0; }

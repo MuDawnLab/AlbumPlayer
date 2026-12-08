@@ -443,6 +443,45 @@ public sealed partial class OptionsWindow {
             SearchTags = ["계산식", "수학", "공식", "PI", "비례", "적분", "폐루프", "인코딩", "CPU", "상한", "Job Object", "AIMD", "math", "formula", "encoding"],
         });
 
+        AddFormula(video, new FormulaSpec {
+            Title = T("동영상 글자 지우기 — 앞뒤 장면 배경 복원 (시간축 중앙값)", "Video text erasing — temporal median background restoration"),
+            About = [
+                T("동영상에서 글자·워터마크 위치는 고정되어 있고 뒤 배경이나 카메라가 움직일 때, 표시한 네모 영역의 앞뒤 N장면 픽셀에서 시간축 중앙값을 구해 가려졌던 실제 배경을 복원하고 경계를 코사인 곡선으로 부드럽게 합성해요.",
+                  "When text or a watermark stays fixed while the background or camera moves, samples pixels across N frames before and after each frame to take the temporal median background, then blends edges smoothly with a cosine feather."),
+            ],
+            Formulas = [
+                T("배경 복원:  B(x, y, t) = median_{k = −R}^{R} I(x, y, t + k)   [기본 R = 15 프레임, 총 2R + 1장면]",
+                  "Background:  B(x, y, t) = median_{k = −R}^{R} I(x, y, t + k)   [default R = 15 frames, 2R + 1 total]"),
+                T("경계 합성:  α(d) = ½(1 − cos(π · d ÷ F))   (0 ≤ d < F),   O = α·B + (1 − α)·I   [기본 F = 6 px]",
+                  "Edge feather:  α(d) = ½(1 − cos(π · d ÷ F))   (0 ≤ d < F),   O = α·B + (1 − α)·I   [default F = 6 px]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                int total = m.VideoEraseWindow * 2 + 1;
+                return [
+                    L.PF("배경 복원:  B(x, y, t) = median_{{k = −{0}}}^{{{0}}} I(x, y, t + k)   [총 {1}장면]",
+                         "Background:  B(x, y, t) = median_{{k = −{0}}}^{{{0}}} I(x, y, t + k)   [{1} frames total]",
+                         m.VideoEraseWindow, total),
+                    L.PF("경계 합성:  α(d) = ½(1 − cos(π · d ÷ {0}))   (0 ≤ d < {0} px),   O = α·B + (1 − α)·I",
+                         "Edge feather:  α(d) = ½(1 − cos(π · d ÷ {0}))   (0 ≤ d < {0} px),   O = α·B + (1 − α)·I",
+                         m.VideoEraseFeather),
+                ];
+            },
+            Vars = [
+                T("R은 현재 장면 앞뒤로 살피는 프레임 반경(3–60), F는 네모 테두리에서 안쪽으로 부드럽게 섞이는 폭(0–24 px), d는 네모 가장자리까지의 거리예요. 영역만 잘라 스트리밍 처리해 긴 4K 영상도 메모리를 적게 써요.",
+                  "R is the look-back/look-ahead radius in frames (3–60), F is the inward feather width in pixels (0–24 px), and d is the distance from the box edge. Only the marked boxes are streamed, keeping memory usage low even on 4K videos."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 탐색 반경 R={0}장면 (총 {1}장면) · 경계 부드러움 F={2} px",
+                    "Current: search radius R={0} frames ({1} total) · edge feather F={2} px",
+                    m.VideoEraseWindow, m.VideoEraseWindow * 2 + 1, m.VideoEraseFeather);
+            },
+            Tune = [AppSettings.MathVideoEraseWindow, AppSettings.MathVideoEraseFeather],
+            Links = [(T("사진·영상 AI 편집 설정으로 이동", "Go to Photo & video AI editing settings"), "ai.media", AppSettings.ImgEditProvider.Key)],
+            SearchTags = ["계산식", "수학", "공식", "동영상", "글자", "워터마크", "지우기", "시간축", "중앙값", "배경 복원", "페더링", "delogo", "math", "formula", "video", "erase", "median"],
+        });
+
         // ----- 3. Read-ahead, memory & drive cooling -----
         AddFormula(drive, new FormulaSpec {
             Title = T("재생바 · 앨범 스크롤 방향 예측 — α-β 필터", "Seek bar & album scroll prediction — α-β filter"),

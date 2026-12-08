@@ -151,7 +151,11 @@ public sealed class TagWindow : AppWindow {
         rows.Children.Clear();
         foreach (var (name, count) in all) {
             string tag = name;
-            var edit = new TextBox { Classes = { "plain" }, Text = name, Width = 200, MaxLength = 60 };
+            var edit = new TextBox {
+                Classes = { "plain" }, Text = name, Width = 200, MaxLength = 60,
+                PlaceholderText = L.P("새 태그 이름 (Enter 저장 · Esc 취소)", "New tag name (Enter to save · Esc to cancel)"),
+            };
+            ToolTip.SetTip(edit, L.P("Enter로 저장 · Esc로 취소", "Enter to save · Esc to cancel"));
             Avalonia.Automation.AutomationProperties.SetName(edit, CoverTexts.TagRename.Now);
             void Rename() { string to = TagTable.Clean(edit.Text); if (to.Length > 0 && to != tag) catalog.RenameTag(tag, to); else edit.Text = tag; }
             edit.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Rename(); e.Handled = true; } else if (e.Key == Key.Escape) { edit.Text = tag; e.Handled = true; } };

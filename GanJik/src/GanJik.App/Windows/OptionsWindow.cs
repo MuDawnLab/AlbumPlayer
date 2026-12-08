@@ -391,7 +391,16 @@ public sealed partial class OptionsWindow : AppWindow {
     internal void Go(string sectionId, string? settingId) {
         EndFind(back: false);
         backBar.IsVisible = false;
+        if (sectionId == "ai.photo" || sectionId == AppSettings.ImgEditProvider.Key) sectionId = "ai.media";
         Section? target = settingId != null ? FindOwnerOfSetting(settingId) : null;
+        if (target == null && settingId != null) {
+            if (settingId == AppSettings.SttProvider.Key || settingId.StartsWith("stt.", StringComparison.Ordinal))
+                target = FindSection("ai.stt");
+            else if (settingId == AppSettings.ImgEditProvider.Key || settingId.StartsWith("imgedit.", StringComparison.Ordinal))
+                target = FindSection("ai.media");
+            else if (settingId == AppSettings.AiProvider.Key || settingId == AppSettings.SubAiProvider.Key)
+                target = FindSection("ai.chat");
+        }
         target ??= FindSection(sectionId) ?? sections[0];
         if (target.IsGroup) {
             expanded.Add(target.Id);

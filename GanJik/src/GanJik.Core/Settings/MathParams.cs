@@ -96,6 +96,10 @@ public sealed record MathValues {
     public int SearchHalfLifeDays { get; init; } = 30;
     public double SearchRecencyWeight { get; init; } = 0.5;
 
+    // ㉔ Video text/watermark erasing — temporal median background restoration
+    public int VideoEraseWindow { get; init; } = 15;
+    public int VideoEraseFeather { get; init; } = 6;
+
     // ⑬ Similar photos (pHash · 2D DCT · Hamming distance)
     public int SimilarStrict { get; init; } = 2;
     public int SimilarNormal { get; init; } = 4;
@@ -200,6 +204,9 @@ public static class MathParams {
 
             SearchHalfLifeDays = s.Get(AppSettings.MathSearchHalfLifeDays),
             SearchRecencyWeight = s.Get(AppSettings.MathSearchRecencyWeight),
+
+            VideoEraseWindow = s.Get(AppSettings.MathVideoEraseWindow),
+            VideoEraseFeather = s.Get(AppSettings.MathVideoEraseFeather),
 
             SimilarStrict = s.Get(AppSettings.MathSimilarStrict),
             SimilarNormal = s.Get(AppSettings.MathSimilarNormal),

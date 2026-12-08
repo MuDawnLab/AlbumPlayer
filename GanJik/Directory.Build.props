@@ -8,7 +8,7 @@
     <Deterministic>true</Deterministic>
     <SatelliteResourceLanguages>en;ko</SatelliteResourceLanguages>
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <Company>Mu Dawn Lab</Company>
     <Product>Album Player</Product>
     <!-- The code is written so that it also runs compiled ahead of time (no reflection, generated COM and JSON). -->

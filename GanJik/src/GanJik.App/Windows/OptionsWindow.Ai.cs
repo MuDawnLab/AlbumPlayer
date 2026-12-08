@@ -58,8 +58,9 @@ public sealed partial class OptionsWindow {
             or AppSettings.AiDeepSeek or AppSettings.AiGrok or AppSettings.AiOpenRouter or AppSettings.AiCustom;
 
     void AddAi(Section ai) {
+        var chat = ai.Child("ai.chat", PhotoAiTexts.TreeAiChat.Now);
         // 1. General AI (staged 1 -> 2 -> 3)
-        ai.Add(new Part(GeneralAiSectionCard, () => [
+        chat.Add(new Part(GeneralAiSectionCard, () => [
             AiConnectTexts.Step1GeneralTitle.Now, AiConnectTexts.ModeOff.Now, AiConnectTexts.ModeChatGpt.Now, AiConnectTexts.ModeApiKey.Now,
             AiConnectTexts.Step2CompanyTitle.Now, AiConnectTexts.Step3ConnectTitle.Now, AiConnectTexts.ChatGptStepTitle.Now,
             AiConnectTexts.OfflineShortLine.Now, AiConnectTexts.ApiKeyLabel.Now, AiConnectTexts.SaveKey.Now, AiConnectTexts.ClearKey.Now,
@@ -70,12 +71,12 @@ public sealed partial class OptionsWindow {
         ]));
 
         // 2. Quick direct-ask card (only visible when General AI is connected)
-        ai.Add(new Part(ConditionalAskAiCard, () => [
+        chat.Add(new Part(ConditionalAskAiCard, () => [
             AskAiTexts.Ask.Now, AiConnectTexts.DirectTitle.Now, AiConnectTexts.DirectAsk.Now,
         ]));
 
         // 3. Dedicated AI for subtitle translation (staged 1 -> 2 -> 3)
-        ai.Add(new Part(SubtitleAiSectionCard, () => [
+        chat.Add(new Part(SubtitleAiSectionCard, () => [
             AiConnectTexts.SubStep1Title.Now, AiConnectTexts.SubModeSame.Now, AiConnectTexts.SubModeDedicated.Now,
             AiConnectTexts.SubStep2Title.Now, AiConnectTexts.SubStep3FoldOpen.Now,
             AppSettings.SubAiProvider.Title.Now, AppSettings.SubAiModel.Title.Now, AppSettings.SubAiEndpoint.Title.Now,
@@ -84,7 +85,8 @@ public sealed partial class OptionsWindow {
         ]));
 
         // 4. Subtitle Speech-to-Text (STT) (staged 1 -> 2 -> 3 -> 4; 2–4 hidden when Off)
-        ai.Add(new Part(SttSectionCard, () => [
+        var stt = ai.Child("ai.stt", PhotoAiTexts.TreeAiStt.Now);
+        stt.Add(new Part(SttSectionCard, () => [
             AiConnectTexts.SttStep1Title.Now, AiConnectTexts.SttModeOff.Now, AiConnectTexts.SttStep2Title.Now,
             AiConnectTexts.SttStep3Title.Now, AiConnectTexts.SttStep4FoldOpen.Now,
             AiConnectTexts.SttKeyLabel.Now, AiConnectTexts.SttEndpointLabel.Now,
@@ -92,6 +94,17 @@ public sealed partial class OptionsWindow {
             AppSettings.SttProvider.Title.Now, AppSettings.SttLanguage.Title.Now,
             AppSettings.SttMaxChars.Title.Now, AppSettings.SttMaxSeconds.Title.Now, AppSettings.SttPauseSeconds.Title.Now,
             "Deepgram", "nova-3", "nova-2", "Groq", "Whisper", "STT", "gsk_", "whisper.cpp", "SRT", "자막 만들기",
+        ]));
+
+        // 5. Local AI models & optional photo/video AI editing API
+        var media = ai.Child("ai.media", PhotoAiTexts.TreeAiMedia.Now);
+        media.Add(new Part(PhotoAiEditSectionCard, () => [
+            PhotoAiTexts.SectionTitle.Now, PhotoAiTexts.ReadySummaryTitle.Now, PhotoAiTexts.HowToTitle.Now, PhotoAiTexts.CompareTitle.Now,
+            PhotoAiTexts.LocalModelsTitle.Now, PhotoAiTexts.RealEsrganName.Now, PhotoAiTexts.LamaName.Now,
+            PhotoAiTexts.GpuAdviceTitle.Now, PhotoAiTexts.ApiStep1Title.Now, PhotoAiTexts.ApiStep2Title.Now, PhotoAiTexts.ApiPricingTitle.Now,
+            PhotoAiTexts.OpenKeyPage.Now, PhotoAiTexts.TestConnBtn.Now,
+            AppSettings.ImgEditProvider.Title.Now, AppSettings.ImgEditUpscaleModel.Title.Now, AppSettings.ImgEditEraseModel.Title.Now,
+            "Real-ESRGAN", "LaMa", "ONNX", "fal.ai", "Replicate", "upscale", "inpaint", "업스케일", "화질 높이기", "글자 지우기", "물체 지우기",
         ]));
     }
 
@@ -187,6 +200,10 @@ public sealed partial class OptionsWindow {
         step1Box.Child = step1Stack;
         step1Stack.Children.Add(Heading(AiConnectTexts.Step1GeneralTitle.Now));
         step1Stack.Children.Add(Words(AiConnectTexts.OfflineShortLine.Now, 13, subtle: true));
+        step1Stack.Children.Add(Words(
+            T("어디서 쓰나요? 이 설정 창의 AI 질문 · 자막 탐색기 상단 [AI 번역·다듬기] · 뷰어창 오른쪽 클릭 [AI로 렉 원인 진단]에서 바로 실행할 수 있어요.",
+              "Where to use it? Right here in AI Ask, in the Subtitle Explorer toolbar [AI translate/polish], or via right-click in the viewer [Diagnose lag with AI]."),
+            12.5, subtle: true));
 
         var btnOff = MakeChipButton(AiConnectTexts.ModeOff.Now, () => {
             if (AppState.Settings.Get(AppSettings.AiProvider) != AppSettings.AiOff) {
@@ -802,6 +819,10 @@ public sealed partial class OptionsWindow {
             T("일반 AI(질문·렉 진단)와 다르게 자막 번역만 DeepSeek·ChatGPT 등 다른 모델로 따로 고를 수 있어요.",
               "You can keep general AI for helpers while picking a separate provider or model just for subtitle translation."),
             13, subtle: true));
+        step1Stack.Children.Add(Words(
+            T("자막 탐색기 상단 [AI 번역·다듬기]에서 실행해요.",
+              "Run this from [AI translate/polish] in the Subtitle Explorer toolbar."),
+            12.5, subtle: true));
 
         var btnSame = MakeChipButton(AiConnectTexts.SubModeSame.Now, () => {
             if (AppState.Settings.Get(AppSettings.SubAiProvider) != AppSettings.SubAiSame) {
@@ -918,6 +939,10 @@ public sealed partial class OptionsWindow {
             T("기본값은 ‘사용 안 함’으로 100% 오프라인이에요. 제공자를 고르고 키를 저장하면 영상 말소리만 보내 .srt 자막을 자동으로 만들 수 있어요.",
               "Off (100% offline) by default. Pick a provider and save a key to auto-generate .srt subtitles from speech audio only."),
             13, subtle: true));
+        step1Stack.Children.Add(Words(
+            T("어디서 쓰나요? 영상을 열고 화면 오른쪽 클릭 → [영상에서 자막 만들기 (AI)] 또는 자막 탐색기의 [자막 만들기 (AI)]를 누르세요.",
+              "Where to use it? Open a video and right-click → [Generate subtitles from video (AI)], or click [Generate with AI] in the Subtitle Explorer."),
+            12.5, subtle: true));
 
         var sttRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         var sttBtns = new List<(string Id, Button Btn)>();

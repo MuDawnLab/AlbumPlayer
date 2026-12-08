@@ -1756,10 +1756,10 @@ public static class AppSettings {
     public static readonly NumberSetting CoolTauMinutes = new() {
         Key = "coolTauMinutes",
         Lag = Lags.Cooling, Heavier = Heavier.Bigger,
-        Title = new LocalText("하드가 식는 시간 상수 (τ)", "Drive cooling time constant (τ)"),
+        Title = new LocalText("하드가 식는 속도 기준", "Drive cooling speed reference"),
         Description = new LocalText(
-            "하드가 천천히 식을수록 큰 값을 적어요. 예: 방 온도 25°C, τ 20분, 55°C → 45°C면 약 8분 쉬어요.",
-            "Use a larger value for a drive that cools slowly. Example: at 25°C room temperature, τ = 20 min, cooling 55°C → 45°C rests about 8 min."),
+            "하드가 천천히 식을수록 큰 값을 적어요 (계산식 값 τ). 예: 방 온도 25°C, 기준 20분, 55°C → 45°C면 약 8분 쉬어요.",
+            "Use a larger value for a drive that cools slowly (formula constant τ). Example: at 25°C room temperature, reference 20 min, cooling 55°C → 45°C rests about 8 min."),
         Min = 5, Max = 60, Default = 20, Step = 1,
         Unit = new LocalText("분", "min"),
     };
@@ -2082,6 +2082,57 @@ public static class AppSettings {
 
     public const string SttOff = "off", SttDeepgram = "deepgram", SttGroq = "groq", SttOpenAi = "openai", SttCustom = "custom";
     public const string SttLangAuto = "", SttLangKo = "ko", SttLangEn = "en", SttLangJa = "ja", SttLangZh = "zh";
+
+    // ----- optional photo/video AI editing API (fal.ai / Replicate / reuse OpenAI or Gemini) -----
+
+    public const string ImgEditOff = "off", ImgEditReuse = "reuse", ImgEditFal = "fal", ImgEditReplicate = "replicate";
+
+    public static readonly ChoiceSetting ImgEditProvider = new() {
+        Key = "imgEditProvider",
+        Title = new LocalText("사진·영상 AI 편집 API (선택)", "Photo & video AI editing API (optional)"),
+        Description = new LocalText(
+            "기본값은 ‘사용 안 함’으로 100% 오프라인이에요. 무료 로컬 AI 모델로 충분하며, 더 빠른 클라우드 처리나 고급 지우기가 필요할 때만 선택해 연결하세요.",
+            "Off (100% offline) by default. Free local AI models work offline; connect a cloud API only if you want faster processing or cloud-based inpainting."),
+        Default = ImgEditOff,
+        Choices = [
+            new(ImgEditOff, new LocalText("사용 안 함 (기본 · 오프라인)", "Off (default · offline)"), Lags.None),
+            new(ImgEditReuse, new LocalText("이미 연결한 OpenAI / Gemini 키 쓰기", "Reuse connected OpenAI / Gemini key"), Lags.None),
+            new(ImgEditFal, new LocalText("fal.ai", "fal.ai"), Lags.None),
+            new(ImgEditReplicate, new LocalText("Replicate", "Replicate"), Lags.None),
+        ],
+    };
+
+    public static readonly TextSetting ImgEditUpscaleModel = new() {
+        Key = "imgEditUpscaleModel",
+        Lag = Lags.None,
+        Title = new LocalText("화질 높이기(업스케일) API 모델", "Upscale API model"),
+        Description = new LocalText(
+            "비워 두면 선택한 제공자의 추천 기본 업스케일 모델을 써요.",
+            "Leave blank to use the recommended default upscale model for the selected provider."),
+    };
+
+    public static readonly TextSetting ImgEditEraseModel = new() {
+        Key = "imgEditEraseModel",
+        Lag = Lags.None,
+        Title = new LocalText("글자·물체 지우기 API 모델", "Erase / inpainting API model"),
+        Description = new LocalText(
+            "비워 두면 선택한 제공자의 추천 기본 지우기 모델을 써요.",
+            "Leave blank to use the recommended default inpainting model for the selected provider."),
+    };
+
+    public static string DefaultImgEditUpscaleModelFor(string provider) => provider switch {
+        ImgEditFal => "fal-ai/esrgan",
+        ImgEditReplicate => "nightmareai/real-esrgan",
+        _ => "",
+    };
+
+    public static string DefaultImgEditEraseModelFor(string provider) => provider switch {
+        ImgEditFal => "fal-ai/bria/eraser",
+        ImgEditReplicate => "allenhooo/lama",
+        AiOpenAi => "gpt-image-1",
+        AiGemini => "gemini-2.5-flash-image",
+        _ => "",
+    };
 
     public static readonly ChoiceSetting SttProvider = new() {
         Key = "sttProvider",
@@ -2639,6 +2690,22 @@ public static class AppSettings {
         Min = 0.0, Max = 2.0, Default = 0.5, Step = 0.1, Digits = 2,
     };
 
+    // ㉔ 동영상 글자 지우기 — 앞뒤 장면 배경 복원 (시간축 중앙값)
+    public static readonly NumberSetting MathVideoEraseWindow = new() {
+        Key = "mathVideoEraseWindow", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("탐색 반경 프레임 수 (R)", "Temporal search radius (R)"),
+        Description = new LocalText("고정된 글자·워터마크 뒤의 배경을 복원할 때 현재 장면의 앞뒤로 몇 장면을 함께 볼지 정해요. 값이 클수록 천천히 움직이는 배경에 유리해요.", "How many frames before and after the current frame are sampled to compute the temporal median background. Higher values help slower camera motion."),
+        Min = 3, Max = 60, Default = 15, Step = 1,
+        Unit = new LocalText("장면", " frames"),
+    };
+    public static readonly NumberSetting MathVideoEraseFeather = new() {
+        Key = "mathVideoEraseFeather", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("경계 부드러움 (F)", "Edge feathering (F)"),
+        Description = new LocalText("복원한 영역과 원본 화면의 경계를 몇 픽셀에 걸쳐 코사인 곡선으로 부드럽게 섞을지 정해요. 0이면 경계를 그대로 붙여요.", "Width in pixels over which the restored region blends smoothly into the original video using a cosine curve. 0 disables blending."),
+        Min = 0, Max = 24, Default = 6, Step = 1,
+        Unit = new LocalText("px", " px"),
+    };
+
     /// <summary>Every setting, in the order the options show them (chapter by chapter).</summary>
     public static readonly IReadOnlyList<SettingDef> All = [
         DropAcross, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes, MakeWhen, MakeCpu, MakeRestAbove, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds,
@@ -2675,6 +2742,7 @@ public static class AppSettings {
         MathSleepPreloadRatio, MathNextVideoPreloadMb,
         MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
         MathSearchHalfLifeDays, MathSearchRecencyWeight,
+        MathVideoEraseWindow, MathVideoEraseFeather,
     ];
 
     /// <summary>The same settings under the names of the chapters they are in (each setting is in the chapter it belongs
@@ -2690,7 +2758,7 @@ public static class AppSettings {
         (new LocalText("움짤 만들기", "Making GIFs"), [MovingFormat, MovingQuality, MovingRate, MovingSide, MovingHighRate, MovingLargeSide, MovingAround, MovingStripSeconds, MovingLimit, MovingReal, MovingDelay, MovingPreviewStep, MovingStripHeight, MovingWebpWork]),
         (new LocalText("뷰어창", "Viewer"), [VideoEnd, GifEnd, GifUnder, LookOnOpen, LookTurn, LookZoom, LookOnNext, PlainCard, BrightnessStep, LightRule, LightKey, LightCycle, RotateStep, ViewWheel, OpenBy, OpenPhotoView, OpenMotionView, SubtitleScale, SubtitleExplorerFontSize, LightDrawing, DrawSize, DrawSizePercent, DrawScaler, PlayFps, PlayFpsLeast, PlayCopy, PlayCopyRoom, PlayCopySize, PlayKinds, RestOthers, TwoVideos, LagAutoHint, EaseWhenBusy, EaseFloor, EaseAhead, SoundAhead, SoundAheadMost, VideoFirst, GiveWay, GiveWayPrograms, AheadWhilePaused, PausedAheadSeconds, BackSeconds, MemoryHoldOn, MemorySafety, WakeOnMouse, ReadAroundScenes, LeadSeek, SeekPreviewWidth, LetGoUnderFullScreen]),
         (new LocalText("화면·언어", "Screen, language"), [Theme, ViewerTheme, Language, UiScale, FirstTips, CheckUpdates]),
-        (new LocalText("AI 연결 (선택)", "AI connection (optional)"), [AiProvider, AiModel, AiEndpoint, AiEffort, SubAiProvider, SubAiModel, SubAiEndpoint, SubAiEffort, SubPreScan, SubChunkLines, SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds]),
+        (new LocalText("AI 연결 (선택)", "AI connection (optional)"), [AiProvider, AiModel, AiEndpoint, AiEffort, SubAiProvider, SubAiModel, SubAiEndpoint, SubAiEffort, SubPreScan, SubChunkLines, SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds, ImgEditProvider, ImgEditUpscaleModel, ImgEditEraseModel]),
         (new LocalText("수학 (계산식 수치)", "Math (Formula constants)"), [
             MathShadowsPos, MathShadowsNeg, MathHighlightsNeg, MathHighlightsPos,
             MathVibranceSkin, MathContrastCoeff, MathSaturationCoeff, MathSharpnessCoeff,
@@ -2714,6 +2782,7 @@ public static class AppSettings {
             MathSleepPreloadRatio, MathNextVideoPreloadMb,
             MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
             MathSearchHalfLifeDays, MathSearchRecencyWeight,
+            MathVideoEraseWindow, MathVideoEraseFeather,
         ]),
     ];
 

@@ -141,6 +141,8 @@ public static class Commands {
     // back too while the old photo is in the bin: ViewerEngine "areaRestore". On a video the same key keeps the box in a
     // new file, the original staying as it is.)
     public static readonly CommandDef CutOriginal = WasNone(Once("cutOriginal", EditTexts.BoxCommand.Ko, EditTexts.BoxCommand.En, KeyCode.P, CommandGroup.Capture));
+    public static readonly CommandDef PhotoUpscale = Once("photoUpscale", "화질 높이기 (업스케일)", "Upscale photo", KeyCode.None, CommandGroup.Capture);
+    public static readonly CommandDef PhotoErase = Once("photoErase", "글자·물체 지우기", "Erase text or objects", KeyCode.None, CommandGroup.Capture);
     public static readonly CommandDef Info = Once("info", "파일 정보", "File information", KeyCode.Tab, CommandGroup.Files);
     public static readonly CommandDef OnTop = M("onTop", "항상 위 켜기 / 끄기", "Always on top on / off", KeyMods.Ctrl, KeyCode.T, CommandGroup.Window, once: true);
     public static readonly CommandDef FullScreen = Once("fullScreen", "전체 화면 켜기 / 끄기", "Full screen on / off", KeyCode.Enter, CommandGroup.Window);
@@ -156,7 +158,7 @@ public static class Commands {
         BrightnessReset, Darker, Brighter, ContrastDown, ContrastUp, SaturationDown, SaturationUp, Cooler, Warmer, Sharpen, AutoAdjust,
         BrightnessStyle, LightFormula, CopyLook, SpeedReset, Slower, Faster, Double, TurnLeft, TurnRight, Turn90, Turn90left, LevelLine, ZoomIn, ZoomOut, ZoomReset,
         PanLeft, PanRight, PanUp, PanDown, PanReset, VolumeUp, VolumeDown, Mute, ClearVoice, SubEarlier, SubLater, SubReset, AudioEarlier,
-        AudioLater, AudioReset, SaveJpg, CoverWindow, MakeCover, PartStart, PartEnd, PartCycle, PartClear, SaveGif, MovingWindow, CutPart, RemovePart, CutOriginal, Info, OnTop,
+        AudioLater, AudioReset, SaveJpg, CoverWindow, MakeCover, PartStart, PartEnd, PartCycle, PartClear, SaveGif, MovingWindow, CutPart, RemovePart, CutOriginal, PhotoUpscale, PhotoErase, Info, OnTop,
         FullScreen, Close, ReportProblem, Recycle,
     ];
 

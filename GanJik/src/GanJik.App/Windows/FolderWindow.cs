@@ -432,20 +432,35 @@ public sealed partial class FolderWindow : AppWindow {
             PageState.Loading when view.WholePcSearching => (FolderTexts.WholePcSearching, null, null, null),
             PageState.Loading => (FolderTexts.Loading, null, null, null),
             PageState.Empty when view.Place.Kind == PlaceKind.CoverBin => (CoverTexts.BinIsEmpty, CoverTexts.BinNote, null, null),
-            PageState.Empty when view.Place.Kind == PlaceKind.Recent => (PlaceTexts.RecentEmpty, AppState.Settings.Get(AppSettings.RecentOn) ? PlaceTexts.RecentEmptyNote : PlaceTexts.RecentOffNote, null, null),
-            PageState.Empty when OnSimilar && SimilarEmpty() is { Title: { } st } empty => (st, empty.Body, null, null),
+            PageState.Empty when view.Place.Kind == PlaceKind.Recent => (
+                PlaceTexts.RecentEmpty,
+                AppState.Settings.Get(AppSettings.RecentOn) ? PlaceTexts.RecentEmptyNote : PlaceTexts.RecentOffNote,
+                AppState.Settings.Get(AppSettings.RecentOn) ? null : FolderTexts.TurnOnRecent,
+                AppState.Settings.Get(AppSettings.RecentOn) ? null : (Action)(() => { AppState.Change(AppSettings.RecentOn, "1"); view.Refresh(byPerson: false); })),
+            PageState.Empty when OnSimilar && SimilarEmpty() is { Title: { } st } empty => (
+                st,
+                empty.Body,
+                Similar.Busy ? null : FolderTexts.ChooseSimilarFolders,
+                Similar.Busy ? null : (Action)OpenSimilarList),
             PageState.Empty => (view.Place.Gathers ? FolderTexts.EmptyCollection : FolderTexts.Empty, null, null, null),
-            // Nothing is left by [Cover O] or [Cover X] alone: nothing was searched for (the old app's ShowEmptyNote).
-            PageState.NothingFound when view.Query.Search.Trim().Length == 0 =>
-                (view.Query.Filter == CoverFilter.Uncovered ? FolderTexts.AllCovered : FolderTexts.NoneCovered, view.Place.Kind == PlaceKind.Uncovered ? null : FolderTexts.PressAll, null, null),
-            PageState.NothingFound => (FolderTexts.NothingFound, view.WholePcFallback ? FolderTexts.WholePcFallbackNote : null, null, null),
+            // Nothing is left by [Cover O] or [Cover X] alone: nothing was searched for.
+            PageState.NothingFound when view.Query.Search.Trim().Length == 0 => (
+                view.Query.Filter == CoverFilter.Uncovered ? FolderTexts.AllCovered : FolderTexts.NoneCovered,
+                view.Place.Kind == PlaceKind.Uncovered ? null : FolderTexts.PressAll,
+                view.Place.Kind == PlaceKind.Uncovered ? null : FolderTexts.ShowAllItems,
+                view.Place.Kind == PlaceKind.Uncovered ? null : (Action)(() => view.SetQuery(view.Query with { Filter = CoverFilter.All }))),
+            PageState.NothingFound => (
+                FolderTexts.NothingFound,
+                view.WholePcFallback ? FolderTexts.WholePcFallbackNote : null,
+                FolderTexts.ClearSearch,
+                (Action)(() => { search.Text = ""; view.SetQuery(view.Query with { Search = "" }); })),
             PageState.OnlyOtherFormats => (FolderTexts.OtherFormats, null, FolderTexts.ShowAllFormats, (Action)(() => view.SetQuery(view.Query with { Formats = null }))),
-            PageState.Missing => (FolderTexts.Missing, FolderTexts.MissingBody, null, null),
+            PageState.Missing => (FolderTexts.Missing, FolderTexts.MissingBody, FolderTexts.RefreshNow, (Action)(() => view.Refresh())),
             PageState.NoAccess => (FolderTexts.NoAccess, null, null, null),
-            PageState.DriveGone => (FolderTexts.DriveGone, FolderTexts.DriveGoneBody, null, null),
+            PageState.DriveGone => (FolderTexts.DriveGone, FolderTexts.DriveGoneBody, FolderTexts.RefreshNow, (Action)(() => view.Refresh())),
             PageState.Locked => (FolderTexts.DriveLocked, FolderTexts.DriveLockedBody, FolderTexts.OpenBitLockerUnlock,
                 (Action)(() => { string p = view.Place.Path; _ = Task.Run(() => GanJik.Windows.BitLocker.OpenUnlockWindow(p)); })),
-            PageState.Problem => (FolderTexts.Problem, FolderTexts.ProblemBody, null, null),
+            PageState.Problem => (FolderTexts.Problem, FolderTexts.ProblemBody, FolderTexts.RefreshNow, (Action)(() => view.Refresh())),
             PageState.NoFoldersAdded when view.Place.Kind == PlaceKind.Uncovered => (FolderTexts.NoFoldersUncovered, null, FolderTexts.ChooseFolderToAdd, (Action)ChooseFolderToAdd),
             PageState.NoFoldersAdded => (FolderTexts.NoFoldersAdded, FolderTexts.NoFoldersAddedBody, FolderTexts.ChooseFolderToAdd, (Action)ChooseFolderToAdd),
             _ => ((LocalText?)null, (LocalText?)null, (LocalText?)null, (Action?)null),
@@ -1046,6 +1061,14 @@ public sealed partial class FolderWindow : AppWindow {
         var autoVideos = VideosOf(TargetsOf(tile));
         if (autoVideos.Count > 0)
             entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverVideos(autoVideos)) { About = CoverTexts.AutoAbout.Now });
+        if (tile.File.Kind == MediaKind.Photo && !string.IsNullOrEmpty(tile.Path)) {
+            entries.Add(new MenuEntry(PhotoAiTexts.MenuUpscale.Now, () => new Viewer.PhotoAiEditWindow(catalog, tile.Path, Viewer.PhotoAiMode.Upscale, msg => {
+                if (!gone) Notices.Show(new Notice(msg, null, NoticeKind.Done) { Seconds = 5 });
+            }).Show(this)) { About = PhotoAiTexts.MenuUpscaleTip.Now });
+            entries.Add(new MenuEntry(PhotoAiTexts.MenuErase.Now, () => new Viewer.PhotoAiEditWindow(catalog, tile.Path, Viewer.PhotoAiMode.Erase, msg => {
+                if (!gone) Notices.Show(new Notice(msg, null, NoticeKind.Done) { Seconds = 5 });
+            }).Show(this)) { About = PhotoAiTexts.MenuEraseTip.Now });
+        }
         if (CanMove(tile.File.Kind, tile.Name))
             entries.Add(new MenuEntry(ViewerTexts.MovingOpen.Now, () => GanJik.App.Viewer.ViewerWindows.MakeMoving(catalog, MovingFrom(tile), this)));
         // (two or more videos chosen are joined into one new file.)

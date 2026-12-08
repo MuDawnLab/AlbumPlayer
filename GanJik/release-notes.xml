@@ -4,6 +4,30 @@
      so users who skip versions see every change they missed.
      group: new / better / fixed. -->
 <notes>
+  <release version="1.0.3"
+    summaryKo="무료 로컬 AI 사진·영상 화질 높이기·글자 지우기, ChatGPT 구독 로그인 및 AI 설정 3분리, 24개 계산식 수치 조정과 성능 계산식 9종, 화면 정리·친절한 안내 개선을 반영했습니다."
+    summaryEn="Adds on-demand free local AI photo/video upscaling and text erasure, ChatGPT subscription sign-in with split AI settings, numeric tuning for all 24 formulas plus 9 performance formulas, and UI/usability improvements.">
+    <item group="new" icon="image"
+      titleKo="무료 로컬 AI 모델(선택 내려받기) 및 사진·영상 화질 높이기·글자 지우기"
+      titleEn="On-demand free local AI models for photo/video upscaling and text erasure"
+      textKo="원할 때만 Real-ESRGAN·LaMa ONNX를 내려받아 사진·짧은 영상 화질 높이기와 글자·워터마크 지우기를 오프라인으로 실행할 수 있습니다. 동영상 오프라인 주변 보간·앞뒤 장면 배경 복원, 한 장면 미리 보기, 선택적 외부 API(fal.ai·Replicate·OpenAI·Gemini) 및 실행 전 안내를 지원합니다."
+      textEn="Download Real-ESRGAN and LaMa ONNX only when needed to upscale photos and short videos or erase text and watermarks offline. Also supports offline video interpolation, surrounding-frame background restoration, single-frame preview, and optional cloud APIs (fal.ai, Replicate, OpenAI, Gemini) with pre-run summaries." />
+    <item group="new" icon="settings"
+      titleKo="ChatGPT 구독 로그인 및 AI 연결 설정 3개 항목 개편"
+      titleEn="ChatGPT subscription sign-in and reorganized AI connection settings"
+      textKo="ChatGPT 구독 로그인(OAuth)과 Grok·OpenRouter·추론 수준을 추가했습니다. AI 연결 설정을 대화·자막 번역, 음성 자막, 화질·글자 지우기 3개 항목으로 분리하고 준비 상태, 비교표, 연결 시험, 1클릭 내려받기 실행 안내를 넣었습니다."
+      textEn="Added ChatGPT subscription sign-in (OAuth), Grok, OpenRouter, and reasoning effort levels. Split AI settings into Chat &amp; subtitle translation, Speech-to-subtitles, and Upscale &amp; erase with readiness status, comparison table, connection testing, and one-click download-and-run." />
+    <item group="new" icon="play"
+      titleKo="24개 계산식 공개·수치 조정 및 성능 계산식 9종 추가"
+      titleEn="Numeric tuning for all 24 formulas and 9 new performance formulas"
+      textKo="앱 내부 계산식 24개 전체의 수치를 직접 조정할 수 있게 열었습니다. 썸네일 캐시(GDSF), 적응형 메모리 한도, 다중 창 GPU·메모리 배분, 재생바 미리보기 캐시, 드라이브별 동시 읽기 학습, 절전 직전 다음 영상 선제 읽기, 백그라운드 인코딩 CPU 제어, 검색 관련도를 추가했습니다."
+      textEn="Opened numeric tuning across all 24 in-app formulas and added 9 performance formulas: GDSF thumbnail cache, adaptive memory limit, multi-window GPU and memory allocation, seek-bar preview cache, per-drive concurrency learning, pre-sleep next-video preloading, background encoding CPU control, and search relevance." />
+    <item group="better" icon="folder"
+      titleKo="화면 정리·친절한 안내 및 안정성 개선"
+      titleEn="Cleaner screens, clearer guidance, and stability improvements"
+      textKo="설정과 보조 창을 단계별로 접고 필요한 항목만 보이게 정리했으며, 슬라이더 휠 스크롤 보호와 영문 오류 문구 한글화·빈 화면 바로가기 버튼·어려운 용어 순화 등 10가지 개선을 반영했습니다. 진행 중이 아닌 상태 표시 정리, 삭제된 만든 파일 자동 숨김, 짧은 구간 버리기 헛복사 방지도 함께 적용했습니다."
+      textEn="Added progressive collapsible sections in settings and secondary windows, slider wheel-scroll protection, localized error messages, empty-state shortcuts, and clearer terms. Also cleaned up idle status indicators, hid deleted output files automatically, and prevented no-op copies when trimming short segments." />
+  </release>
   <release version="1.0.2"
     summaryKo="구형 AI 기본 모델 제거·최신 자동 선택, 자막 음성 인식 기본값 정리, 하드 잠그기 VeraCrypt 상단 개편, 안정성·번역 수정을 반영했습니다."
     summaryEn="Removes outdated AI model defaults in favor of automatic latest selection, cleans up subtitle speech-recognition defaults, updates the VeraCrypt drive-lock guide, and fixes stability and translation issues.">

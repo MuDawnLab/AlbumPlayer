@@ -85,9 +85,13 @@ public sealed class AudioSyncPanel : ToolWindow {
 
         // Manual controls: -0.5, -0.1, [ 0.00 ] s, +0.1, +0.5, Reset.
         minusBig = Small("-0.5", () => Step(-0.5));
+        ToolTip.SetTip(minusBig, TextRules.KeepWords(L.P("소리를 0.5초 앞당겨요 (소리가 화면보다 늦을 때)", "Advance sound by 0.5 s (when sound is behind the picture)")));
         minusSmall = Small("-0.1", () => Step(-0.1));
+        ToolTip.SetTip(minusSmall, TextRules.KeepWords(L.P("소리를 0.1초 앞당겨요 (소리가 화면보다 늦을 때)", "Advance sound by 0.1 s (when sound is behind the picture)")));
         plusSmall = Small("+0.1", () => Step(0.1));
+        ToolTip.SetTip(plusSmall, TextRules.KeepWords(L.P("소리를 0.1초 늦춰요 (소리가 화면보다 빠를 때)", "Delay sound by 0.1 s (when sound is ahead of the picture)")));
         plusBig = Small("+0.5", () => Step(0.5));
+        ToolTip.SetTip(plusBig, TextRules.KeepWords(L.P("소리를 0.5초 늦춰요 (소리가 화면보다 빠를 때)", "Delay sound by 0.5 s (when sound is ahead of the picture)")));
         resetButton = Small(ViewerTexts.SoundSyncReset.Now, () => Apply(0));
 
         delayBox = NumberBox(68, CommitBox, ViewerTexts.SoundSyncInputName.Now);

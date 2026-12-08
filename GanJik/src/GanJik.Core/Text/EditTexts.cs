@@ -51,8 +51,8 @@ public static class EditTexts {
     public static readonly LocalText Stayed = new(" · 화질 그대로라 뺀 곳 가운데 {0}초가 남았어요", " · {0} s of what was taken out stays (quality as is)");
     public static readonly LocalText DoExact = new("정확히 다시 만들기", "Make it exactly");
     public static readonly LocalText TooShortForCopy = new(
-        "이 구간은 키프레임 간격 안쪽이라 ‘화질 그대로’로는 잘리지 않아요. ‘정확히’ 방식으로 다시 인코딩하면 이 구간을 깔끔하게 뺄 수 있어요.",
-        "This part falls inside a keyframe interval and can't be cut with ‘Quality as is’. Re-encoding with ‘Exactly’ removes it cleanly.");
+        "이 구간은 기준 장면(키프레임) 사이가 너무 짧아 ‘화질 그대로’로는 잘리지 않아요. ‘정확히’ 방식으로 다시 인코딩하면 이 구간을 깔끔하게 뺄 수 있어요.",
+        "This part is too short between reference frames (keyframes) to cut with ‘Quality as is’. Re-encoding with ‘Exactly’ removes it cleanly.");
     public static readonly LocalText ProceedExact = new("정확히 자르기로 진행", "Cut with ‘Exactly’");
     public static readonly LocalText Failed = new("새 파일을 만들지 못했어요", "The new file could not be made");
 

@@ -74,9 +74,11 @@ public static class ControlsList {
     // A part of a video (not of a GIF) can be thrown away or kept as a new file, when it is not the whole video. (Not
     // while something else is shown in the original's place.)
     static bool CanCut(ViewerStatus s) => WholePart(s) && !s.PartAll && !s.CoverView && s.Item is { } item && FileKinds.IsVideo(item.Path);
-    // A JPG or PNG photo shown as itself, with a box drawn on it; or a video with one, whose box goes into a new file (23).
+    // A JPG or PNG photo shown as itself, with a box drawn on it; or a video with one, whose box goes into a new file.
     static bool CanCutOriginal(ViewerStatus s) => s.Area != null && s.Cover == null &&
         (s.Item is { Kind: MediaKind.Photo } item && PhotoCut.KindOf(item.Path) != PhotoCut.Kind.None || s.VideoOn);
+    static bool IsPhoto(ViewerStatus s) => !s.CoverView && s.Item is { Kind: MediaKind.Photo };
+    static bool IsPhotoOrVideo(ViewerStatus s) => !s.CoverView && s.Item is { } item && (item.Kind == MediaKind.Photo || FileKinds.IsVideo(item.Path));
     static bool Sound(ViewerStatus s) => s.Motion && s.HasSound;
     static bool Subtitles(ViewerStatus s) => s.Motion && (s.Subtitle != null || s.HasOwnSubtitle);
 
@@ -140,6 +142,8 @@ public static class ControlsList {
                     TipWhenOff = true, TipNow = s => s.VideoOn ? EditTexts.BoxTip(settings.Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin) : PhotoCutTexts.Tip,
                     AlsoSays = [PhotoCutTexts.Button, EditTexts.Box],
                 },
+                B("photoUpscale", PhotoAiTexts.MenuUpscale, stays: false, once: true, tip: PhotoAiTexts.MenuUpscaleTip, enabled: IsPhotoOrVideo) with { TipWhenOff = true },
+                B("photoErase", PhotoAiTexts.MenuErase, stays: false, once: true, tip: PhotoAiTexts.MenuEraseTip, enabled: IsPhotoOrVideo) with { TipWhenOff = true },
             ]),
             new(ViewerTexts.RowSkip, Skips(settings, i => i is 0 or > 3), Motion),
             new(null, Skips(settings, i => i is 1 or 2 or 3, ""), Motion),

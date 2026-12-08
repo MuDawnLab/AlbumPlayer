@@ -131,7 +131,7 @@ public static class SttClient {
             return AiModelsResult.Fail(L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL."));
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
-            return AiModelsResult.Fail(AiConnectTexts.ModelsError.Format(ex.Message));
+            return AiModelsResult.Fail(AiConnectTexts.ModelsError.Format(FriendlyError.Explain(ex)));
         }
     }
 
@@ -269,11 +269,11 @@ public static class SttClient {
         } catch (HttpRequestException ex) {
             ErrorLog.Note("STT", $"HttpRequestException ({config.Provider}): {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL.") + (string.IsNullOrWhiteSpace(ex.Message) ? "" : " (" + Shorten(ex.Message, 140) + ")"));
+            return SttResult.Fail(FriendlyError.Explain(ex));
         } catch (Exception ex) {
             ErrorLog.Note("STT", $"Exception ({config.Provider}): {ex.GetType().Name}: {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(L.P("음성 인식 중 오류가 났어요: ", "Speech-to-text error: ") + ex.Message);
+            return SttResult.Fail(FriendlyError.Explain(ex));
         }
     }
 
@@ -322,11 +322,11 @@ public static class SttClient {
         } catch (HttpRequestException ex) {
             ErrorLog.Note("STT", $"HttpRequestException (deepgram): {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL.") + (string.IsNullOrWhiteSpace(ex.Message) ? "" : " (" + Shorten(ex.Message, 140) + ")"));
+            return SttResult.Fail(FriendlyError.Explain(ex));
         } catch (Exception ex) {
             ErrorLog.Note("STT", $"Exception (deepgram): {ex.GetType().Name}: {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(L.P("음성 인식 중 오류가 났어요: ", "Speech-to-text error: ") + ex.Message);
+            return SttResult.Fail(FriendlyError.Explain(ex));
         }
     }
 

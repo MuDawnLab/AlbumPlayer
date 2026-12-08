@@ -173,6 +173,7 @@ public sealed partial class MovingPane {
 
         // The text: what it says, where it goes and how big.
         text.Tip(MovingTexts.TextTip, MovingTexts.TextBox);
+        Tx.Follow(text, b => b.PlaceholderText = L.P("움짤 위에 넣을 글자를 적어 주세요 (비워 두면 글자 없음)", "Type text to place on the GIF (leave blank for none)"));
         text.TextChanged += (_, _) => { if (!filling) { Change(o => o with { Text = text.Text ?? "" }); UpdateLook(); } };
         text.KeyDown += (_, e) => { if (e.Key == Key.Escape) { TakeKeys(); e.Handled = true; } };
         textX = Number(Math.Round(options.TextX * 1000) / 10, 0, 100, 5, MovingTexts.TextXUnit, MovingTexts.TextXBox, v => { Change(o => o with { TextX = v / 100 }); UpdateLook(); }, fine: 0.1);

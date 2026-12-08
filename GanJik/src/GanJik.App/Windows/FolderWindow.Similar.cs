@@ -167,7 +167,10 @@ public sealed partial class FolderWindow {
         similarFind.Classes.Set("on", s.Busy || s.Working);
         similarFind.IsEnabled = !(s.Working && s.StopWork);
         similarTidy.Content = SimilarTexts.Tidy.Now;
-        ToolTip.SetTip(similarTidy, SimilarTexts.TidyTip.Now);
+        string tidyWay = (s.TidyWay switch { 1 => SimilarTexts.ByFolder, 2 => SimilarTexts.Automatically, _ => SimilarTexts.AskEachTime }).Now;
+        ToolTip.SetTip(similarTidy, TextRules.KeepWords(
+            SimilarTexts.TidyTip.Now + "\n" +
+            L.PF("현재 방식: {0} · 오른쪽 클릭으로 정리 방식을 바꿀 수 있어요", "Current mode: {0} · Right-click to change how it tidies up", tidyWay)));
         similarTidy.IsVisible = !s.Busy && !s.Working && !s.ShowNear && s.Exact.Count > 0;
         similarLists[0].Content = (narrow ? SimilarTexts.ExactShort : SimilarTexts.Exact).Format(s.Exact.Count);
         similarLists[1].Content = (narrow ? SimilarTexts.NearShort : SimilarTexts.Near).Format(s.Near.Count);

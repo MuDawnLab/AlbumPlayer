@@ -1467,6 +1467,8 @@ public sealed partial class ViewerWindow : AppWindow {
             case "aiSubtitles": ShowSubtitleExplorer(); explorer?.OpenAiMenuFromViewer(); break;
             case "aiGenerateSubtitles": StartGenerateSubtitles(); break;
             case "aiLagDiagnose": OpenLagDiagnose(); break;
+            case "photoUpscale": OpenUpscaleTool(); break;
+            case "photoErase": OpenEraseTool(); break;
             case "folderDown": foreach (var window in FolderWindows.Open_) window.WindowState = WindowState.Minimized; break;
             case "fullScreen": ToggleFullScreen(); break;
             case "album": OpenAlbum(); break;
@@ -1710,14 +1712,14 @@ public sealed partial class ViewerWindow : AppWindow {
         var owner = dialogOwner ?? this;
         if (!SttClient.IsAnyReady(AppState.Settings, AppState.Paths)) {
             Say(AiConnectTexts.SttNeedKey.Now);
-            Windows.OptionsWindow.Open(owner, "ai", AppSettings.SttProvider.Key);
+            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
             return;
         }
 
         var (req, openSettings) = await SubtitleGenDialog.Ask(owner, videoPath);
         if (gone) return;
         if (openSettings) {
-            Windows.OptionsWindow.Open(owner, "ai", AppSettings.SttProvider.Key);
+            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
             return;
         }
         if (req == null) return;
@@ -1725,7 +1727,7 @@ public sealed partial class ViewerWindow : AppWindow {
         var sttConfig = SttClient.CurrentConfig(AppState.Settings, AppState.Paths, req.Provider, req.Model, req.Language);
         if (!sttConfig.IsReady) {
             Say(AiConnectTexts.SttNeedKey.Now);
-            Windows.OptionsWindow.Open(owner, "ai", AppSettings.SttProvider.Key);
+            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
             return;
         }
 
@@ -1785,7 +1787,7 @@ public sealed partial class ViewerWindow : AppWindow {
         controls?.Close();
         if (!AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
             Say(AiConnectTexts.SubNeedAi.Now);
-            Windows.OptionsWindow.Open(this, "ai", AppSettings.SubAiProvider.Key);
+            Windows.OptionsWindow.Open(this, "ai.chat", AppSettings.SubAiProvider.Key);
             return false;
         }
         if (catalog.IsTranslatingSubtitle(file.Path)) {
@@ -1944,6 +1946,179 @@ public sealed partial class ViewerWindow : AppWindow {
             if (vol != null) driveKind = vol.Kind;
         }
         LagDiagnoseWindow.Open(this, AiAssistant.CollectLagInfo(status, driveKind, isNetwork));
+    }
+
+    internal void OpenUpscaleTool() {
+        var status = Status;
+        if (!status.CoverView && status.Item is { } item && FileKinds.IsVideo(item.Path)) {
+            OpenVideoUpscale();
+            return;
+        }
+        OpenPhotoAiEdit(PhotoAiMode.Upscale);
+    }
+
+    internal void OpenVideoUpscale() {
+        controls?.Close();
+        var status = Status;
+        if (status.CoverView || status.Item is not { } item || !FileKinds.IsVideo(item.Path)) {
+            engine?.Say(VideoUpscaleTexts.VideoOnly.Now);
+            return;
+        }
+        string path = status.MadeView ?? item.Path;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        double durMs = status.DurationMs > 0 ? status.DurationMs : 10000;
+        var counted = !gone && engine is { } player ? player : null;
+        var win = new VideoUpscaleWindow(
+            catalog,
+            path,
+            durMs,
+            status.PartStartMs,
+            status.PartEndMs,
+            req => StartVideoUpscale(req, counted));
+        win.Show(this);
+    }
+
+    void StartVideoUpscale(VideoUpscaleJobRequest req, ViewerEngine? counted) {
+        counted?.Say(VideoUpscaleTexts.QueuedNotice.Now);
+        counted?.CutBegun();
+        catalog.UpscaleVideo(
+            req,
+            share => { if (!gone) counted?.CutProgress(share); },
+            words => { if (!gone) counted?.MakingWaits(false, words); })
+            .ContinueWith(task => {
+                var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
+                Dispatcher.UIThread.Post(() => VideoUpscaleEnded(req, outcome, counted));
+            }, TaskScheduler.Default);
+    }
+
+    void VideoUpscaleEnded(VideoUpscaleJobRequest req, CutOutcome outcome, ViewerEngine? counted) {
+        bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
+        void Say(string words, string action = "", Action? run = null) {
+            if (ours) counted!.CutEnded(here ? words : "", here ? action : "", here ? run : null);
+        }
+        Notice? card = null;
+        switch (outcome.Trouble) {
+            case CutTrouble.None when outcome.File is { } file: {
+                string words = VideoUpscaleTexts.MadeNotice.Format(PathText.NameOf(file), TimeText.Length(outcome.LengthMs));
+                bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
+                var change = hasRange
+                    ? new OriginalChange(Trim: outcome.Trim)
+                    : new OriginalChange(PhotoEdit: true);
+                if (ReplaceAtOnce) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
+                Say(words, PhotoAiTexts.ReplaceOriginal.Now, () => Dispatcher.UIThread.Post(() => StartReplace(req.SourcePath, file, change, ours ? counted : null)));
+                if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
+                    Seconds = 10,
+                    Actions = [
+                        new NoticeAction(FolderTexts.View.Now, () => _ = GanJik.Windows.Feedback.ShowFile(file)),
+                        new NoticeAction(PhotoAiTexts.ReplaceOriginal.Now, () => StartReplace(req.SourcePath, file, change, null)),
+                    ],
+                };
+                break;
+            }
+            case CutTrouble.Stopped: Say(""); break;
+            default: {
+                string why = string.IsNullOrWhiteSpace(outcome.Problem) ? Catalog.EditWordsFor(outcome) : outcome.Problem;
+                Say(why, ReportTexts.Tell.Now, () => Dispatcher.UIThread.Post(() => ProblemBox.Open(this, ProblemCase.Failed(EditTexts.Failed))));
+                if (!here) card = new Notice(EditTexts.Failed.Now, why == EditTexts.Failed.Now ? null : why, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(EditTexts.Failed) };
+                break;
+            }
+        }
+        if (card != null) FolderWindows.Front?.Notices.Show(card);
+    }
+
+    internal void OpenEraseTool() {
+        var status = Status;
+        if (!status.CoverView && status.Item is { } item && FileKinds.IsVideo(item.Path)) {
+            OpenVideoAiEdit();
+            return;
+        }
+        OpenPhotoAiEdit(PhotoAiMode.Erase);
+    }
+
+    internal void OpenVideoAiEdit() {
+        controls?.Close();
+        var status = Status;
+        if (status.CoverView || status.Item is not { } item || !FileKinds.IsVideo(item.Path)) {
+            engine?.Say(VideoAiTexts.VideoOnly.Now);
+            return;
+        }
+        string path = status.MadeView ?? item.Path;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        double curSec = Math.Max(0, status.PositionMs / 1000.0);
+        double durMs = status.DurationMs > 0 ? status.DurationMs : 10000;
+        var counted = !gone && engine is { } player ? player : null;
+        var win = new VideoAiEditWindow(
+            catalog,
+            path,
+            curSec,
+            durMs,
+            status.PartStartMs,
+            status.PartEndMs,
+            req => StartVideoErase(req, counted));
+        win.Show(this);
+    }
+
+    void StartVideoErase(VideoEraseJobRequest req, ViewerEngine? counted) {
+        counted?.Say(VideoAiTexts.QueuedNotice.Now);
+        counted?.CutBegun();
+        catalog.EraseVideo(
+            req,
+            share => { if (!gone) counted?.CutProgress(share); },
+            words => { if (!gone) counted?.MakingWaits(false, words); })
+            .ContinueWith(task => {
+                var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
+                Dispatcher.UIThread.Post(() => VideoEraseEnded(req, outcome, counted));
+            }, TaskScheduler.Default);
+    }
+
+    void VideoEraseEnded(VideoEraseJobRequest req, CutOutcome outcome, ViewerEngine? counted) {
+        bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
+        void Say(string words, string action = "", Action? run = null) {
+            if (ours) counted!.CutEnded(here ? words : "", here ? action : "", here ? run : null);
+        }
+        Notice? card = null;
+        switch (outcome.Trouble) {
+            case CutTrouble.None when outcome.File is { } file: {
+                string words = VideoAiTexts.MadeNotice.Format(PathText.NameOf(file), TimeText.Length(outcome.LengthMs));
+                bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
+                var change = hasRange
+                    ? new OriginalChange(Trim: outcome.Trim)
+                    : new OriginalChange(PhotoEdit: true);
+                if (ReplaceAtOnce) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
+                Say(words, PhotoAiTexts.ReplaceOriginal.Now, () => Dispatcher.UIThread.Post(() => StartReplace(req.SourcePath, file, change, ours ? counted : null)));
+                if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
+                    Seconds = 10,
+                    Actions = [
+                        new NoticeAction(FolderTexts.View.Now, () => _ = GanJik.Windows.Feedback.ShowFile(file)),
+                        new NoticeAction(PhotoAiTexts.ReplaceOriginal.Now, () => StartReplace(req.SourcePath, file, change, null)),
+                    ],
+                };
+                break;
+            }
+            case CutTrouble.Stopped: Say(""); break;
+            default: {
+                string why = string.IsNullOrWhiteSpace(outcome.Problem) ? Catalog.EditWordsFor(outcome) : outcome.Problem;
+                Say(why, ReportTexts.Tell.Now, () => Dispatcher.UIThread.Post(() => ProblemBox.Open(this, ProblemCase.Failed(EditTexts.Failed))));
+                if (!here) card = new Notice(EditTexts.Failed.Now, why == EditTexts.Failed.Now ? null : why, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(EditTexts.Failed) };
+                break;
+            }
+        }
+        if (card != null) FolderWindows.Front?.Notices.Show(card);
+    }
+
+    internal void OpenPhotoAiEdit(PhotoAiMode editMode) {
+        controls?.Close();
+        var status = Status;
+        if (status.CoverView || status.Item is not { Kind: MediaKind.Photo } item) {
+            engine?.Say(PhotoAiTexts.PhotoOnly.Now);
+            return;
+        }
+        string path = status.MadeView ?? item.Path;
+        if (string.IsNullOrWhiteSpace(path)) return;
+        var win = new PhotoAiEditWindow(catalog, path, editMode, msg => {
+            if (!gone) Dispatcher.UIThread.Post(() => engine?.Say(msg));
+        });
+        win.Show(this);
     }
 
     /// <summary>The video area's rectangle on the screen, in pixels (the small windows place themselves by it).</summary>

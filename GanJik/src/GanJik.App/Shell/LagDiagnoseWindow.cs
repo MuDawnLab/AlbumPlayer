@@ -107,7 +107,8 @@ public sealed class LagDiagnoseWindow : AppWindow {
                 statusText.Classes.Set("subtle", false);
                 statusText.Text = TextRules.KeepWords(t.IsCanceled
                     ? AiConnectTexts.LagCancelled.Now
-                    : AiConnectTexts.LagError.Format(t.Exception?.GetBaseException().Message ?? ""));
+                    : FriendlyError.Explain(t.Exception));
+                if (!t.IsCanceled) aiSettingsBtn.IsVisible = true;
                 return;
             }
             var res = t.Result;
@@ -115,6 +116,7 @@ public sealed class LagDiagnoseWindow : AppWindow {
             if (!res.Ok) {
                 statusText.Text = TextRules.KeepWords(res.Error);
                 statusText.Classes.Set("subtle", false);
+                aiSettingsBtn.IsVisible = true;
                 return;
             }
             statusText.Text = TextRules.KeepWords(res.Answer);

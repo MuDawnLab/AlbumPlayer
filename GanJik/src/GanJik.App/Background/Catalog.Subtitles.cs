@@ -50,7 +50,7 @@ public sealed partial class Catalog {
             } catch (Exception ex) {
                 ErrorLog.Note("STT", $"{PathText.NameOf(videoPath)}: {ex.GetType().Name}: {ex.Message}");
                 ErrorLog.Quiet(ex);
-                outcome = new SubtitleGenOutcome(false, null, ex.Message);
+                outcome = new SubtitleGenOutcome(false, null, FriendlyError.Explain(ex));
             }
 
             if (outcome.Ok) job.Done(outcome.SrtPath != null ? AiConnectTexts.SttDone.Format(PathText.NameOf(outcome.SrtPath)) : null);
@@ -225,7 +225,7 @@ public sealed partial class Catalog {
                         onPartialSaved?.Invoke(srtPath);
                     } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException) {
                         ErrorLog.Note("STT save", $"{srtPath}: {ex.Message}");
-                        return new SubtitleGenOutcome(false, state.HasSavedFile ? srtPath : null, AiConnectTexts.SttSaveFailed.Format(PathText.NameOf(srtPath), ex.Message), SavedChunks: state.SavedChunks, TotalChunks: parts.Count);
+                        return new SubtitleGenOutcome(false, state.HasSavedFile ? srtPath : null, AiConnectTexts.SttSaveFailed.Format(PathText.NameOf(srtPath), FriendlyError.Explain(ex)), SavedChunks: state.SavedChunks, TotalChunks: parts.Count);
                     }
                 }
 
@@ -316,7 +316,7 @@ public sealed partial class Catalog {
             } catch (Exception ex) {
                 ErrorLog.Note("STT translate", $"{name}: {ex.GetType().Name}: {ex.Message}");
                 ErrorLog.Quiet(ex);
-                outcome = new SubtitleTranslateOutcome(false, null, ex.Message);
+                outcome = new SubtitleTranslateOutcome(false, null, FriendlyError.Explain(ex));
             } finally {
                 lock (translatingSubtitles) translatingSubtitles.Remove(subPath);
             }
