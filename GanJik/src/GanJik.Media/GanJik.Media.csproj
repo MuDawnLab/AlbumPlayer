@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The player link (mpv), drawing inside the video, running ffmpeg, reading and saving pictures (Skia),
+       making covers and the few seconds of video. Knows no Avalonia type, so the video window could be split
+       off into its own process later if the numbers ask for it. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GanJik.Media</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GanJik.Core\GanJik.Core.csproj" />
+    <ProjectReference Include="..\GanJik.Windows\GanJik.Windows.csproj" />
+    <PackageReference Include="SkiaSharp" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Win32" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GanJik.Tests" />
+    <InternalsVisibleTo Include="GanJik.Checks" />
+  </ItemGroup>
+</Project>

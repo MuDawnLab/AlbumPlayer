@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Release notes embedded into AlbumPlayer-update.xml by make-update.ps1.
+     Add a new <release> element for each version (newest first) and keep older ones
+     so users who skip versions see every change they missed.
+     group: new / better / fixed. -->
+<notes>
+  <release version="1.0.2"
+    summaryKo="구형 AI 기본 모델 제거·최신 자동 선택, 자막 음성 인식 기본값 정리, 하드 잠그기 VeraCrypt 상단 개편, 안정성·번역 수정을 반영했습니다."
+    summaryEn="Removes outdated AI model defaults in favor of automatic latest selection, cleans up subtitle speech-recognition defaults, updates the VeraCrypt drive-lock guide, and fixes stability and translation issues.">
+    <item group="better" icon="settings"
+      titleKo="구형 AI 기본 모델 제거 및 최신 모델 자동 선택"
+      titleEn="Removed outdated AI defaults with automatic latest model selection"
+      textKo="구형 AI 기본 모델과 [기본값 쓰기]를 없애고, API 키로 불러온 모델 목록에서 최신 모델을 자동으로 고르게 바꿨습니다. 자막 음성 인식 기본값은 '사용 안 함'으로 두고 Deepgram 기본 모델을 'nova-3'로 맞추며 카드 순서를 정리했습니다."
+      textEn="Removed hardcoded legacy AI model defaults so the latest model is selected automatically from your API key's list. Subtitle speech recognition now defaults to Off, Deepgram defaults to 'nova-3', and settings cards are ordered consistently." />
+    <item group="better" icon="folder"
+      titleKo="하드 잠그기 VeraCrypt 중심 개편 및 의견 보내기 문구 정리"
+      titleEn="VeraCrypt-first drive-lock guide and cleaner feedback wording"
+      textKo="[보안 관련 정보 › 하드 잠그기]에서 무료 VeraCrypt 안내를 위쪽에 두고, 드라이브 메뉴와 의견 보내기 칸 문구를 더 알기 쉽게 다듬었습니다."
+      textEn="Moved the free VeraCrypt guide to the top of [Security info › Lock a drive] and refined drive menu and feedback panel wording." />
+    <item group="fixed" icon="play"
+      titleKo="두 번째 뷰어창 소리 안전장치 및 재생·대기열 버그 수정"
+      titleEn="Second viewer audio safeguard and playback/queue fixes"
+      textKo="두 번째 뷰어창에서 소리가 나오지 않는 현상을 막는 안전장치를 넣고, [렉 줄이기] 되돌리기 유지, 자동 썸네일 이어 만들기, 보조 창 Esc 닫기, 자막 중복 번역 방지, 5개 언어 번역 누락 보완을 반영했습니다."
+      textEn="Added an audio safeguard for second viewer windows, preserved [Reduce lag] undo state, resumed auto-thumbnails on restart, added Esc-to-close on secondary windows, prevented duplicate subtitle translations, and filled 5-language translation gaps." />
+  </release>
+  <release version="1.0.1"
+    summaryKo="자막 자동 생성·번역, 내용 파악 자동 썸네일, 재생바 자동 렉 줄이기, 계산식·MuDawn 표기 통일, 의견 보내기 칸 개편을 반영했습니다."
+    summaryEn="Adds automatic subtitle generation and translation, 100% offline auto-thumbnails, automatic playback-bar lag reduction, Formulas/MuDawn naming updates, and a redesigned feedback panel.">
+    <item group="new" icon="image"
+      titleKo="내용 파악 도와주는 자동 썸네일 만들기 (100% 오프라인)"
+      titleEn="Auto-create thumbnails to preview content (100% offline)"
+      textKo="영상 1개 이상이나 폴더를 오른쪽 클릭해 1~4장의 대표 썸네일을 자동으로 만들 수 있습니다. 내장 얼굴 검출과 선명도·밝기 점수로 좋은 장면을 고르고 상반신 구도로 자동 크롭합니다."
+      textEn="Right-click videos or a folder to generate 1–4 representative thumbnails per video completely offline, picking sharp, well-lit frames with automatic upper-body framing." />
+    <item group="new" icon="play"
+      titleKo="재생바 자동 [렉 줄이기] 버튼 및 소리 싱크 조절"
+      titleEn="Playback-bar auto [Reduce lag] button and audio sync"
+      textKo="영상이 버벅이면 재생바의 [렉 줄이기] 버튼 한 번으로 렉 줄이기 설정을 자동 적용합니다. 소리 밀림도 재생 중 바로 맞출 수 있습니다."
+      textEn="Click [Reduce lag] on the playback bar to automatically apply lag-reduction settings when playback stutters, and adjust audio sync directly during playback." />
+    <item group="new" icon="subtitles"
+      titleKo="자막 자동 생성·번역 분리 및 자막 탐색기 개선"
+      titleEn="Automatic subtitle generation, separate translation AI, and subtitle explorer"
+      textKo="Groq·Deepgram으로 영상 자막을 자동 생성해 조각별로 즉시 저장하고, 번역 전용 AI를 따로 고를 수 있습니다. 자막 탐색기 글자 크기 조절과 [현재 위치] 이동도 추가했습니다."
+      textEn="Generate subtitles with Groq or Deepgram saved chunk by chunk, configure a dedicated translation AI, and adjust text size or jump to [Current position] in the subtitle explorer." />
+    <item group="better" icon="settings"
+      titleKo="의견 보내기 칸 개편, 계산식·MuDawn 표기 통일 및 검색·대기열 개선"
+      titleEn="Feedback panel overhaul, Formulas/MuDawn naming, and search &amp; queue upgrades"
+      textKo="폴더 트리 아래 의견 보내기 칸을 깔끔하게 개편하고, 설정창 '수학'을 '계산식'으로 통일했습니다. 검색 범위 선택, 대기열 일시정지, 외장하드 안전 연결 끊기, 유령 파일 중복 정리도 반영했습니다."
+      textEn="Redesigned the feedback box under the folder tree, renamed 'Math' to 'Formulas', added MuDawn info in Settings, and improved search scopes, queue pause, safe drive disconnect, and ghost-file cleanup." />
+  </release>
+  <release version="1.0.0"
+    summaryKo="깃허브에 소스 코드와 함께 처음 공개하는 판이에요. 내 컴퓨터의 동영상, 사진, 움짤을 100% 오프라인으로 보고 정리할 수 있어요."
+    summaryEn="The first public release of Album Player on GitHub, published with its source code. Watch and organize local videos, photos, and GIFs 100% offline by default.">
+    <item group="new" icon="play" keys="W E 4"
+      titleKo="영상·사진·움짤 보기와 4K 렉 완화"
+      titleEn="Video, photo, and GIF playback with 4K lag mitigation"
+      textKo="mpv와 FFmpeg 기반으로 부드럽게 재생하고, 구형 노트북에서도 4K 영상의 그래픽 카드 부담을 줄여 끊김을 덜어요. W·E로 밝기를 조절하고 4로 다섯 가지 밝기 방식을 바꿀 수 있어요. 원본 파일은 바뀌지 않아요."
+      textEn="Powered by mpv and FFmpeg with options to reduce GPU load on 4K videos even on older laptops. Adjust brightness with W and E and switch among five brightness modes with 4 without modifying original files." />
+    <item group="new" icon="image" keys="/"
+      titleKo="썸네일, 움짤(GIF·WebP·MP4), 구간 이어 붙이기"
+      titleEn="Thumbnails, animated clips (GIF, WebP, MP4), and clip joining"
+      textKo="마음에 드는 장면에서 / 키로 썸네일을 만들고, 구간을 골라 GIF·WebP·MP4 움짤로 저장하거나 필요한 구간만 잘라 새 영상 파일로 이어 붙일 수 있어요."
+      textEn="Press / on any scene to set a thumbnail, export spans as GIF, WebP, or MP4, trim unwanted parts, or join multiple segments into a new video file." />
+    <item group="new" icon="folder"
+      titleKo="외장하드를 깨우지 않는 전체 검색과 중복 비교"
+      titleEn="Subfolder search without waking drives and duplicate comparison"
+      textKo="절전 중인 외장하드를 깨우지 않고 하위 폴더 전체를 검색하고, 비슷한 사진과 영상을 나란히 비교할 수 있어요."
+      textEn="Search across subfolders without waking sleeping external drives, and compare similar photos and videos side by side." />
+    <item group="new" icon="download"
+      titleKo="원클릭 자동 업데이트와 5개 언어 지원"
+      titleEn="One-click automatic updates and 5 languages"
+      textKo="한국어·English·日本語·简体中文·繁體中文 5개 언어를 지원하고, 새 버전이 나오면 서명 검증과 차등 다운로드로 안전하게 바로 업데이트할 수 있어요."
+      textEn="Supports 5 languages (Korean, English, Japanese, Simplified Chinese, Traditional Chinese) and signed differential one-click updates." />
+  </release>
+</notes>

@@ -1,0 +1,93 @@
+using System.Globalization;
+using GanJik.Media;
+
+namespace GanJik.Checks;
+
+/// <summary>
+/// Made-up videos and pictures for the checks, made once with the bundled FFmpeg and kept in GanJik\out\test-media
+/// (not in the repository). H.264 like the videos people have, each scene numbered, so a check can tell which
+/// scene is on screen. No person's file is ever used.
+/// </summary>
+public static class TestMedia {
+    public static string Root() {
+        for (string? folder = AppContext.BaseDirectory; folder != null; folder = Path.GetDirectoryName(folder.TrimEnd(Path.DirectorySeparatorChar)))
+            if (File.Exists(Path.Combine(folder, "Directory.Packages.props"))) return folder;
+        throw new InvalidOperationException("The GanJik folder was not found above " + AppContext.BaseDirectory);
+    }
+
+    public static string Folder => Path.Combine(Root(), "out", "test-media");
+
+    public static string? Ffmpeg() {
+        string exe = Path.Combine(Root(), ".ffmpeg", "bin", "ffmpeg.exe");
+        return File.Exists(exe) ? exe : null;
+    }
+
+    public static string? Ffprobe() {
+        string exe = Path.Combine(Root(), ".ffmpeg", "bin", "ffprobe.exe");
+        return File.Exists(exe) ? exe : null;
+    }
+
+    /// <summary>
+    /// A numbered test video. <paramref name="fps"/> scenes a second; every scene shows its own number and the
+    /// picture keeps moving, so no two scenes are alike. With a sound track unless <paramref name="sound"/> is false
+    /// (a track of silence: the speaker is opened and fed as for any sound, and nobody hears a check run).
+    /// Returns null when FFmpeg is not there or could not make it.
+    /// </summary>
+    public static string? Video(string name, int width, int height, double fps, double seconds, bool sound = true, string extraFilter = "", string codec = "h264_mf") {
+        string path = Path.Combine(Folder, name);
+        if (File.Exists(path) && new FileInfo(path).Length > 1000) return path;
+        string? ffmpeg = Ffmpeg();
+        if (ffmpeg == null) return null;
+        Directory.CreateDirectory(Folder);
+        var inv = CultureInfo.InvariantCulture;
+        string rate = fps.ToString("0.###", inv), length = seconds.ToString("0.###", inv);
+        int font = Math.Max(24, height / 9);
+        string picture = $"testsrc2=size={width}x{height}:rate={rate}:duration={length},drawtext=text='%{{n}}':fontcolor=white:fontsize={font}:box=1:boxcolor=black@0.7:x=(w-tw)/2:y=h/8,format=yuv420p{extraFilter}";
+        string audio = sound ? $" -f lavfi -i anullsrc=r=48000:cl=mono:d={length}" : "";
+        string encode = codec == "h264_mf" ? "-c:v h264_mf -rate_control quality -quality 70 -g " + Math.Max(1, (int)Math.Round(fps)) : "-c:v " + codec;
+        string temp = path + ".tmp" + Path.GetExtension(path);
+        string arguments = $"-hide_banner -loglevel error -y -f lavfi -i {GanJik.Media.Ffmpeg.Quote(picture)}{audio} {encode}{(sound ? " -c:a aac -b:a 96k" : " -an")} -movflags +faststart {GanJik.Media.Ffmpeg.Quote(temp)}";
+        try {
+            var (exit, _, errors) = GanJik.Media.Ffmpeg.Run(ffmpeg, arguments, 180000);
+            if (exit != 0 || !File.Exists(temp)) { Harness.Say("      (could not make " + name + ": " + errors.Trim().Split('\n').LastOrDefault() + ")"); return null; }
+            File.Move(temp, path, true);
+            return path;
+        } catch (Exception problem) { Harness.Say("      (could not make " + name + ": " + problem.Message + ")"); return null; }
+    }
+
+    /// <summary>A made-up JPEG of this size.</summary>
+    public static string Photo(string name, int width, int height, int seed) {
+        string path = Path.Combine(Folder, name);
+        if (File.Exists(path)) return path;
+        Directory.CreateDirectory(Folder);
+        using var picture = Pictures.MadeUp(width, height, seed);
+        if (name.EndsWith(".png", StringComparison.OrdinalIgnoreCase)) Pictures.SavePng(picture, path); else Pictures.SaveJpeg(picture, path, 92);
+        return path;
+    }
+
+    /// <summary>Anything FFmpeg can make from a lavfi picture source (a moving GIF or WebP, an odd container).</summary>
+    public static string? Made(string name, string arguments) {
+        string path = Path.Combine(Folder, name);
+        if (File.Exists(path) && new FileInfo(path).Length > 100) return path;
+        string? ffmpeg = Ffmpeg();
+        if (ffmpeg == null) return null;
+        Directory.CreateDirectory(Folder);
+        try {
+            var (exit, _, errors) = GanJik.Media.Ffmpeg.Run(ffmpeg, "-hide_banner -loglevel error -y " + arguments + " " + GanJik.Media.Ffmpeg.Quote(path), 180000);
+            if (exit != 0 || !File.Exists(path)) { Harness.Say("      (could not make " + name + ": " + errors.Trim().Split('\n').LastOrDefault() + ")"); return null; }
+            return path;
+        } catch (Exception problem) { Harness.Say("      (could not make " + name + ": " + problem.Message + ")"); return null; }
+    }
+
+    /// <summary>The usual set: five H.264 videos of different shapes and sizes.</summary>
+    public static List<string> Videos() {
+        var list = new List<string?> {
+            Video("v1-1080p30.mp4", 1920, 1080, 30, 20),
+            Video("v2-tall-1080x1920.mp4", 1080, 1920, 30, 12),
+            Video("v3-square-1080.mp4", 1080, 1080, 30, 12),
+            Video("v4-1080p60.mp4", 1920, 1080, 60, 12),
+            Video("v5-4k30.mp4", 3840, 2160, 30, 10),
+        };
+        return list.Where(v => v != null).Select(v => v!).ToList();
+    }
+}

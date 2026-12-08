@@ -1,0 +1,13 @@
+# Source only. Builds, downloaded packages, the folder the person opens (app\) and test output stay on this PC.
+bin/
+obj/
+/app/
+/app-personal/
+/.nuget/
+/.dotnet-home/
+/.ffmpeg/
+/out/
+*.user
+/.mpv/
+/.jpeg/
+/.ai/

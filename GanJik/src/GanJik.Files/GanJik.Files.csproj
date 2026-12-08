@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Moving and copying with the queue, renaming, finding originals, matching drives, tags following files.
+       Knows no screen, so the file-safety tests run without a window. Filled in at step 5. -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>GanJik.Files</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GanJik.Core\GanJik.Core.csproj" />
+    <ProjectReference Include="..\GanJik.Data\GanJik.Data.csproj" />
+    <ProjectReference Include="..\GanJik.Windows\GanJik.Windows.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GanJik.Tests" />
+  </ItemGroup>
+</Project>

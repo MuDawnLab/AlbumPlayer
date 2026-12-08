@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windows, controls, colors, size scale and the order things start in. The program the person opens. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <AssemblyName>GanJik</AssemblyName>
+    <AssemblyTitle>Album Player</AssemblyTitle>
+    <RootNamespace>GanJik.App</RootNamespace>
+    <!-- Drawn by make-icon.ps1 in the Store folder. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- How the program is published is chosen by build.ps1: -p:GanJikPublish=r2r (ReadyToRun) or aot (Native AOT). -->
+    <PublishReadyToRun Condition="'$(GanJikPublish)'=='r2r' Or '$(GanJikPublish)'=='r2rtrim'">true</PublishReadyToRun>
+    <PublishTrimmed Condition="'$(GanJikPublish)'=='r2rtrim'">true</PublishTrimmed>
+    <PublishAot Condition="'$(GanJikPublish)'=='aot'">true</PublishAot>
+    <!-- The 80 MB of symbols for the compiled program stay in obj\ (for looking into a crash), not beside the exe. -->
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(GanJikPublish)'=='aot'">false</CopyOutputSymbolsToPublishDirectory>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Win32" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Screen code does not touch files, so the file types are not in scope here by default. -->
+    <Using Remove="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\GanJik.Core\GanJik.Core.csproj" />
+    <ProjectReference Include="..\GanJik.Data\GanJik.Data.csproj" />
+    <ProjectReference Include="..\GanJik.Windows\GanJik.Windows.csproj" />
+    <ProjectReference Include="..\GanJik.Media\GanJik.Media.csproj" />
+    <ProjectReference Include="..\GanJik.Files\GanJik.Files.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="GanJik.UiTests" />
+    <InternalsVisibleTo Include="GanJik.Checks" />
+  </ItemGroup>
+</Project>

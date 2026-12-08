@@ -1,0 +1,14 @@
+<Project>
+  <!-- The debugging symbols of the native libraries that come in packages (Skia's alone are 80 MB) are not part of
+       the program: left out of every published copy. Our own stay, so a problem written to errors.txt has its lines. -->
+  <Target Name="GanJikDropPackagedNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+    <ItemGroup>
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'%(ResolvedFileToPublish.Extension)'=='.pdb' And '%(ResolvedFileToPublish.NuGetPackageId)'!=''" />
+      <!-- Compiled ahead of time, the program is one native file: the symbol files of our own libraries describe
+           code that is no longer loaded from them, so they are not copied beside it either. -->
+      <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
+                             Condition="'$(PublishAot)'=='true' And '%(ResolvedFileToPublish.Extension)'=='.pdb'" />
+    </ItemGroup>
+  </Target>
+</Project>

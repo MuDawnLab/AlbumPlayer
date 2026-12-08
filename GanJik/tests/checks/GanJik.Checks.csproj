@@ -1,0 +1,24 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Layer 4 and 5: real windows that never show (see-through, click-through, no taskbar button, never active),
+       and measuring. Also the "measure first" experiments of each step. A plain program, so it can be published
+       ahead-of-time compiled as well: `GanJik.Checks <name>`. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <AssemblyName>GanJik.Checks</AssemblyName>
+    <RootNamespace>GanJik.Checks</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <IsAotCompatible Condition="'$(GanJikAot)'=='true'">true</IsAotCompatible>
+    <ApplicationManifest>..\..\src\GanJik.App\app.manifest</ApplicationManifest>
+    <PublishReadyToRun Condition="'$(GanJikPublish)'=='r2r' Or '$(GanJikPublish)'=='r2rtrim'">true</PublishReadyToRun>
+    <PublishTrimmed Condition="'$(GanJikPublish)'=='r2rtrim'">true</PublishTrimmed>
+    <PublishAot Condition="'$(GanJikPublish)'=='aot'">true</PublishAot>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GanJik.App\GanJik.App.csproj" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="SkiaSharp" />
+  </ItemGroup>
+</Project>

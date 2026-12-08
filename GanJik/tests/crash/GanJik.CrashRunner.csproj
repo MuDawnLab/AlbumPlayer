@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- A small program the file-safety tests start as a child process: it does one piece of file work and, when
+       told to, ends itself on the spot at a named point of that work. The tests then look at what is left and
+       start it again. No window; made-up files in the tests' own temporary folder only. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>GanJik.CrashRunner</RootNamespace>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GanJik.Core\GanJik.Core.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Data\GanJik.Data.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Windows\GanJik.Windows.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Files\GanJik.Files.csproj" />
+  </ItemGroup>
+</Project>

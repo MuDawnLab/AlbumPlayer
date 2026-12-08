@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Layer 1 (rules and numbers) and layer 2 (file safety): no window ever opens. Run the built exe, or test.ps1. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <RootNamespace>GanJik.Tests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-off" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\GanJik.Core\GanJik.Core.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Data\GanJik.Data.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Windows\GanJik.Windows.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Media\GanJik.Media.csproj" />
+    <ProjectReference Include="..\..\src\GanJik.Files\GanJik.Files.csproj" />
+    <!-- The child process of the file-safety tests; its files land beside the tests. -->
+    <ProjectReference Include="..\crash\GanJik.CrashRunner.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="GanJik.Core" />
+  </ItemGroup>
+</Project>

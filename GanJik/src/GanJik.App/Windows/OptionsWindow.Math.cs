@@ -1,0 +1,1314 @@
+using System.Globalization;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Layout;
+using Avalonia.Media;
+using GanJik.App.Shell;
+using GanJik.App.Viewer;
+using GanJik.Core;
+
+namespace GanJik.App.Windows;
+
+// 210-: every mathematical formula actually used in Album Player, verified against the source code, grouped by topic
+// with plain explanations, live current values, direct numeric tuning, and buttons to jump to the original settings.
+public sealed partial class OptionsWindow {
+    sealed class FormulaSpec {
+        public required string Title;
+        public required string[] About;
+        public required string[] Formulas;
+        public Func<string[]>? LiveFormulas;
+        public required string[] Vars;
+        public Func<string>? Current;
+        public SettingDef[] Tune = [];
+        public (string Label, string SectionId, string? SettingId)[] Links = [];
+        public Func<Page, Control>? Extra;
+        public string[] SearchTags = [];
+    }
+
+    void AddMath(Section mathGroup) {
+        var color = mathGroup.Child("math.color", T("밝기·색 보정", "Brightness & color"));
+        var video = mathGroup.Child("math.video", T("4K·재생 렉 조절", "4K & playback lag"));
+        var drive = mathGroup.Child("math.drive", T("미리 읽기·메모리·하드 식히기", "Read-ahead, memory & cooling"));
+        var search = mathGroup.Child("math.search", T("비슷한 사진·얼굴 찾기", "Similar photos & faces"));
+
+        // Intro note on the first sub-item
+        color.Add(new Card {
+            Title = T("앱 안의 계산식을 한곳에 모아 뒀어요", "All formulas used in the app, in one place"),
+            Lines = [
+                T("각 기능에 붙어 있는 설명과 설정은 원래 자리에 그대로 두고, 앱 코드에서 실제로 쓰는 계산식만 따로 모아 정리했어요.",
+                  "Each setting stays in its own chapter as before; this section gathers every formula the app actually computes."),
+                T("카드마다 [수치 조정]을 펼치면 실제 코드가 쓰는 상수를 숫자로 바로 바꿀 수 있고, 언제든 기본값으로 되돌릴 수 있어요.",
+                  "Expand [Tune numbers] on any card to adjust the actual constants used by the code, and reset to defaults anytime."),
+            ],
+        });
+
+        // ----- 1. Brightness & color -----
+        AddFormula(color, new FormulaSpec {
+            Title = T("밝기 5종 곡선과 색 유지 식", "Five brightness curves & hue-preserving rule"),
+            About = [
+                T("W·E 키와 보정 패널에서 밝기를 바꿀 때 쓰는 다섯 가지 곡선이에요. 입력 x와 출력 y는 0(검정)~1(흰색), k = 밝기 값 ÷ 100 (−1~+1)이에요.",
+                  "The five curves used when changing brightness with W/E or the adjust panel. Input x and output y are in 0 (black) to 1 (white), with k = brightness ÷ 100 (−1 to +1)."),
+                T("곡선을 빨강·초록·파랑 중 가장 큰 값(hi)과 가장 작은 값(lo)에만 적용하고 중간 색은 그 사이 비율을 유지해, 밝게 해도 색이 누렇게 틀어지지 않아요.",
+                  "The curve is applied to the largest (hi) and smallest (lo) of R, G, B while the middle channel keeps its relative position, so brightening does not shift colors toward yellow."),
+            ],
+            Formulas = [
+                T("환하게 (밝게):  y = v·k + (1 − v·k)(1 − (1 − x)^(a^k))   [기본 a = 3, v = 0.04]",
+                  "Bright (brighter):  y = v·k + (1 − v·k)(1 − (1 − x)^(a^k))   [default a = 3, v = 0.04]"),
+                T("환하게 (어둡게):  y = x − d·|k|·x(1 − x)   [기본 d = 1]",
+                  "Bright (darker):  y = x − d·|k|·x(1 − x)   [default d = 1]"),
+                T("어두운 곳은 그대로 (CIE L*):  L′ = L + s·k·L(100 − L) ÷ 100   [기본 s = 1]  /  끝도 함께: L′ = L + e·k   [기본 e = 10]",
+                  "Keep shadows (CIE L*):  L′ = L + s·k·L(100 − L) ÷ 100   [default s = 1]  /  with ends: L′ = L + e·k   [default e = 10]"),
+                T("어두운 곳 자세히 보기 (밝게):  f(x) = ((x + t) ÷ (1 + t))^p,  p = g^(−k),  y = (f(x) − f(0)) ÷ (1 − f(0))   [기본 g = 3.5, t = 0.01]",
+                  "See in the dark (brighter):  f(x) = ((x + t) ÷ (1 + t))^p,  p = g^(−k),  y = (f(x) − f(0)) ÷ (1 − f(0))   [default g = 3.5, t = 0.01]"),
+                T("어두운 곳 자세히 보기 (어둡게):  y = x^(2^|k|)",
+                  "See in the dark (darker):  y = x^(2^|k|)"),
+                T("날림 없이 (Schlick bias):  y = x ÷ (1 + q(1 − x)),  q = 1/m − 2,  m = 0.5 + (A − 0.5)·k   [기본 A = 0.85]",
+                  "Keep highlights (Schlick bias):  y = x ÷ (1 + q(1 − x)),  q = 1/m − 2,  m = 0.5 + (A − 0.5)·k   [default A = 0.85]"),
+                T("뽀얗게:  (+) y = c·k + (1 − c·k)x,   (−) y = (1 − c·|k|)x   [기본 c = 0.5]",
+                  "Milky:  (+) y = c·k + (1 − c·k)x,   (−) y = (1 − c·|k|)x   [default c = 0.5]"),
+                T("색 유지:  c′ = f(lo) + (f(hi) − f(lo)) · (c − lo) ÷ (hi − lo)",
+                  "Hue preservation:  c′ = f(lo) + (f(hi) − f(lo)) · (c − lo) ÷ (hi − lo)"),
+            ],
+            Vars = [
+                T("CIE L* 변환: sRGB를 선형 밝기 Y로 바꾼 뒤 Y > 216/24389이면 L* = 116·∛Y − 16, 아니면 (24389/27)·Y로 계산하고 다시 sRGB로 되돌려요.",
+                  "CIE L*: converts sRGB to linear Y, then L* = 116·∛Y − 16 for Y > 216/24389 else (24389/27)·Y, then converts back to sRGB."),
+            ],
+            Current = () => {
+                var n = RuleNumbersNow.Current ?? LightNumbers.First;
+                return L.PF("지금 숫자: a={0}, v={1}, d={2}, g={3}, t={4}, A={5}, s={6}, e={7}, c={8}",
+                    "Current numbers: a={0}, v={1}, d={2}, g={3}, t={4}, A={5}, s={6}, e={7}, c={8}",
+                    Plain(n.Base), Plain(n.Veil), Plain(n.Down), Plain(n.Dark), Plain(n.Toe), Plain(n.Mid), Plain(n.Strength), Plain(n.Step), Plain(n.SheetCap));
+            },
+            Extra = _ => {
+                var formula = new LightFormula(inViewer: false) { IsVisible = false, Margin = new Thickness(0, 8, 0, 0), MaxWidth = 380, HorizontalAlignment = HorizontalAlignment.Left };
+                var open = new Button { Classes = { "plain" }, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 10, 0, 0) }.Label(LightTexts.Open);
+                open.Click += (_, _) => open.Classes.Set("chosen", formula.IsVisible = !formula.IsVisible);
+                return new StackPanel { Children = { open, formula } };
+            },
+            Links = [(T("원래 설정으로 이동 (밝기·보정)", "Go to original setting (Brightness)"), "large.color", AppSettings.BrightnessStep.Key)],
+            SearchTags = ["계산식", "수학", "공식", "밝기", "환하게", "어두운 곳", "날림 없이", "뽀얗게", "Schlick", "CIE L*", "math", "formula", "brightness"],
+        });
+
+        AddFormula(color, new FormulaSpec {
+            Title = T("밝은 곳 · 어두운 곳 보정 (하이라이트 · 그림자)", "Bright areas & dark areas (Highlights & Shadows)"),
+            About = [
+                T("밝기 곡선 뒤에 적용하는 3차 다항식이에요. 어두운 곳(그림자)은 밝기 1/3 지점에서, 밝은 곳(하이라이트)은 2/3 지점에서 가장 크게 움직이고, 0(검정)과 1(흰색)은 그대로 둬요.",
+                  "Cubic polynomials applied after the brightness curve. Dark areas move most at 1/3 brightness and bright areas at 2/3, while 0 (black) and 1 (white) stay fixed."),
+            ],
+            Formulas = [
+                T("어두운 곳:  f₁ = f + a · f · (1 − f)²", "Dark areas:  f₁ = f + a · f · (1 − f)²"),
+                T("밝은 곳:    f₂ = f₁ + c · f₁² · (1 − f₁)", "Bright areas:  f₂ = f₁ + c · f₁² · (1 − f₁)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("어두운 곳:  f₁ = f + a · f · (1 − f)²   [올리기 ×{0}/100, 내리기 ×{1}/100]",
+                         "Dark areas:  f₁ = f + a · f · (1 − f)²   [lift ×{0}/100, deepen ×{1}/100]",
+                         Plain(m.ShadowsPos), Plain(m.ShadowsNeg)),
+                    L.PF("밝은 곳:    f₂ = f₁ + c · f₁² · (1 − f₁)   [내리기 ×{0}/100, 올리기 ×{1}/100]",
+                         "Bright areas:  f₂ = f₁ + c · f₁² · (1 − f₁)   [recover ×{0}/100, lift ×{1}/100]",
+                         Plain(m.HighlightsNeg), Plain(m.HighlightsPos)),
+                ];
+            },
+            Vars = [
+                T("기본값은 어두운 곳 올리기 2(÷50)·내리기 1(÷100), 밝은 곳 내리기 2(÷50)·올리기 1(÷100)이에요. 기본값에서는 기울기가 0 아래로 떨어지지 않아 색이 뒤집히지 않아요.",
+                  "Defaults are shadows lift 2 (÷50) / deepen 1 (÷100), highlights recover 2 (÷50) / lift 1 (÷100). At defaults the slope stays non-negative so tones never invert."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 어두운 곳 올리기 {0} · 내리기 {1} · 밝은 곳 내리기 {2} · 올리기 {3}",
+                    "Current: shadows lift {0} · deepen {1} · highlights recover {2} · lift {3}",
+                    Plain(m.ShadowsPos), Plain(m.ShadowsNeg), Plain(m.HighlightsNeg), Plain(m.HighlightsPos));
+            },
+            Tune = [AppSettings.MathShadowsPos, AppSettings.MathShadowsNeg, AppSettings.MathHighlightsNeg, AppSettings.MathHighlightsPos],
+            Links = [(T("원래 설명으로 이동 (색·밝기 보정)", "Go to guide (Color & brightness)"), "editor.color", null)],
+            SearchTags = ["계산식", "수학", "공식", "밝은 곳", "어두운 곳", "하이라이트", "그림자", "math", "formula", "highlights", "shadows"],
+        });
+
+        AddFormula(color, new FormulaSpec {
+            Title = T("생동감 · 대비 · 채도 · 선명하게", "Vibrance, contrast, saturation & sharpness"),
+            About = [
+                T("생동감은 BT.601 색 평면(Cb, Cr)에서 이미 진한 색과 살색은 덜 키우고 옅은 색을 더 선명하게 해요. 대비·채도·선명하게는 슬라이더 값을 배수로 바꿔 적용해요.",
+                  "Vibrance works on the BT.601 chroma plane (Cb, Cr), boosting pale colors more than deep ones and holding back skin tones. Contrast, saturation and sharpness scale linearly."),
+            ],
+            Formulas = [
+                T("색 진하기:  chroma = √(u² + v²),   pale = 1 − min(chroma ÷ 96, 1)",
+                  "Chroma:  chroma = √(u² + v²),   pale = 1 − min(chroma ÷ 96, 1)"),
+                T("살색 정도:  skin = clamp(((0.722·v − 0.692·u) ÷ max(chroma, 1) − 0.8) × 5, 0, 1)",
+                  "Skin factor:  skin = clamp(((0.722·v − 0.692·u) ÷ max(chroma, 1) − 0.8) × 5, 0, 1)"),
+                T("생동감 배수:  k = 1 + a · pale² · (1 − s · skin²),   (u′, v′) = (u·k, v·k)",
+                  "Vibrance multiplier:  k = 1 + a · pale² · (1 − s · skin²),   (u′, v′) = (u·k, v·k)"),
+                T("대비 = 1 + 값 × 0.008 (0.2~1.8)  ·  채도 = 1 + 값 × 0.01 (0~2.0)  ·  선명하게 = 값 × 0.02 (0~2.0)",
+                  "Contrast = 1 + val × 0.008 (0.2–1.8)  ·  Saturation = 1 + val × 0.01 (0–2.0)  ·  Sharpness = val × 0.02 (0–2.0)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("색 진하기:  chroma = √(u² + v²),   pale = 1 − min(chroma ÷ 96, 1)",
+                      "Chroma:  chroma = √(u² + v²),   pale = 1 − min(chroma ÷ 96, 1)"),
+                    T("살색 정도:  skin = clamp(((0.722·v − 0.692·u) ÷ max(chroma, 1) − 0.8) × 5, 0, 1)",
+                      "Skin factor:  skin = clamp(((0.722·v − 0.692·u) ÷ max(chroma, 1) − 0.8) × 5, 0, 1)"),
+                    L.PF("생동감 배수:  k = 1 + a · pale² · (1 − {0} · skin²),   (u′, v′) = (u·k, v·k)",
+                         "Vibrance multiplier:  k = 1 + a · pale² · (1 − {0} · skin²),   (u′, v′) = (u·k, v·k)",
+                         Plain(m.VibranceSkin)),
+                    L.PF("대비 = 1 + 값 × {0}  ·  채도 = 1 + 값 × {1}  ·  선명하게 = 값 × {2}",
+                         "Contrast = 1 + val × {0}  ·  Saturation = 1 + val × {1}  ·  Sharpness = val × {2}",
+                         Plain(m.ContrastCoeff), Plain(m.SaturationCoeff), Plain(m.SharpnessCoeff)),
+                ];
+            },
+            Vars = [
+                T("u = Cb − 128, v = Cr − 128 (−128~127), a = 생동감 ÷ 100. 생동감을 올릴 때만 s로 살색을 보호하고, 내릴 때는 s = 0이에요.",
+                  "u = Cb − 128, v = Cr − 128 (−128..127), a = vibrance ÷ 100. When raising vibrance, s protects skin tones; when lowering, s = 0."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 살색 보호 s={0} · 대비 {1} · 채도 {2} · 선명하게 {3}",
+                    "Current: skin s={0} · contrast {1} · saturation {2} · sharpness {3}",
+                    Plain(m.VibranceSkin), Plain(m.ContrastCoeff), Plain(m.SaturationCoeff), Plain(m.SharpnessCoeff));
+            },
+            Tune = [AppSettings.MathVibranceSkin, AppSettings.MathContrastCoeff, AppSettings.MathSaturationCoeff, AppSettings.MathSharpnessCoeff],
+            Links = [(T("원래 설명으로 이동 (색·밝기 보정)", "Go to guide (Color & brightness)"), "editor.color", null)],
+            SearchTags = ["계산식", "수학", "공식", "생동감", "대비", "채도", "선명", "살색", "BT.601", "math", "formula", "vibrance", "contrast", "saturation"],
+        });
+
+        // ----- 2. 4K & playback lag -----
+        AddFormula(video, new FormulaSpec {
+            Title = T("그래픽 카드 힘(C)과 영상 부담(L)", "Graphics card capacity (C) & video load (L)"),
+            About = [
+                T("[내 컴퓨터에서 재 보기]로 이 컴퓨터의 초당 처리 픽셀 수(C)를 구하고, 영상의 부담(L)이 여유분(Room)을 넘으면 시작부터 맞는 화질 비율(s)로 낮춰 열어요.",
+                  "[Measure on this computer] measures pixels per second (C). If a video's load (L) exceeds the headroom (Room), playback starts at the fitting scale (s)."),
+            ],
+            Formulas = [
+                T("영상 부담:  L = 가로 × 세로 × 초당 장 수 × 배수",
+                  "Video load:  L = width × height × fps × work"),
+                T("카드 힘:    C = 가로 × 세로 × 배수 × 1000 ÷ 한 장면 그리는 시간(ms)",
+                  "Capacity:   C = width × height × work × 1000 ÷ drawMs"),
+                T("시작 비율:  s = √(C × 0.75 ÷ L)   (면적이 s²에 비례하므로 제곱근 사용)",
+                  "Start scale:  s = √(C × 0.75 ÷ L)   (area scales as s², so square root)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("영상 부담:  L = 가로 × 세로 × 초당 장 수 × 배수   [보정 ×{0}, 회전 ×{1}]",
+                         "Video load:  L = width × height × fps × work   [adjust ×{0}, rotate ×{1}]",
+                         Plain(m.DrawLookWork), Plain(m.DrawTurnWork)),
+                    T("카드 힘:    C = 가로 × 세로 × 배수 × 1000 ÷ 한 장면 그리는 시간(ms)",
+                      "Capacity:   C = width × height × work × 1000 ÷ drawMs"),
+                    L.PF("시작 비율:  s = √(C × {0} ÷ L)   (면적이 s²에 비례하므로 제곱근 사용)",
+                         "Start scale:  s = √(C × {0} ÷ L)   (area scales as s², so square root)",
+                         Plain(m.DrawRoom)),
+                ];
+            },
+            Vars = [
+                T("배수(work): 그냥 보기 1, 보정 켜짐·회전 켜짐 배수를 곱해요. 하한은 ‘화질을 낮출 때 최소 %’ 설정을 지켜요.",
+                  "work: 1 plain, multiplied by adjustment and rotation multipliers when active. Clamped at your minimum quality floor."),
+            ],
+            Current = () => {
+                bool on = AppState.Settings.Get(AppSettings.EaseWhenBusy);
+                int floor = AppState.Settings.Get(AppSettings.EaseFloor);
+                double cap = DrawPower.Capacity;
+                var m = MathParams.Current;
+                string capWords = cap > 0 ? Plain(Math.Round(cap / 1_000_000, 1)) + "M px/s" : T("아직 안 잼", "not measured yet");
+                string onWord = on ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: 낮추기 {0} · 최소 {1}% · Room {2} · 보정 ×{3} · 회전 ×{4} · 카드 힘 {5}",
+                    "Now: lower {0} · floor {1}% · Room {2} · adjust ×{3} · rotate ×{4} · capacity {5}",
+                    onWord, floor, Plain(m.DrawRoom), Plain(m.DrawLookWork), Plain(m.DrawTurnWork), capWords);
+            },
+            Tune = [AppSettings.MathDrawRoom, AppSettings.MathDrawLookWork, AppSettings.MathDrawTurnWork],
+            Links = [
+                (T("원래 설정으로 이동 (버벅임 화질 낮추기)", "Go to setting (Lower quality on stutter)"), "large.fourk", AppSettings.EaseWhenBusy.Key),
+                (T("최소 해상도 % 설정", "Minimum % setting"), "large.fourk", AppSettings.EaseFloor.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "4K", "렉", "그래픽", "재 보기", "부담", "math", "formula", "GPU", "capacity", "load"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("재생 중 동적 해상도와 AIMD 회복", "Dynamic resolution & AIMD recovery"),
+            About = [
+                T("재생하는 동안 실제로 한 장면을 그리는 데 걸린 시간을 보고 맞는 크기(s′)를 계산해요. 장면이 실제로 끊기면 즉시 줄이고, 일정 시간 동안 끊김이 없으면 조금씩 원래 선명도로 올려요.",
+                  "During playback, the fitting scale (s′) is computed from real frame draw time. When frames drop, load is cut at once (AIMD), then raised slowly after quiet seconds."),
+            ],
+            Formulas = [
+                T("맞는 비율:  s′ = s × √(¾ × 장면시간 ÷ 걸린시간)   [장면시간 = 1000 ÷ fps]",
+                  "Fitting scale:  s′ = s × √(¾ × sceneMs ÷ drawMs)   [sceneMs = 1000 ÷ fps]"),
+                T("끊김 시 즉시 축소 (AIMD):  s ← s × 0.71   (0.71² ≈ 0.5 → 그래픽 카드 일 절반)",
+                  "On frame drop (AIMD):  s ← s × 0.71   (0.71² ≈ 0.5 → half the GPU work)"),
+                T("회복:  3초 동안 끊김 없고 여유가 맞으면 초당 +0.05씩 올림",
+                  "Recovery:  +0.05/s after 3 quiet seconds, only while the bigger step fits"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                string areaPct = Plain(Math.Round(m.AimdCut * m.AimdCut * 100, 1));
+                return [
+                    L.PF("맞는 비율:  s′ = s × √({0} × 장면시간 ÷ 걸린시간)   [장면시간 = 1000 ÷ fps]",
+                         "Fitting scale:  s′ = s × √({0} × sceneMs ÷ drawMs)   [sceneMs = 1000 ÷ fps]",
+                         Plain(m.DrawRoom)),
+                    L.PF("끊김 시 즉시 축소 (AIMD):  s ← s × {0}   (면적 {1}%)",
+                         "On frame drop (AIMD):  s ← s × {0}   (area {1}%)",
+                         Plain(m.AimdCut), areaPct),
+                    L.PF("회복:  {0}초 동안 끊김 없고 여유가 맞으면 초당 +{1}씩 올림",
+                         "Recovery:  +{1}/s after {0} quiet seconds, only while the bigger step fits",
+                         Plain(m.AimdQuietSecs), Plain(m.AimdRise)),
+                ];
+            },
+            Vars = [
+                T("TCP 혼잡 제어의 AIMD(곱으로 줄이고 합으로 늘림) 원리를 써서, 화질이 위아래로 출렁이지 않고 맞는 자리에서 안정돼요.",
+                  "Uses TCP-style AIMD (multiplicative decrease, additive increase) so quality settles steadily instead of oscillating."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 축소 비율 ×{0} · 회복 대기 {1}초 · 초당 회복 +{2}",
+                    "Current: cut ×{0} · quiet wait {1} s · recovery +{2}/s",
+                    Plain(m.AimdCut), Plain(m.AimdQuietSecs), Plain(m.AimdRise));
+            },
+            Tune = [AppSettings.MathAimdCut, AppSettings.MathAimdQuietSecs, AppSettings.MathAimdRise],
+            Links = [(T("원래 설정으로 이동 (버벅임 화질 낮추기)", "Go to setting (Lower quality on stutter)"), "large.fourk", AppSettings.EaseWhenBusy.Key)],
+            SearchTags = ["계산식", "수학", "공식", "AIMD", "동적 해상도", "0.71", "0.05", "4K", "렉", "math", "formula", "dynamic resolution"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("놓치기 전에 미리 낮추기 — M/M/1 대기열과 그리는 시간 변동", "Easing before drops — M/M/1 queue & draw-time jitter"),
+            About = [
+                T("그래픽 카드가 바빠지면(점유율 ρ) 장면이 줄 서서 기다리는 시간이 급격히 늘어나요. 매 장면 그리는 시간(R)의 평균과 들쭉날쭉함을 RFC 6298 식으로 추적해, 기준선을 넘을 것 같으면 끊기기 전에 한 단계 먼저 낮춰요.",
+                  "As GPU busy ratio ρ rises, queueing delay spikes sharply. Each frame's draw time (R) is tracked with RFC 6298; if expected time crosses your threshold, resolution eases before a frame is missed."),
+            ],
+            Formulas = [
+                T("대기 배수 (M/M/1):  기다리는 시간 ÷ 그리는 시간 ≈ ρ ÷ (1 − ρ)   [ρ = 0.8 → 4배, 0.9 → 9배]",
+                  "Queueing ratio (M/M/1):  wait ÷ draw ≈ ρ ÷ (1 − ρ)   [ρ = 0.8 → 4×, 0.9 → 9×]"),
+                T("변동 추적 (RFC 6298):  RTTVAR = (1−β)·RTTVAR + β·|SRTT − R|,   SRTT = (1−α)·SRTT + α·R",
+                  "Jitter tracking (RFC 6298):  RTTVAR = (1−β)·RTTVAR + β·|SRTT − R|,   SRTT = (1−α)·SRTT + α·R"),
+                T("미리 낮추는 조건:  SRTT + 4·RTTVAR > 장면시간 × 기준 비율",
+                  "Early-ease trigger:  SRTT + 4·RTTVAR > sceneMs × threshold"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("대기 배수 (M/M/1):  기다리는 시간 ÷ 그리는 시간 ≈ ρ ÷ (1 − ρ)   [ρ = 0.8 → 4배, 0.9 → 9배]",
+                      "Queueing ratio (M/M/1):  wait ÷ draw ≈ ρ ÷ (1 − ρ)   [ρ = 0.8 → 4×, 0.9 → 9×]"),
+                    L.PF("변동 추적 (RFC 6298):  RTTVAR = {0}·RTTVAR + {1}·|SRTT − R|,   SRTT = {2}·SRTT + {3}·R",
+                         "Jitter tracking (RFC 6298):  RTTVAR = {0}·RTTVAR + {1}·|SRTT − R|,   SRTT = {2}·SRTT + {3}·R",
+                         Plain(Math.Round(1 - m.JitterBeta, 3)), Plain(m.JitterBeta),
+                         Plain(Math.Round(1 - m.JitterAlpha, 3)), Plain(m.JitterAlpha)),
+                    L.PF("미리 낮추는 조건:  SRTT + {0}·RTTVAR > 장면시간 × 기준 비율",
+                         "Early-ease trigger:  SRTT + {0}·RTTVAR > sceneMs × threshold",
+                         Plain(m.JitterK)),
+                ];
+            },
+            Vars = [
+                T("첫 장면은 SRTT = R, RTTVAR = R ÷ 2로 시작해요. 1초에 한 번 그리는 시간을 확인해요.",
+                  "Starts with SRTT = R, RTTVAR = R ÷ 2, sampled once per second while playing."),
+            ],
+            Current = () => {
+                int ahead = AppState.Settings.Get(AppSettings.EaseAhead);
+                var m = MathParams.Current;
+                double jump = DrawJitter.JumpMs;
+                string j = jump > 0 ? Plain(Math.Round(jump, 1)) + " ms" : T("아직 기록 없음", "no sample yet");
+                return L.PF("지금 설정: 기준 {0}% · α={1} · β={2} · K={3} · 최근 예상 최대 {4}",
+                    "Now: threshold {0}% · α={1} · β={2} · K={3} · latest expected peak {4}",
+                    ahead, Plain(m.JitterAlpha), Plain(m.JitterBeta), Plain(m.JitterK), j);
+            },
+            Tune = [AppSettings.MathJitterAlpha, AppSettings.MathJitterBeta, AppSettings.MathJitterK],
+            Links = [(T("원래 설정으로 이동 (미리 화질 낮추기 %)", "Go to setting (Early-ease threshold)"), "large.fourk", AppSettings.EaseAhead.Key)],
+            SearchTags = ["계산식", "수학", "공식", "M/M/1", "대기열", "RFC 6298", "SRTT", "RTTVAR", "미리 낮추기", "math", "formula", "queue"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("소리 버퍼 크기 계산", "Audio buffer size"),
+            About = [
+                T("그리는 시간이 가끔 튀는 컴퓨터에서는 소리 버퍼를 그 튐(SRTT + K·RTTVAR)에 배수를 곱해 넉넉히 잡아 소리가 끊기지 않게 해요.",
+                  "On a PC where draw time occasionally spikes, the audio buffer is sized to a multiple of that peak (SRTT + K·RTTVAR) so audio does not crackle."),
+            ],
+            Formulas = [
+                T("소리 버퍼(초) = clamp(2 × (SRTT + 4·RTTVAR) ÷ 1000,  0.2,  최대 초)",
+                  "Audio buffer (s) = clamp(2 × (SRTT + 4·RTTVAR) ÷ 1000,  0.2,  max seconds)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("소리 버퍼(초) = clamp({0} × (SRTT + {1}·RTTVAR) ÷ 1000,  {2},  최대 초)",
+                         "Audio buffer (s) = clamp({0} × (SRTT + {1}·RTTVAR) ÷ 1000,  {2},  max seconds)",
+                         Plain(m.SoundJumpMult), Plain(m.JitterK), Plain(m.SoundMinSecs)),
+                ];
+            },
+            Vars = [
+                T("최소값은 최소 소리 버퍼(기본 0.2초)이고, 최대값은 ‘소리를 최대 몇 초까지 미리 불러 둘까요?’ 설정을 따라요.",
+                  "Clamped between the minimum audio buffer (default 0.2 s) and your maximum audio buffer setting."),
+            ],
+            Current = () => {
+                bool on = AppState.Settings.Get(AppSettings.SoundAhead);
+                double most = AppState.Settings.Get(AppSettings.SoundAheadMost);
+                var m = MathParams.Current;
+                double now = on ? DrawJitter.SoundSecs(most) : DrawJitter.LeastSoundSecs;
+                string onWord = on ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: {0} · 튐 ×{1} · 최소 {2} · 최대 {3} · 다음 뷰어창 예상 {4}",
+                    "Now: {0} · mult ×{1} · min {2} · max {3} · next viewer {4}",
+                    onWord, Plain(m.SoundJumpMult), Seconds(m.SoundMinSecs), Seconds(most), Seconds(Math.Round(now, 2)));
+            },
+            Tune = [AppSettings.MathSoundJumpMult, AppSettings.MathSoundMinSecs],
+            Links = [
+                (T("원래 설정으로 이동 (소리 미리 불러 두기)", "Go to setting (Audio buffer)"), "large.sub", AppSettings.SoundAhead.Key),
+                (T("최대 초 설정", "Max seconds setting"), "large.sub", AppSettings.SoundAheadMost.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "소리", "버퍼", "튐", "SRTT", "math", "formula", "audio", "buffer"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("다중 창 GPU 가중 공정 배분 (워터필링)", "Multi-window GPU weighted fair allocation (water-filling)"),
+            About = [
+                T("뷰어창 여러 개에서 영상을 동시에 틀 때, 마지막으로 누른 창과 소리가 켜진 창에 그래픽 카드 여유를 우선 배분하고 남는 여유는 다른 창에 다시 나눠 줘요.",
+                  "When multiple viewer windows play videos at once, GPU capacity is distributed proportionally by focus and audio weights, with surplus redistributed (water-filling) to other windows."),
+            ],
+            Formulas = [
+                T("창 가중치:  wᵢ = (W_focus if 최근 클릭 else 1) × (W_audio if 소리 켬 else 1)   [최소화 창 0.05]",
+                  "Window weight:  wᵢ = (W_focus if last clicked else 1) × (W_audio if unmuted else 1)   [minimized 0.05]"),
+                T("워터필링 배분:  C_total = C × Room을 wᵢ 비례 배분 후 본인 부담 Lᵢ 초과 잉여분을 나머지 창에 재분배",
+                  "Water-filling:  split C_total = C × Room by wᵢ, cap each at its load Lᵢ, and redistribute surplus"),
+                T("목표 비율:  sᵢ = √(Cᵢ ÷ Lᵢ)   [클릭 전환 500ms 디바운스 · 변화량 0.03 미만 무시]",
+                  "Target scale:  sᵢ = √(Cᵢ ÷ Lᵢ)   [500 ms click debounce · ignores delta < 0.03]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("창 가중치:  wᵢ = ({0} if 최근 클릭 else 1) × ({1} if 소리 켬 else 1)   [최소화 창 0.05]",
+                         "Window weight:  wᵢ = ({0} if last clicked else 1) × ({1} if unmuted else 1)   [minimized 0.05]",
+                         Plain(m.GpuFocusWeight), Plain(m.GpuAudioBoost)),
+                    L.PF("워터필링 배분:  C_total = C × {0}을 wᵢ 비례 배분 후 부담 Lᵢ 초과 잉여분을 재분배",
+                         "Water-filling:  split C_total = C × {0} by wᵢ, cap each at load Lᵢ, redistribute surplus",
+                         Plain(m.DrawRoom)),
+                    T("목표 비율:  sᵢ = √(Cᵢ ÷ Lᵢ)   [클릭 전환 500ms 디바운스 · 미측정 시 사후 낮추기]",
+                      "Target scale:  sᵢ = √(Cᵢ ÷ Lᵢ)   [500 ms click debounce · falls back to reactive lowering if unmeasured]"),
+                ];
+            },
+            Vars = [
+                T("카드 힘(C)을 아직 재지 않은 컴퓨터에서는 기존처럼 버벅임이 생겼을 때 덜 중요한 창부터 낮추는 방식으로 안전하게 동작해요.",
+                  "If GPU capacity (C) has not been measured yet, safely falls back to lowering less-focused windows reactively on stutter."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                double cap = DrawPower.Capacity;
+                string capWords = cap > 0 ? Plain(Math.Round(cap / 1_000_000, 1)) + "M px/s" : T("아직 안 잼", "not measured yet");
+                return L.PF("지금 수치: 최근 클릭 ×{0} · 소리 켬 ×{1} · 카드 힘 {2}",
+                    "Current: focus ×{0} · audio ×{1} · capacity {2}",
+                    Plain(m.GpuFocusWeight), Plain(m.GpuAudioBoost), capWords);
+            },
+            Tune = [AppSettings.MathGpuFocusWeight, AppSettings.MathGpuAudioBoost],
+            Links = [(T("원래 설정으로 이동 (영상 두 개 우선순위)", "Go to setting (Two videos priority)"), "large.fourk", AppSettings.TwoVideos.Key)],
+            SearchTags = ["계산식", "수학", "공식", "다중 창", "워터필링", "GPU", "가중치", "4K", "렉", "math", "formula", "water-filling", "multi-window"],
+        });
+
+        AddFormula(video, new FormulaSpec {
+            Title = T("영상 재생 중 백그라운드 인코딩 PI(비례-적분) CPU 상한 제어", "Background encoding PI closed-loop CPU cap during playback"),
+            About = [
+                T("영상을 보며 뒤에서 움짤·구간 자르기를 천천히 만들 때, 고정 상한과 5초 정지를 반복하는 대신 전체 CPU 사용률 평활값과 목표 여유 오차로 Windows Job Object CPU 상한을 1초마다 부드럽게 조절해요.",
+                  "When encoding slowly beside a playing video, replaces fixed caps and 5 s On/Off pauses with a PI closed-loop controller updating the Windows Job Object CPU cap every second."),
+            ],
+            Formulas = [
+                T("CPU 평활:  Û_t = 0.35·U_t + 0.65·Û_{t−1},   여유 오차:  e_t = (U_limit − U_margin) − Û_t",
+                  "Smoothed CPU:  Û_t = 0.35·U_t + 0.65·Û_{t−1},   headroom error:  e_t = (U_limit − U_margin) − Û_t"),
+                T("PI 갱신:  C_{t+1} = clamp(C_t + K_p·e_t + K_i·I_t,  5%,  C_max)   [적분항 I_t anti-windup 클램핑]",
+                  "PI update:  C_{t+1} = clamp(C_t + K_p·e_t + K_i·I_t,  5%,  C_max)   [anti-windup clamped I_t]"),
+                T("프레임 드롭 즉각 반응 (AIMD):  C_t ← max(5%, C_t × 0.5)",
+                  "On video frame drop (AIMD):  C_t ← max(5%, C_t × 0.5)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                int limit = AppState.Settings.Get(AppSettings.MakeRestAbove);
+                int cMax = AppState.Settings.Get(AppSettings.MakeCpu);
+                return [
+                    L.PF("CPU 평활 · 오차:  Û_t = 0.35·U_t + 0.65·Û_{{t−1}},   e_t = ({0}% − {1}%) − Û_t",
+                         "Smoothed CPU & error:  Û_t = 0.35·U_t + 0.65·Û_{{t−1}},   e_t = ({0}% − {1}%) − Û_t",
+                         limit, m.MakeCpuTargetMargin),
+                    L.PF("PI 갱신:  C_{{t+1}} = clamp(C_t + {0}·e_t + {1}·I_t,  5%,  {2}%)",
+                         "PI update:  C_{{t+1}} = clamp(C_t + {0}·e_t + {1}·I_t,  5%,  {2}%)",
+                         Plain(m.MakePiKp), Plain(m.MakePiKi), cMax),
+                    T("프레임 드롭 즉각 반응 (AIMD):  C_t ← max(5%, C_t × 0.5)",
+                      "On video frame drop (AIMD):  C_t ← max(5%, C_t × 0.5)"),
+                ];
+            },
+            Vars = [
+                T("U_limit은 '컴퓨터 CPU 사용률이 이 이상이면 쉬기' 설정, C_max는 '최대 CPU 사용률' 설정이에요. 영상이 끊기면 적분항을 비우고 상한을 즉시 절반으로 낮춰요.",
+                  "U_limit is your busy-CPU limit and C_max is your max encoding CPU %. Any video frame drop halves the cap immediately and resets positive integral windup."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                int live = GanJik.App.Background.MakeLine.LastPiCap;
+                string liveText = live > 0 ? live + "%" : T("대기 중", "idle");
+                return L.PF("지금 수치: 여유 {0}% · K_p={1} · K_i={2} · 현재 인코딩 상한 {3}",
+                    "Current: margin {0}% · K_p={1} · K_i={2} · live cap {3}",
+                    m.MakeCpuTargetMargin, Plain(m.MakePiKp), Plain(m.MakePiKi), liveText);
+            },
+            Tune = [AppSettings.MathMakeCpuTargetMargin, AppSettings.MathMakePiKp, AppSettings.MathMakePiKi],
+            Links = [(T("원래 설정으로 이동 (뒤에서 만들기 CPU)", "Go to setting (Background making CPU)"), "browse.make", AppSettings.MakeCpu.Key)],
+            SearchTags = ["계산식", "수학", "공식", "PI", "비례", "적분", "폐루프", "인코딩", "CPU", "상한", "Job Object", "AIMD", "math", "formula", "encoding"],
+        });
+
+        // ----- 3. Read-ahead, memory & drive cooling -----
+        AddFormula(drive, new FormulaSpec {
+            Title = T("재생바 · 앨범 스크롤 방향 예측 — α-β 필터", "Seek bar & album scroll prediction — α-β filter"),
+            About = [
+                T("재생바를 끌거나 앨범을 빠르게 스크롤할 때, 현재 위치(x)와 속도(v)를 추적해 잠시 뒤(h)에 닿을 자리를 미리 읽어 둬요.",
+                  "Tracks position (x) and velocity (v) while dragging the seek bar or scrolling the album so upcoming scenes or thumbnails are read ahead."),
+            ],
+            Formulas = [
+                T("예측과 오차:  예측 = x + v·dt,   r = z − 예측",
+                  "Predict & residual:  guess = x + v·dt,   r = z − guess"),
+                T("위치·속도 갱신:  x ← 예측 + α·r,   v ← v + (β ÷ dt)·r",
+                  "Update:  x ← guess + α·r,   v ← v + (β ÷ dt)·r"),
+                T("h ms 뒤 위치:  x + v · (마지막 입력 뒤 지난 시간 + h)",
+                  "Position h ms ahead:  x + v · (elapsed + h)"),
+            ],
+            LiveFormulas = () => {
+                double a = Lead.Alpha, b = Math.Round(Lead.Beta, 3);
+                int still = MathParams.Current.LeadStillMs;
+                return [
+                    T("예측과 오차:  예측 = x + v·dt,   r = z − 예측",
+                      "Predict & residual:  guess = x + v·dt,   r = z − guess"),
+                    L.PF("위치·속도 갱신:  x ← 예측 + {0}·r,   v ← v + ({1} ÷ dt)·r   [β = α² ÷ (2 − α)]",
+                         "Update:  x ← guess + {0}·r,   v ← v + ({1} ÷ dt)·r   [β = α² ÷ (2 − α)]",
+                         Plain(a), Plain(b)),
+                    L.PF("h ms 뒤 위치:  x + v · (지난 시간 + h)   [멈춤 판정 {0} ms]",
+                         "Position h ms ahead:  x + v · (elapsed + h)   [still timeout {0} ms]",
+                         still),
+                ];
+            },
+            Vars = [
+                T("α를 바꾸면 Benedict-Bordner 최적 쌍 β = α² ÷ (2 − α)가 자동으로 맞춰져요. 멈춤 판정 시간을 넘기거나 방향을 반대로 돌리면 즉시 예측을 멈춰요.",
+                  "Changing α updates the Benedict-Bordner optimal pair β = α² ÷ (2 − α) automatically. Stops immediately after the still timeout or on direction reversal."),
+            ],
+            Current = () => {
+                bool seek = AppState.Settings.Get(AppSettings.LeadSeek);
+                bool scroll = AppState.Settings.Get(AppSettings.LeadScroll);
+                string seekWord = seek ? T("켬", "on") : T("끔", "off");
+                string scrollWord = scroll ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: 재생바 {0} · 스크롤 {1} · α={2} · β≈{3} · 멈춤 {4} ms",
+                    "Now: seek {0} · scroll {1} · α={2} · β≈{3} · still {4} ms",
+                    seekWord, scrollWord, Plain(Lead.Alpha), Plain(Math.Round(Lead.Beta, 3)), MathParams.Current.LeadStillMs);
+            },
+            Tune = [AppSettings.MathLeadAlpha, AppSettings.MathLeadStillMs],
+            Links = [
+                (T("재생바 미리 읽기 설정", "Seek-bar read-ahead setting"), "large.cache", AppSettings.LeadSeek.Key),
+                (T("앨범 스크롤 미리 읽기 설정", "Scroll read-ahead setting"), "browse.speed", AppSettings.LeadScroll.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "알파 베타", "α-β", "칼만", "예측", "스크롤", "재생바", "math", "formula", "alpha-beta", "Kalman"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("남은 메모리 추세 예측 — 홀트(Holt) 평활", "Free memory trend forecast — Holt's linear smoothing"),
+            About = [
+                T("영상을 재생하는 동안 1초마다 남은 메모리(M)의 수준(L)과 줄어드는 속도(b)를 매끄럽게 추적해, 안전선까지 남은 시간이 미리 불러 둔 시간보다 짧아지면 재생 중인 영상 메모리를 보호해요.",
+                  "Smooths free memory level (L) and rate of change (b) every second while playing; if time to the safety line is shorter than the read-ahead buffer, video memory is held."),
+            ],
+            Formulas = [
+                T("수준:  L = α·M + (1 − α)·(L′ + b′)   [α = 0.5]",
+                  "Level:  L = α·M + (1 − α)·(L′ + b′)   [α = 0.5]"),
+                T("추세:  b = β·(L − L′) + (1 − β)·b′   [β = 0.3]",
+                  "Trend:  b = β·(L − L′) + (1 − β)·b′   [β = 0.3]"),
+                T("안전선까지 남은 시간:  t = (L − 안전선) ÷ (−b)   (b < 0일 때)",
+                  "Seconds to safety line:  t = (L − safety) ÷ (−b)   (when b < 0)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("수준:  L = {0}·M + {1}·(L′ + b′)",
+                         "Level:  L = {0}·M + {1}·(L′ + b′)",
+                         Plain(m.HoltAlpha), Plain(Math.Round(1 - m.HoltAlpha, 3))),
+                    L.PF("추세:  b = {0}·(L − L′) + {1}·b′",
+                         "Trend:  b = {0}·(L − L′) + {1}·b′",
+                         Plain(m.HoltBeta), Plain(Math.Round(1 - m.HoltBeta, 3))),
+                    L.PF("안전선까지 남은 시간:  t = (L − 안전선) ÷ (−b)   [최대 보호 {0}]",
+                         "Seconds to safety line:  t = (L − safety) ÷ (−b)   [max hold {0}]",
+                         MbAndGb(m.HoltMaxMb)),
+                ];
+            },
+            Vars = [
+                T("영상을 멈추거나 창을 닫으면 즉시 보호를 풀어요.",
+                  "Released immediately when playback pauses or closes."),
+            ],
+            Current = () => {
+                bool on = AppState.Settings.Get(AppSettings.MemoryHoldOn);
+                int mb = AppState.Settings.Get(AppSettings.MemorySafety);
+                var m = MathParams.Current;
+                string onWord = on ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: 보호 {0} · 안전선 {1} · α={2} · β={3} · 최대 {4}",
+                    "Now: hold {0} · safety {1} · α={2} · β={3} · max {4}",
+                    onWord, MbAndGb(mb), Plain(m.HoltAlpha), Plain(m.HoltBeta), MbAndGb(m.HoltMaxMb));
+            },
+            Tune = [AppSettings.MathHoltAlpha, AppSettings.MathHoltBeta, AppSettings.MathHoltMaxMb],
+            Links = [
+                (T("원래 설정으로 이동 (메모리 보호)", "Go to setting (Memory hold)"), "large.cache", AppSettings.MemoryHoldOn.Key),
+                (T("안전선 MB 설정", "Safety line setting"), "large.cache", AppSettings.MemorySafety.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "홀트", "Holt", "평활", "메모리", "추세", "예측", "math", "formula", "memory"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("하드 기다림 · 깨우기 학습 — RFC 6298", "Drive wait & wake-up learning — RFC 6298"),
+            About = [
+                T("외장하드나 네트워크 드라이브마다 영상을 기다리게 한 시간(R)을 기억해 두고, 느리거나 들쭉날쭉한 하드일수록 더 넉넉히 미리 불러 둬요.",
+                  "Learns how long each drive keeps playback waiting (R), reading further ahead on slower or more variable drives."),
+            ],
+            Formulas = [
+                T("변동·평균 갱신:  RTTVAR = ¾·RTTVAR + ¼·|SRTT − R|,   SRTT = ⅞·SRTT + ⅛·R",
+                  "Update:  RTTVAR = ¾·RTTVAR + ¼·|SRTT − R|,   SRTT = ⅞·SRTT + ⅛·R"),
+                T("미리 읽을 시간:  SRTT + 4·RTTVAR",
+                  "Read-ahead seconds:  SRTT + 4·RTTVAR"),
+                T("일시정지 중 미리 읽기:  max(설정 초, 2 × 하드 깨우기 시간)",
+                  "Read-ahead while paused:  max(setting seconds, 2 × drive wake time)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("변동·평균 갱신:  RTTVAR = ¾·RTTVAR + ¼·|SRTT − R|,   SRTT = ⅞·SRTT + ⅛·R",
+                      "Update:  RTTVAR = ¾·RTTVAR + ¼·|SRTT − R|,   SRTT = ⅞·SRTT + ⅛·R"),
+                    L.PF("미리 읽을 시간:  SRTT + {0}·RTTVAR",
+                         "Read-ahead seconds:  SRTT + {0}·RTTVAR",
+                         Plain(m.DriveK)),
+                    L.PF("일시정지 중 미리 읽기:  max(설정 초, {0} × 하드 깨우기 시간)   [깨우기 감소 {1}]",
+                         "Read-ahead while paused:  max(setting seconds, {0} × drive wake time)   [wake decay {1}]",
+                         Plain(m.DriveWakeMult), Plain(m.DriveWakeDecay)),
+                ];
+            },
+            Vars = [
+                T("깨우기 시간(Wake)은 쉰 뒤 더 오래 걸리면 즉시 올리고, 1분 이상 쉰 뒤 짧으면 감소 비율만큼 줄여 학습해요. 드라이브별 볼륨 일련번호로 구분해 C:에 기록해요.",
+                  "Wake time rises immediately on a longer wait after rest and decays by the wake decay ratio after rests of 1+ minute, tracked per drive volume serial."),
+            ],
+            Current = () => {
+                bool on = AppState.Settings.Get(AppSettings.AheadWhilePaused);
+                int sec = AppState.Settings.Get(AppSettings.PausedAheadSeconds);
+                var m = MathParams.Current;
+                string onWord = on ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: 일시정지 미리 읽기 {0} · 최소 {1} · K={2} · 깨우기 ×{3} · 감소 {4}",
+                    "Now: paused read-ahead {0} · min {1} · K={2} · wake ×{3} · decay {4}",
+                    onWord, Seconds(sec), Plain(m.DriveK), Plain(m.DriveWakeMult), Plain(m.DriveWakeDecay));
+            },
+            Tune = [AppSettings.MathDriveK, AppSettings.MathDriveWakeMult, AppSettings.MathDriveWakeDecay],
+            Links = [
+                (T("원래 설정으로 이동 (일시정지 미리 읽기)", "Go to setting (Read-ahead while paused)"), "large.cache", AppSettings.AheadWhilePaused.Key),
+                (T("최소 초 설정", "Minimum seconds setting"), "large.cache", AppSettings.PausedAheadSeconds.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "RFC 6298", "하드", "깨우기", "절전", "미리 읽기", "SRTT", "math", "formula", "drive", "wake"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("큰 옮기기 하드 식히기 — 뉴턴 냉각 식과 가열 어림", "Drive cooling during transfers — Newton's law of cooling"),
+            About = [
+                T("다른 드라이브로 대용량 파일을 옮길 때, 파일과 파일 사이에서만 하드가 목표 온도까지 식는 데 필요한 시간을 뉴턴 냉각 식으로 계산해 쉬어요.",
+                  "During large cross-drive transfers, rests only between files for the duration computed by Newton's law of cooling."),
+                T("Windows에서 실제 온도를 못 읽는 USB 외장하드는 전송 시간과 전송량으로 온도를 어림해요.",
+                  "For USB external drives that do not expose a temperature sensor, temperature is estimated from active time and transferred bytes."),
+            ],
+            Formulas = [
+                T("쉴 시간 (뉴턴 냉각 식):  t = τ × ln((T_지금 − 25) ÷ (T_목표 − 25))   [1~60분 범위]",
+                  "Rest time (Newton's law):  t = τ × ln((T_now − 25) ÷ (T_target − 25))   [clamped 1–60 min]"),
+                T("쉬는 동안 냉각 어림:  T ← 25 + (T − 25) × e^(−Δt ÷ τ)",
+                  "Idle cooling estimate:  T ← 25 + (T − 25) × e^(−Δt ÷ τ)"),
+                T("전송 중 가열 어림:  Δt_유효 = 0.5 × 실제시간 + 0.5 × (전송량 ÷ 6 GB/분)",
+                  "Active heating time:  Δt_eff = 0.5 × active_min + 0.5 × (bytes ÷ 6 GB/min)"),
+                T("T ← 60 + (T − 60) × e^(−Δt_유효 ÷ (0.75·τ))   [방 온도 25°C, 연속 부하 평형 60°C]",
+                  "T ← 60 + (T − 60) × e^(−Δt_eff ÷ (0.75·τ))   [room 25°C, sustained equilibrium 60°C]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("쉴 시간 (뉴턴 냉각 식):  t = τ × ln((T_지금 − {0}) ÷ (T_목표 − {0}))   [1~60분 범위]",
+                         "Rest time (Newton's law):  t = τ × ln((T_now − {0}) ÷ (T_target − {0}))   [clamped 1–60 min]",
+                         m.CoolRoomTemp),
+                    L.PF("쉬는 동안 냉각 어림:  T ← {0} + (T − {0}) × e^(−Δt ÷ τ)",
+                         "Idle cooling estimate:  T ← {0} + (T − {0}) × e^(−Δt ÷ τ)",
+                         m.CoolRoomTemp),
+                    L.PF("전송 중 가열 어림:  Δt_유효 = 0.5 × 실제시간 + 0.5 × (전송량 ÷ {0} GB/분)",
+                         "Active heating time:  Δt_eff = 0.5 × active_min + 0.5 × (bytes ÷ {0} GB/min)",
+                         Plain(m.CoolBaseGbMin)),
+                    L.PF("T ← {0} + (T − {0}) × e^(−Δt_유효 ÷ (0.75·τ))   [방 온도 {1}°C, 평형 {0}°C]",
+                         "T ← {0} + (T − {0}) × e^(−Δt_eff ÷ (0.75·τ))   [room {1}°C, equilibrium {0}°C]",
+                         m.CoolEqTemp, m.CoolRoomTemp),
+                ];
+            },
+            Vars = [
+                T("τ는 하드가 식는 시간 상수(분)예요. 실제 온도 센서가 있고 하드 자체 경고 온도가 더 낮으면 (경고 온도 − 3°C)도 함께 지켜요.",
+                  "τ is the cooling time constant (minutes). When a real sensor reports a lower warning temperature, (warning − 3°C) is also respected."),
+            ],
+            Current = () => {
+                bool on = AppState.Settings.Get(AppSettings.CoolDrive);
+                int start = AppState.Settings.Get(AppSettings.CoolStartTemp);
+                int target = AppState.Settings.Get(AppSettings.CoolTargetTemp);
+                int tau = AppState.Settings.Get(AppSettings.CoolTauMinutes);
+                var m = MathParams.Current;
+                double restMin = GanJik.Files.DriveCooler.NewtonRestMinutes(start, target, m.CoolRoomTemp, tau);
+                string onWord = on ? T("켬", "on") : T("끔", "off");
+                return L.PF("지금 설정: {0} · {1}°C→{2}°C · τ={3}분 · 방 {4}°C · 평형 {5}°C · 기준 {6} GB/분 (예상 휴식 약 {7}분)",
+                    "Now: {0} · {1}°C→{2}°C · τ={3} min · room {4}°C · eq {5}°C · base {6} GB/min (~{7} min rest)",
+                    onWord, start, target, tau, m.CoolRoomTemp, m.CoolEqTemp, Plain(m.CoolBaseGbMin), Plain(Math.Round(restMin, 1)));
+            },
+            Tune = [AppSettings.MathCoolRoomTemp, AppSettings.MathCoolEqTemp, AppSettings.MathCoolBaseGbMin],
+            Links = [
+                (T("원래 설정으로 이동 (하드 식히기)", "Go to setting (Drive cooling)"), "browse.move", AppSettings.CoolDrive.Key),
+                (T("시간 상수 τ 설정", "Time constant τ setting"), "browse.move", AppSettings.CoolTauMinutes.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "뉴턴", "냉각", "식히기", "온도", "외장하드", "가열", "ln", "exp", "math", "formula", "Newton", "cooling"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("썸네일 캐시 교체 — GDSF (빈도·크기·노화)", "Thumbnail cache eviction — GDSF (frequency, size & aging)"),
+            About = [
+                T("C: 디스크 썸네일 캐시와 메모리(RAM) 썸네일 캐시가 한도에 닿으면, 단순 오래된 순 대신 자주 본 정도(fᵢ)와 파일 크기(s_KB), 노화 시계(L)를 함께 계산해 우선순위가 가장 낮은 썸네일부터 비워요.",
+                  "When disk or RAM thumbnail caches reach their limit, evicts the lowest-priority item using access frequency (fᵢ), size in KB (s_KB), and an aging clock (L) instead of plain LRU."),
+            ],
+            Formulas = [
+                T("우선순위:  H(i) = L + fᵢ^α ÷ max(s_KB, 1)^β",
+                  "Priority:  H(i) = L + fᵢ^α ÷ max(s_KB, 1)^β"),
+                T("노화 시계:  항목을 비울 때마다 L ← 방출된 항목의 H(i)   [메모리 조회는 2초 간격으로만 fᵢ 증가]",
+                  "Aging clock:  on eviction, L ← evicted item's H(i)   [RAM hits throttled to once per 2 s]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("우선순위:  H(i) = L + fᵢ^{0} ÷ max(s_KB, 1)^{1}",
+                         "Priority:  H(i) = L + fᵢ^{0} ÷ max(s_KB, 1)^{1}",
+                         Plain(m.GdsfAlpha), Plain(m.GdsfBeta)),
+                    T("노화 시계:  항목을 비울 때마다 L ← 방출된 항목의 H(i)   [현재 화면에 보이는 썸네일은 보호]",
+                      "Aging clock:  on eviction, L ← evicted item's H(i)   [on-screen thumbnails are protected]"),
+                ];
+            },
+            Vars = [
+                T("α가 클수록 자주 열어 보는 폴더의 썸네일이 오래 남고, β가 클수록 용량이 작은 썸네일을 더 많이 남겨 캐시 적중률을 높여요.",
+                  "Higher α favors frequently viewed folders; higher β keeps more small thumbnails to maximize hit rate."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                int diskMb = AppState.Settings.Get(AppSettings.TileCacheMb);
+                return L.PF("지금 수치: α={0} · β={1} · 디스크 캐시 한도 {2}",
+                    "Current: α={0} · β={1} · disk cache limit {2}",
+                    Plain(m.GdsfAlpha), Plain(m.GdsfBeta), MbAndGb(diskMb));
+            },
+            Tune = [AppSettings.MathGdsfAlpha, AppSettings.MathGdsfBeta],
+            Links = [(T("원래 설정으로 이동 (썸네일 보관 용량)", "Go to setting (Thumbnail cache size)"), "browse.speed", AppSettings.TileCacheMb.Key)],
+            SearchTags = ["계산식", "수학", "공식", "GDSF", "썸네일", "캐시", "방출", "노화", "math", "formula", "thumbnail", "cache", "eviction"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("적응형 썸네일 RAM 캐시 한도", "Adaptive thumbnail RAM cache limit"),
+            About = [
+                T("썸네일 메모리 한도를 고정값 대신 컴퓨터의 여유 메모리 지수이동평균(F̂)에 맞춰 자동으로 조절해요. 뷰어창에서 영상을 트는 동안에는 양보 비율(k_play)을 곱해 영상 쪽에 메모리를 양보해요.",
+                  "Dynamically scales the in-memory thumbnail cache limit based on smoothed free RAM (F̂), and yields memory by k_play while a video is playing."),
+            ],
+            Formulas = [
+                T("한도:  M_limit = (M_min + (M_max − M_min) · clamp((F̂ − 1GB) ÷ (4GB − 1GB), 0, 1)) × k_play",
+                  "Limit:  M_limit = (M_min + (M_max − M_min) · clamp((F̂ − 1GB) ÷ (4GB − 1GB), 0, 1)) × k_play"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                int lo = Math.Min(m.TileRamMinMb, m.TileRamMaxMb);
+                int hi = Math.Max(m.TileRamMinMb, m.TileRamMaxMb);
+                return [
+                    L.PF("한도:  M_limit = ({0} MB + ({1} − {0}) · clamp((F̂ − 1GB) ÷ 3GB, 0, 1)) × (재생 중 {2}, 평상시 1.0)",
+                         "Limit:  M_limit = ({0} MB + ({1} − {0}) · clamp((F̂ − 1GB) ÷ 3GB, 0, 1)) × (playing {2}, idle 1.0)",
+                         lo, hi, Plain(m.TileRamPlayYield)),
+                ];
+            },
+            Vars = [
+                T("여유 메모리가 1GB 이하면 최소 한도(M_min), 4GB 이상이면 최대 한도(M_max)를 쓰고, 그 사이는 선형으로 늘려요.",
+                  "Uses M_min at ≤1 GB free RAM, M_max at ≥4 GB free RAM, and interpolates linearly in between."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                long curMb = (long)Math.Round(GanJik.Media.TileRamLimit.CurrentBytes() / (1024.0 * 1024.0));
+                double freeGb = Math.Round(GanJik.Media.TileRamLimit.FreeEmaBytes / (1024.0 * 1024.0 * 1024.0), 1);
+                return L.PF("지금 수치: 최소 {0} MB · 최대 {1} MB · 재생 양보 ×{2} · 현재 한도 {3} MB (여유 약 {4} GB)",
+                    "Current: min {0} MB · max {1} MB · play yield ×{2} · active limit {3} MB (~{4} GB free)",
+                    m.TileRamMinMb, m.TileRamMaxMb, Plain(m.TileRamPlayYield), curMb, Plain(freeGb));
+            },
+            Tune = [AppSettings.MathTileRamMinMb, AppSettings.MathTileRamMaxMb, AppSettings.MathTileRamPlayYield],
+            Links = [(T("원래 설정으로 이동 (썸네일 보관 용량)", "Go to setting (Thumbnail cache size)"), "browse.speed", AppSettings.TileCacheMb.Key)],
+            SearchTags = ["계산식", "수학", "공식", "적응형", "메모리", "RAM", "썸네일", "한도", "양보", "math", "formula", "adaptive", "thumbnail"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("다중 창 리드어헤드 메모리 워터필링 배분", "Multi-window read-ahead memory water-filling"),
+            About = [
+                T("뷰어창이 여러 개 열렸을 때 미리 읽기 메모리를 똑같이 1/N으로 나누지 않고, 비트레이트가 높거나 느린 외장하드에 있는 영상과 현재 보고 있는 창에 우선 배분하고 남는 몫을 다른 창에 나눠 줘요.",
+                  "Instead of splitting read-ahead memory equally (1/N) across viewer windows, allocates the pool by each video's bitrate demand, drive wait risk, and active-window boost using water-filling."),
+            ],
+            Formulas = [
+                T("가용 풀:  M_pool = min(1 GB, 여유 메모리 ÷ FreeShare)",
+                  "Pool:  M_pool = min(1 GB, free RAM ÷ FreeShare)"),
+                T("창 필요량 · 위험 가중치:  Dᵢ = Bᵢ · Tᵢ · 1.5,   pᵢ = (1 + DriveWaits(kᵢ)) × (W_focus if 활성 else 1)",
+                  "Demand & risk weight:  Dᵢ = Bᵢ · Tᵢ · 1.5,   pᵢ = (1 + DriveWaits(kᵢ)) × (W_focus if active else 1)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("가용 풀:  M_pool = min(1 GB, 여유 메모리 ÷ {0})",
+                         "Pool:  M_pool = min(1 GB, free RAM ÷ {0})",
+                         m.ReadAheadFreeShare),
+                    L.PF("필요량 · 가중치:  Dᵢ = Bᵢ · Tᵢ · 1.5,   pᵢ = (1 + 드라이브 대기초) × ({0} if 활성 else 1)",
+                         "Demand & weight:  Dᵢ = Bᵢ · Tᵢ · 1.5,   pᵢ = (1 + drive wait s) × ({0} if active else 1)",
+                         Plain(m.ReadAheadFocusBoost)),
+                ];
+            },
+            Vars = [
+                T("저용량 영상이 자기 필요량(Dᵢ)을 채우고 남긴 메모리는 고비트레이트·느린 하드 창으로 자동 재분배돼요.",
+                  "Any memory left unused by a low-bitrate window is automatically redistributed to high-bitrate or slow-drive windows."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 여유 메모리 1/{0} 한도 · 활성 창 우선 ×{1}",
+                    "Current: free RAM 1/{0} cap · active window ×{1}",
+                    m.ReadAheadFreeShare, Plain(m.ReadAheadFocusBoost));
+            },
+            Tune = [AppSettings.MathReadAheadFreeShare, AppSettings.MathReadAheadFocusBoost],
+            Links = [(T("원래 설정으로 이동 (미리 읽기·메모리)", "Go to setting (Read-ahead & memory)"), "large.cache", AppSettings.AheadWhilePaused.Key)],
+            SearchTags = ["계산식", "수학", "공식", "리드어헤드", "미리 읽기", "워터필링", "다중 창", "메모리", "math", "formula", "read-ahead", "water-filling"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("재생바 미리보기 메모리 · 근접도·최신성 캐시 교체", "Seek-bar preview memory & proximity-recency eviction"),
+            About = [
+                T("재생바 위에 마우스를 올렸을 때 띄우는 미리보기 그림의 최대 메모리를 계산하고, 보관 한도를 넘으면 현재 커서 위치와의 거리·최근 확인 시각 점수가 가장 낮은 장면부터 비워요.",
+                  "Estimates max memory for seek-bar preview thumbnails and, when full, evicts the cached frame with the lowest cursor-proximity and recency score."),
+            ],
+            Formulas = [
+                T("메모리(바이트) = 48장 × (가로 × 화면배율) × (세로 × 화면배율) × 4바이트",
+                  "Memory (bytes) = 48 pictures × (width × scale) × (height × scale) × 4 bytes"),
+                T("보관 가치:  V(tᵢ) = 1 ÷ (1 + |tᵢ − t_cursor| ÷ (r · D)) + w_r · e^(−Δτᵢ ÷ 30)",
+                  "Retention score:  V(tᵢ) = 1 ÷ (1 + |tᵢ − t_cursor| ÷ (r · D)) + w_r · e^(−Δτᵢ ÷ 30)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("메모리(바이트) = {0}장 × (가로 × 화면배율) × (세로 × 화면배율) × 4바이트",
+                         "Memory (bytes) = {0} pictures × (width × scale) × (height × scale) × 4 bytes",
+                         m.SeekPreviewsKept),
+                    L.PF("보관 가치:  V(tᵢ) = 1 ÷ (1 + |tᵢ − t_cursor| ÷ ({0} · D)) + {1} · e^(−Δτᵢ ÷ 30)",
+                         "Retention score:  V(tᵢ) = 1 ÷ (1 + |tᵢ − t_cursor| ÷ ({0} · D)) + {1} · e^(−Δτᵢ ÷ 30)",
+                         Plain(m.PreviewDistRatio), Plain(m.PreviewRecencyWeight)),
+                ];
+            },
+            Vars = [
+                T("D는 영상 전체 길이, Δτᵢ는 그 장면을 마지막으로 본 뒤 지난 시간(초)이에요. 커서 주변 장면을 오래 남겨 재생바를 앞뒤로 훑을 때 즉시 떠요.",
+                  "D is video duration and Δτᵢ is seconds since last viewed. Keeps frames near the cursor so scrubbing back and forth shows instantly."),
+            ],
+            Current = () => {
+                int w = AppState.Settings.Get(AppSettings.SeekPreviewWidth);
+                var m = MathParams.Current;
+                string mbEst = Plain(Math.Round(m.SeekPreviewsKept * (double)w * Math.Round(w * 9 / 16.0) * 4 / (1024 * 1024)));
+                return L.PF("지금 설정: 가로 {0}px · 최대 {1}장 (약 {2} MB) · 거리 비율 r={3} · 최신성 w_r={4}",
+                    "Now: {0} px wide · max {1} frames (~{2} MB) · dist ratio r={3} · recency w_r={4}",
+                    w, m.SeekPreviewsKept, mbEst, Plain(m.PreviewDistRatio), Plain(m.PreviewRecencyWeight));
+            },
+            Tune = [AppSettings.MathSeekPreviewsKept, AppSettings.MathPreviewDistRatio, AppSettings.MathPreviewRecencyWeight],
+            Links = [(T("원래 설정으로 이동 (재생바 미리보기 크기)", "Go to setting (Seek-bar preview size)"), "large.cache", AppSettings.SeekPreviewWidth.Key)],
+            SearchTags = ["계산식", "수학", "공식", "미리보기", "메모리", "재생바", "근접도", "최신성", "캐시", "math", "formula", "preview", "memory", "proximity"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("드라이브별 동시 읽기 개수 자동 학습 (처리량 기울기 · 리틀의 법칙)", "Per-drive read concurrency learning (throughput slope & Little's law)"),
+            About = [
+                T("드라이브 일련번호마다 실제 읽기 처리량 T(N)과 평균 응답 시간 W를 학습해, SSD는 병렬도를 높이고 HDD·외장하드는 헤드 탐색이 밀리지 않는 지점에 자동으로 맞춰요.",
+                  "Learns per-drive throughput T(N) and mean latency W by volume serial, raising concurrency on SSDs while keeping HDDs/external drives below seek-contention saturation."),
+            ],
+            Formulas = [
+                T("리틀의 법칙 처리량:  T(N) = L̄ ÷ W̄   [최소 12건 누적 후 판정]",
+                  "Little's law throughput:  T(N) = L̄ ÷ W̄   [evaluated after ≥ 12 samples]"),
+                T("증가 조건:  (T(N) − T(N−1)) ÷ T(N−1) ≥ MinGain  AND  W̄ ≤ 1.45·W_min  ⇒  N ← min(N + 1, N_max)",
+                  "Step up:  (T(N) − T(N−1)) ÷ T(N−1) ≥ MinGain  AND  W̄ ≤ 1.45·W_min  ⇒  N ← min(N + 1, N_max)"),
+                T("감소 조건:  처리량 정체 또는 지연 증가  ⇒  N ← max(1, N − 1)   [영상 재생 중 해당 드라이브 즉시 N = 1 양보]",
+                  "Step down:  flat throughput or rising latency  ⇒  N ← max(1, N − 1)   [yields to N = 1 while video plays on that drive]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("리틀의 법칙 처리량:  T(N) = L̄ ÷ W̄   [최소 12건 누적 · 깨우기 지연 샘플 제외]",
+                      "Little's law throughput:  T(N) = L̄ ÷ W̄   [≥ 12 samples · wake spikes excluded]"),
+                    L.PF("증가:  처리량 +{0}% 이상 & 지연 안정  ⇒  N+1   [HDD 최대 {1}, SSD 최대 {2}]",
+                         "Step up:  throughput +{0}% & stable latency  ⇒  N+1   [HDD max {1}, SSD max {2}]",
+                         Plain(Math.Round(m.DiskConcMinGain * 100, 1)), m.DiskConcMaxHdd, m.DiskConcMaxSsd),
+                    T("안전장치:  해당 드라이브에서 영상 재생 중이면 즉시 N = 1 양보",
+                      "Safety:  immediately yields to N = 1 whenever a video plays on that drive"),
+                ];
+            },
+            Vars = [
+                T("썸네일 원본 읽기(SlowLane)와 비슷한 사진 해시 읽기(Readers)에 적용되며, 학습된 N은 드라이브 일련번호별로 저장돼 다음 실행에도 이어져요.",
+                  "Applies to original thumbnail reads (SlowLane) and similar-photo hashing (Readers); learned N is persisted per volume serial across runs."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                var (concDrives, _, _) = DriveWaits.LearnedSummary();
+                return L.PF("지금 수치: HDD 최대 {0} · SSD 최대 {1} · 최소 개선 {2}% · 학습된 드라이브 {3}개",
+                    "Current: HDD max {0} · SSD max {1} · min gain {2}% · learned drives {3}",
+                    m.DiskConcMaxHdd, m.DiskConcMaxSsd, Plain(Math.Round(m.DiskConcMinGain * 100, 1)), concDrives);
+            },
+            Tune = [AppSettings.MathDiskConcMaxHdd, AppSettings.MathDiskConcMaxSsd, AppSettings.MathDiskConcMinGain],
+            Links = [(T("원래 설정으로 이동 (하드 대기·미리 읽기)", "Go to setting (Drive read-ahead)"), "large.cache", AppSettings.AheadWhilePaused.Key)],
+            SearchTags = ["계산식", "수학", "공식", "동시 읽기", "병렬", "리틀의 법칙", "처리량", "SSD", "HDD", "외장하드", "math", "formula", "concurrency", "Little"],
+        });
+
+        AddFormula(drive, new FormulaSpec {
+            Title = T("외장하드 절전 직전 다음 영상 선제 읽기 (절전 시점 학습)", "Pre-sleep next-video preload & drive sleep-time learning"),
+            About = [
+                T("드라이브가 유휴 시간 Δt 뒤에 깨어나는지(R ≥ max(2초, 0.6·Wake)) 관찰해 절전 시점(SleepEst)을 학습하고, HDD·외장하드가 잠들기 직전이나 현재 영상 종료 15초 전에 다음 영상 앞부분을 OS 캐시에 파일당 딱 한 번만 미리 읽어요.",
+                  "Learns each drive's idle-to-sleep time (SleepEst) from post-idle read waits, then preloads the next same-drive video's head into the OS cache strictly once per file right before sleep or 15 s before end."),
+            ],
+            Formulas = [
+                T("절전 시점 학습:  R ≥ max(2.0초, 0.6·Wake) ⇒ SleepEst 하향 보정,   R < 0.5초 ⇒ 하한 상향",
+                  "Sleep-time learning:  R ≥ max(2.0 s, 0.6·Wake) ⇒ lower SleepEst,   R < 0.5 s ⇒ raise lower bound"),
+                T("선제 읽기 시점:  ① 종료 15초 전  또는  ② 유휴 경과 ≥ SleepEst × r_sleep   [HDD·외장 한정, 파일당 1회]",
+                  "Preload trigger:  (1) 15 s before end  or  (2) idle ≥ SleepEst × r_sleep   [HDD/external only, once per file]"),
+                T("읽는 범위:  앞부분 NextVideoPreload MB  (+ MP4·MOV·M4V는 끝부분 2 MB 메타데이터)",
+                  "Bytes read:  first NextVideoPreload MB  (+ final 2 MB moov metadata for MP4/MOV/M4V)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("절전 시점 학습:  R ≥ max(2.0초, 0.6·Wake) ⇒ SleepEst 하향,   R < 0.5초 ⇒ 하한 상향",
+                      "Sleep-time learning:  R ≥ max(2.0 s, 0.6·Wake) ⇒ lower SleepEst,   R < 0.5 s ⇒ raise lower bound"),
+                    L.PF("선제 읽기 시점:  종료 15초 전  또는  유휴 ≥ SleepEst × {0}   [파일당 1회, 절전 방해 없음]",
+                         "Preload trigger:  15 s before end  or  idle ≥ SleepEst × {0}   [once per file, never blocks sleep]",
+                         Plain(m.SleepPreloadRatio)),
+                    L.PF("읽는 크기:  앞부분 {0} MB  (+ MP4·MOV·M4V 끝부분 2 MB)",
+                         "Preload size:  head {0} MB  (+ 2 MB tail for MP4/MOV/M4V)",
+                         m.NextVideoPreloadMb),
+                ];
+            },
+            Vars = [
+                T("초기 절전 예상 시간은 180초예요. 파일당 딱 1회만 읽고 멈추므로 외장하드의 자연스러운 절전을 방해하지 않아요. 크기를 0 MB로 두면 기능을 꺼요.",
+                  "Starts at 180 s default sleep estimate. Reads strictly once per file so the drive can sleep normally afterwards. Set size to 0 MB to disable."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                var (_, sleepDrives, minSleep) = DriveWaits.LearnedSummary();
+                string sizeText = m.NextVideoPreloadMb > 0 ? m.NextVideoPreloadMb + " MB" : T("끔", "off");
+                return L.PF("지금 수치: 시점 비율 {0} · 크기 {1} · 학습된 드라이브 {2}개 (최단 절전 추정 {3}초)",
+                    "Current: ratio {0} · size {1} · learned drives {2} (shortest est. {3} s)",
+                    Plain(m.SleepPreloadRatio), sizeText, sleepDrives, Plain(Math.Round(minSleep)));
+            },
+            Tune = [AppSettings.MathSleepPreloadRatio, AppSettings.MathNextVideoPreloadMb],
+            Links = [(T("원래 설정으로 이동 (하드 깨우기·미리 읽기)", "Go to setting (Wake drive & read-ahead)"), "large.cache", AppSettings.WakeOnMouse.Key)],
+            SearchTags = ["계산식", "수학", "공식", "절전", "외장하드", "선제 읽기", "다음 영상", "스핀다운", "moov", "math", "formula", "sleep", "preload"],
+        });
+
+        // ----- 4. Similar photos & faces -----
+        AddFormula(search, new FormulaSpec {
+            Title = T("비슷한 사진 지문(pHash · 2D DCT)과 해밍 거리", "Similar photos fingerprint (pHash · 2D DCT) & Hamming distance"),
+            About = [
+                T("사진을 32×32 흑백 격자로 줄인 뒤 2차원 코사인 변환(DCT)의 저주파 8×8 성분으로 64비트 지문을 만들고, 두 지문이 몇 비트 다른지(해밍 거리)로 비슷한 사진을 찾아요.",
+                  "Shrinks each photo to a 32×32 grayscale grid, computes low-frequency 8×8 2D DCT into a 64-bit fingerprint, and compares bit differences (Hamming distance)."),
+            ],
+            Formulas = [
+                T("밝기:  Y = 0.299·R + 0.587·G + 0.114·B   (32×32 평균)",
+                  "Luminance:  Y = 0.299·R + 0.587·G + 0.114·B   (32×32 grid)"),
+                T("2D DCT 기저:  c[u, x] = cos((2x + 1) · u · π ÷ 64)   (u = 0..7, x = 0..31)",
+                  "2D DCT basis:  c[u, x] = cos((2x + 1) · u · π ÷ 64)   (u = 0..7, x = 0..31)"),
+                T("해밍 거리:  d = popcount(hash_A XOR hash_B)   [엄격 ≤ 2, 보통 ≤ 4, 느슨 ≤ 6]",
+                  "Hamming distance:  d = popcount(hash_A XOR hash_B)   [strict ≤ 2, normal ≤ 4, loose ≤ 6]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("밝기:  Y = 0.299·R + 0.587·G + 0.114·B   (32×32 평균)",
+                      "Luminance:  Y = 0.299·R + 0.587·G + 0.114·B   (32×32 grid)"),
+                    T("2D DCT 기저:  c[u, x] = cos((2x + 1) · u · π ÷ 64)   (u = 0..7, x = 0..31)",
+                      "2D DCT basis:  c[u, x] = cos((2x + 1) · u · π ÷ 64)   (u = 0..7, x = 0..31)"),
+                    L.PF("해밍 거리:  d = popcount(hash_A XOR hash_B)   [엄격 ≤ {0}, 보통 ≤ {1}, 느슨 ≤ {2}, 단색 표준편차 < {3}]",
+                         "Hamming distance:  d = popcount(hash_A XOR hash_B)   [strict ≤ {0}, normal ≤ {1}, loose ≤ {2}, flat std < {3}]",
+                         m.SimilarStrict, m.SimilarNormal, m.SimilarLoose, Plain(m.SimilarFlatStd)),
+                ];
+            },
+            Vars = [
+                T("표준편차가 기준보다 작은 단색 그림은 지문 정보가 적어 평탄함(flat)으로 표시하고, DC 성분(u=0, v=0)을 뺀 63개 값의 중앙값으로 각 비트를 0/1로 정해요.",
+                  "Nearly flat images below the std-dev threshold are flagged; each bit compares against the median of the 63 AC coefficients."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 엄격 ≤ {0} · 보통 ≤ {1} · 느슨 ≤ {2} · 단색 표준편차 < {3}",
+                    "Current: strict ≤ {0} · normal ≤ {1} · loose ≤ {2} · flat std < {3}",
+                    m.SimilarStrict, m.SimilarNormal, m.SimilarLoose, Plain(m.SimilarFlatStd));
+            },
+            Tune = [AppSettings.MathSimilarStrict, AppSettings.MathSimilarNormal, AppSettings.MathSimilarLoose, AppSettings.MathSimilarFlatStd],
+            Links = [(T("원래 설명으로 이동 (정리하기)", "Go to guide (Tidying up)"), "tidy", null)],
+            SearchTags = ["계산식", "수학", "공식", "비슷한 사진", "pHash", "DCT", "해밍", "코사인", "지문", "math", "formula", "Hamming", "similar"],
+        });
+
+        AddFormula(search, new FormulaSpec {
+            Title = T("얼굴 닮은 정도 — 128차원 코사인 유사도", "Face similarity — 128-D cosine similarity"),
+            About = [
+                T("SFace 모델이 얼굴마다 뽑은 길이 1의 숫자 128개를 내적(코사인 유사도)해 같은 사람인지 묶어요.",
+                  "Computes the dot product (cosine similarity) of two unit-length 128-number SFace vectors to group matching faces."),
+            ],
+            Formulas = [
+                T("유사도 = Σ(i = 1..128) aᵢ · bᵢ   (‖a‖ = ‖b‖ = 1,  1에 가까울수록 같은 사람)",
+                  "Similarity = Σ(i = 1..128) aᵢ · bᵢ   (‖a‖ = ‖b‖ = 1, closer to 1 means more alike)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("유사도 = Σ(i = 1..128) aᵢ · bᵢ ≥ {0}   (‖a‖ = ‖b‖ = 1,  1에 가까울수록 같은 사람)",
+                         "Similarity = Σ(i = 1..128) aᵢ · bᵢ ≥ {0}   (‖a‖ = ‖b‖ = 1, closer to 1 means more alike)",
+                         Plain(m.FaceLikeness)),
+                    L.PF("YuNet 검출:  점수 ≥ {0} · 겹침(IoU) > {1} 중복 제거 · 최소 크기 {2}px",
+                         "YuNet detection:  score ≥ {0} · NMS IoU > {1} · min face {2} px",
+                         Plain(m.FaceMinScore), Plain(m.FaceOverlap), m.FaceMinPx),
+                ];
+            },
+            Vars = [
+                T("얼굴 검출(YuNet)은 640×640 입력에서 점수·겹침·최소 크기 기준을 적용해요. 검출 기준 변경은 다음 얼굴 찾기 실행부터 반영되고, 코사인 유사도 기준은 열려 있는 얼굴 창에도 바로 반영돼요.",
+                  "Face detection (YuNet) applies score, NMS IoU, and minimum size on 640×640 input. Detection settings apply on the next face scan; cosine similarity updates open Face windows immediately."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 최소 신뢰도 {0} · 겹침(IoU) {1} · 최소 크기 {2}px · 코사인 유사도 {3}",
+                    "Current: min score {0} · IoU {1} · min size {2} px · cosine similarity {3}",
+                    Plain(m.FaceMinScore), Plain(m.FaceOverlap), m.FaceMinPx, Plain(m.FaceLikeness));
+            },
+            Tune = [AppSettings.MathFaceMinScore, AppSettings.MathFaceOverlap, AppSettings.MathFaceMinPx, AppSettings.MathFaceLikeness],
+            Links = [(T("원래 설명으로 이동 (정리하기)", "Go to guide (Tidying up)"), "tidy", null)],
+            SearchTags = ["계산식", "수학", "공식", "얼굴", "코사인", "유사도", "내적", "SFace", "YuNet", "math", "formula", "face", "cosine"],
+        });
+
+        AddFormula(search, new FormulaSpec {
+            Title = T("내용 파악 자동 썸네일 장면 점수·상반신 구도", "Auto-thumbnail scene score & upper-body framing"),
+            About = [
+                T("오프닝·엔딩을 피해 지정한 구간을 썸네일 장 수(1~4장)만큼 등분한 뒤, 각 구간 후보 장면의 얼굴(YuNet)·선명도(라플라시안 분산)·밝기 적정성을 계산해 최고 장면을 골라요.",
+                  "Splits the search range into 1–4 equal sections (avoiding intros/outros), scores candidate frames offline with YuNet face detection, Laplacian sharpness, and brightness suitability, and picks the best scene per section."),
+                T("얼굴이 잡히면 현재 칸 모양 비율에 맞춰 머리 위 여백과 상반신(의상)이 자연스럽게 들어오도록 크롭 영역을 자동 계산해요.",
+                  "When a face is detected, computes a normalized crop matching your cell aspect ratio with headroom above and upper-body/outfit room below."),
+            ],
+            Formulas = [
+                T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
+                  "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
+                T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit)",
+                  "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit)"),
+                T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
+                  "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
+                T("최종 점수 (얼굴 있음):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)",
+                  "Total score (with face):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)"),
+                T("최종 점수 (얼굴 없음):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)",
+                  "Total score (no face):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)"),
+                T("상반신 구도:  headTop = y − 0.60·h,   bodyBottom = y + 4.00·h (얼굴 1.0 + 상반신 3.0),   cropW = cropH × (칸비율 ÷ 원본비율)",
+                  "Upper-body crop:  headTop = y − 0.60·h,   bodyBottom = y + 4.00·h (face 1.0 + body 3.0),   cropW = cropH × (cellAspect ÷ srcAspect)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
+                      "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
+                    T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit)",
+                      "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit)"),
+                    T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
+                      "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
+                    L.PF("최종 점수 (얼굴 있음):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ 합 × (0.30 + 0.70·bright)",
+                         "Total score (with face):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ sum × (0.30 + 0.70·bright)",
+                         Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright)),
+                    L.PF("상반신 구도:  headTop = y − {0}·h,   bodyBottom = y + {1}·h   [탐색 구간 {2}%–{3}%]",
+                         "Upper-body crop:  headTop = y − {0}·h,   bodyBottom = y + {1}·h   [search range {2}%–{3}%]",
+                         Plain(m.AutoHeadMargin), Plain(m.AutoBodyBottom), m.AutoRangeStart, m.AutoRangeEnd),
+                ];
+            },
+            Vars = [
+                T("밝기 점수(bright)는 평균 밝기 40~215에서 1.0이며, 25 미만(너무 어두움)이나 235 초과(하얗게 날아감)는 0.2 이하로 크게 감점해요. 얼굴이 없는 풍경 영상도 선명도와 밝기로 자연스럽게 골라요.",
+                  "Brightness score is 1.0 in [40, 215] and drops below 0.2 when mean luminance < 25 or > 235. Videos without faces fall back cleanly to sharpness and brightness."),
+            ],
+            Current = () => {
+                string shape = CoverShapes.Name(AppState.Settings.CellShape);
+                int clipSec = AppState.Settings.Get(AppSettings.ClipSeconds);
+                var m = MathParams.Current;
+                return L.PF("지금 설정: 칸 {0} · {1}초 · 가중치 {2}/{3}/{4} · 여백 {5}/아래 {6} · 구간 {7}%–{8}%",
+                    "Now: cell {0} · {1} s · weights {2}/{3}/{4} · head {5}/body {6} · range {7}%–{8}%",
+                    shape, clipSec, Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright),
+                    Plain(m.AutoHeadMargin), Plain(m.AutoBodyBottom), m.AutoRangeStart, m.AutoRangeEnd);
+            },
+            Tune = [
+                AppSettings.MathAutoWeightFace, AppSettings.MathAutoWeightSharp, AppSettings.MathAutoWeightBright,
+                AppSettings.MathAutoHeadMargin, AppSettings.MathAutoBodyBottom,
+                AppSettings.MathAutoRangeStart, AppSettings.MathAutoRangeEnd,
+            ],
+            Links = [
+                (T("칸 모양 설정으로 이동", "Go to cell shape setting"), "browse.look", AppSettings.TileShape.Key),
+                (T("움직이는 시간 설정", "Moving clip length setting"), "cover.make", AppSettings.ClipSeconds.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "내용 파악", "상반신", "라플라시안", "선명도", "밝기", "YuNet", "구도", "math", "formula", "auto thumbnail", "Laplacian"],
+        });
+
+        AddFormula(search, new FormulaSpec {
+            Title = T("검색 결과 관련도 + 지수 반감기 최신성 가중", "Search relevance + exponential half-life recency weight"),
+            About = [
+                T("앨범창 검색 중 정렬을 [관련도순]으로 고르면, 검색어를 통과한 결과에만 이름·태그 일치 점수와 수정일 기준 지수 반감기 최신성 보너스를 계산해 정렬해요.",
+                  "When [Relevance] sort is chosen during an album search, scores only matched items by name/tag match quality and an exponential half-life recency bonus."),
+            ],
+            Formulas = [
+                T("관련도 점수:  Score = (S_match + S_tag) × (1 + w_recency · 2^(−Δt ÷ H))",
+                  "Relevance score:  Score = (S_match + S_tag) × (1 + w_recency · 2^(−Δt ÷ H))"),
+                T("이름 일치 S_match:  정확 일치 100 > 접두사 70 > 단어 경계 50 > 부분 일치 30",
+                  "Name match S_match:  exact 100 > prefix 70 > word boundary 50 > substring 30"),
+                T("태그 일치 S_tag:  정확 +40 · 접두사/경계 +25 · 부분 +15   [오프라인·날짜 없음은 감쇠항 0]",
+                  "Tag bonus S_tag:  exact +40 · prefix/boundary +25 · substring +15   [offline/no date uses 0 decay]"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("관련도 점수:  Score = (S_match + S_tag) × (1 + {0} · 2^(−Δt ÷ {1}일))",
+                         "Relevance score:  Score = (S_match + S_tag) × (1 + {0} · 2^(−Δt ÷ {1} d))",
+                         Plain(m.SearchRecencyWeight), m.SearchHalfLifeDays),
+                    T("이름 일치:  정확 100 > 접두사 70 > 단어 경계 50 > 부분 30   (+ 태그 보너스 최대 +40)",
+                      "Name match:  exact 100 > prefix 70 > word boundary 50 > substring 30   (+ tag bonus up to +40)"),
+                ];
+            },
+            Vars = [
+                T("Δt는 수정일로부터 지난 일수, H는 최신성 보너스가 절반으로 줄어드는 반감기(일)예요. 전체 목록이 아닌 검색을 통과한 항목에만 계산해 렉이 없어요.",
+                  "Δt is days since last modified and H is the half-life in days. Computed strictly on items that passed search matching so typing stays instant."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 수치: 반감기 H = {0}일 · 최신성 가중치 w_recency = {1}",
+                    "Current: half-life H = {0} days · recency weight w_recency = {1}",
+                    m.SearchHalfLifeDays, Plain(m.SearchRecencyWeight));
+            },
+            Tune = [AppSettings.MathSearchHalfLifeDays, AppSettings.MathSearchRecencyWeight],
+            Links = [(T("원래 설명으로 이동 (파일 둘러보기)", "Go to guide (Browsing files)"), "browse.look", null)],
+            SearchTags = ["계산식", "수학", "공식", "검색", "관련도", "반감기", "최신성", "정렬", "math", "formula", "search", "relevance", "half-life"],
+        });
+    }
+
+    void AddFormula(Section section, FormulaSpec spec) {
+        section.Add(new Part(on => DrawFormula(spec, on), () => [
+            spec.Title,
+            .. spec.About,
+            .. spec.Formulas,
+            .. spec.Vars,
+            .. spec.Tune.SelectMany(d => new[] { d.Title.Now, d.Description?.Now ?? "" }),
+            .. spec.SearchTags,
+        ]));
+    }
+
+    Border DrawFormula(FormulaSpec spec, Page on) {
+        var box = Box(false);
+        var stack = new StackPanel();
+        box.Child = stack;
+        stack.Children.Add(Heading(spec.Title));
+        AddLines(stack, spec.About, 7);
+
+        var eqList = new StackPanel { Spacing = 4 };
+        if (spec.LiveFormulas is { } liveFormulas) {
+            string[] initial = liveFormulas();
+            var eqBlocks = new TextBlock[initial.Length];
+            for (int i = 0; i < initial.Length; i++) {
+                var eq = Marked(Words(initial[i], 13.5, bold: true), initial[i]);
+                eq.LineHeight = 22;
+                eqBlocks[i] = eq;
+                eqList.Children.Add(eq);
+            }
+            on.Updates.Add(() => {
+                string[] next = liveFormulas();
+                for (int i = 0; i < eqBlocks.Length && i < next.Length; i++) {
+                    string text = TextRules.KeepWords(next[i]);
+                    if (eqBlocks[i].Text != text) eqBlocks[i].Text = text;
+                }
+            });
+        } else {
+            foreach (string line in spec.Formulas) {
+                var eq = Marked(Words(line, 13.5, bold: true), line);
+                eq.LineHeight = 22;
+                eqList.Children.Add(eq);
+            }
+        }
+        foreach (string v in spec.Vars) {
+            var note = Rich(v, 12.5, subtle: true);
+            note.Margin = new Thickness(0, 3, 0, 0);
+            eqList.Children.Add(note);
+        }
+        stack.Children.Add(new Border { Classes = { "inset" }, Margin = new Thickness(0, 10, 0, 0), Child = eqList });
+
+        if (spec.Current is { } current) {
+            var nowLine = Words("", 13, bold: true);
+            nowLine.Classes.Add("accent");
+            nowLine.Margin = new Thickness(0, 10, 0, 0);
+            void Refresh() {
+                string text = TextRules.KeepWords(current());
+                if (nowLine.Text != text) nowLine.Text = text;
+            }
+            Refresh();
+            on.Updates.Add(Refresh);
+            stack.Children.Add(nowLine);
+        }
+
+        if (spec.Tune.Length > 0) stack.Children.Add(BuildTunePanel(spec.Tune, on));
+
+        if (spec.Extra is { } extra) stack.Children.Add(extra(on));
+
+        if (spec.Links.Length > 0) {
+            var row = new WrapPanel { ItemSpacing = 8, LineSpacing = 8, Margin = new Thickness(0, 10, 0, 0) };
+            foreach (var (label, sectionId, settingId) in spec.Links)
+                row.Children.Add(Press(label + "  ›", () => Go(sectionId, settingId)));
+            stack.Children.Add(row);
+        }
+        return box;
+    }
+
+    Control BuildTunePanel(SettingDef[] defs, Page on) {
+        var rows = new StackPanel { Spacing = 8 };
+        foreach (var def in defs) {
+            if (def is DecimalSetting dec) rows.Children.Add(BuildDecimalRow(dec, on));
+            else if (def is NumberSetting num) rows.Children.Add(BuildNumberRow(num, on));
+        }
+
+        var resetBtn = new Button {
+            Classes = { "plain" },
+            Content = T("이 식 기본값으로 되돌리기", "Reset this formula to defaults"),
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        resetBtn.Click += (_, _) => {
+            foreach (var def in defs) AppState.Change(def, def.DefaultText);
+        };
+        void RefreshReset() => resetBtn.IsEnabled = defs.Any(d => AppState.Settings.IsChanged(d));
+        RefreshReset();
+        on.Updates.Add(RefreshReset);
+        rows.Children.Add(resetBtn);
+
+        var panel = new Border {
+            Classes = { "inset" },
+            Margin = new Thickness(0, 8, 0, 0),
+            IsVisible = false,
+            Child = rows,
+        };
+
+        string closedLabel = T("수치 조정 ▾", "Tune numbers ▾");
+        string openLabel = T("수치 조정 ▴", "Tune numbers ▴");
+        var toggle = new Button {
+            Classes = { "plain" },
+            Content = closedLabel,
+            HorizontalAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 10, 0, 0),
+        };
+        toggle.Click += (_, _) => {
+            bool open = !panel.IsVisible;
+            panel.IsVisible = open;
+            toggle.Content = open ? openLabel : closedLabel;
+            toggle.Classes.Set("chosen", open);
+        };
+        return new StackPanel { Children = { toggle, panel } };
+    }
+
+    Control BuildDecimalRow(DecimalSetting def, Page on) {
+        string unit = def.Unit?.Now ?? "";
+        string unitPart = unit.Length > 0 ? " " + unit : "";
+        string rangeHint = L.PF("기본 {0}{2} · 범위 {1}–{3}", "default {0}{2} · range {1}–{3}",
+            def.WriteValue(def.Default), def.WriteValue(def.Min), unitPart, def.WriteValue(def.Max));
+
+        var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(Words(def.Title.Now, 13, bold: true));
+        if (def.Description is { } desc) left.Children.Add(Words(desc.Now, 12, subtle: true));
+        left.Children.Add(Words(rangeHint, 11.5, subtle: true));
+
+        var box = new TextBox {
+            Classes = { "number" },
+            MinWidth = 68, Width = 68, MinHeight = 28,
+            Padding = new Thickness(7, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Text = def.WriteValue(AppState.Settings.Get(def)),
+        };
+        void Commit() {
+            string raw = (box.Text ?? "").Trim().Replace(',', '.');
+            if (double.TryParse(raw, NumberStyles.Float, CultureInfo.InvariantCulture, out double v) && double.IsFinite(v))
+                AppState.Change(def, v);
+            box.Text = def.WriteValue(AppState.Settings.Get(def));
+        }
+        box.KeyDown += (_, e) => {
+            if (e.Key == Key.Enter) { Commit(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { box.Text = def.WriteValue(AppState.Settings.Get(def)); e.Handled = true; }
+        };
+        box.LostFocus += (_, _) => Commit();
+
+        var minus = new Button { Classes = { "plain" }, Content = "−", MinWidth = 28, MinHeight = 28, Padding = new Thickness(6, 2), VerticalAlignment = VerticalAlignment.Center };
+        var plus = new Button { Classes = { "plain" }, Content = "+", MinWidth = 28, MinHeight = 28, Padding = new Thickness(6, 2), VerticalAlignment = VerticalAlignment.Center };
+        minus.Click += (_, _) => AppState.Change(def, AppState.Settings.Get(def) - def.Step);
+        plus.Click += (_, _) => AppState.Change(def, AppState.Settings.Get(def) + def.Step);
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        right.Children.Add(minus);
+        right.Children.Add(box);
+        right.Children.Add(plus);
+        if (unit.Length > 0) {
+            var u = Words(unit, 12.5, subtle: true);
+            u.VerticalAlignment = VerticalAlignment.Center;
+            u.Margin = new Thickness(2, 0, 0, 0);
+            right.Children.Add(u);
+        }
+
+        on.Updates.Add(() => {
+            if (!box.IsFocused) {
+                string text = def.WriteValue(AppState.Settings.Get(def));
+                if (box.Text != text) box.Text = text;
+            }
+        });
+
+        var grid = new Avalonia.Controls.Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Avalonia.Controls.Grid.SetColumn(left, 0);
+        Avalonia.Controls.Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+
+    Control BuildNumberRow(NumberSetting def, Page on) {
+        string unit = def.Unit?.Now ?? "";
+        string unitPart = unit.Length > 0 ? " " + unit : "";
+        string rangeHint = L.PF("기본 {0}{2} · 범위 {1}–{3}", "default {0}{2} · range {1}–{3}",
+            def.Default, def.Min, unitPart, def.Max);
+
+        var left = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Center };
+        left.Children.Add(Words(def.Title.Now, 13, bold: true));
+        if (def.Description is { } desc) left.Children.Add(Words(desc.Now, 12, subtle: true));
+        left.Children.Add(Words(rangeHint, 11.5, subtle: true));
+
+        var box = new TextBox {
+            Classes = { "number" },
+            MinWidth = 68, Width = 68, MinHeight = 28,
+            Padding = new Thickness(7, 3),
+            VerticalAlignment = VerticalAlignment.Center,
+            Text = AppState.Settings.Get(def).ToString(CultureInfo.InvariantCulture),
+        };
+        void Commit() {
+            string raw = (box.Text ?? "").Trim();
+            if (int.TryParse(raw, NumberStyles.Integer, CultureInfo.InvariantCulture, out int v))
+                AppState.Change(def, v);
+            box.Text = AppState.Settings.Get(def).ToString(CultureInfo.InvariantCulture);
+        }
+        box.KeyDown += (_, e) => {
+            if (e.Key == Key.Enter) { Commit(); e.Handled = true; }
+            else if (e.Key == Key.Escape) { box.Text = AppState.Settings.Get(def).ToString(CultureInfo.InvariantCulture); e.Handled = true; }
+        };
+        box.LostFocus += (_, _) => Commit();
+
+        var minus = new Button { Classes = { "plain" }, Content = "−", MinWidth = 28, MinHeight = 28, Padding = new Thickness(6, 2), VerticalAlignment = VerticalAlignment.Center };
+        var plus = new Button { Classes = { "plain" }, Content = "+", MinWidth = 28, MinHeight = 28, Padding = new Thickness(6, 2), VerticalAlignment = VerticalAlignment.Center };
+        minus.Click += (_, _) => AppState.Change(def, AppState.Settings.Get(def) - def.Step);
+        plus.Click += (_, _) => AppState.Change(def, AppState.Settings.Get(def) + def.Step);
+
+        var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(12, 0, 0, 0) };
+        right.Children.Add(minus);
+        right.Children.Add(box);
+        right.Children.Add(plus);
+        if (unit.Length > 0) {
+            var u = Words(unit, 12.5, subtle: true);
+            u.VerticalAlignment = VerticalAlignment.Center;
+            u.Margin = new Thickness(2, 0, 0, 0);
+            right.Children.Add(u);
+        }
+
+        on.Updates.Add(() => {
+            if (!box.IsFocused) {
+                string text = AppState.Settings.Get(def).ToString(CultureInfo.InvariantCulture);
+                if (box.Text != text) box.Text = text;
+            }
+        });
+
+        var grid = new Avalonia.Controls.Grid { ColumnDefinitions = new ColumnDefinitions("*,Auto") };
+        Avalonia.Controls.Grid.SetColumn(left, 0);
+        Avalonia.Controls.Grid.SetColumn(right, 1);
+        grid.Children.Add(left);
+        grid.Children.Add(right);
+        return grid;
+    }
+}

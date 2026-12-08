@@ -1,0 +1,4 @@
+LIBRARY AlbumPlayerMenu
+EXPORTS
+    DllGetClassObject PRIVATE
+    DllCanUnloadNow   PRIVATE
