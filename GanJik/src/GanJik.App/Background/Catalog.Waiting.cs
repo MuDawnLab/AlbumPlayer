@@ -155,10 +155,10 @@ public sealed partial class Catalog {
         if (p[0] == "edit") { ResumeEdit(p, item); return; }
         if (p[0] == "parts") { ResumeParts(p, item); return; }
         if (p[0] == "join") { ResumeJoin(p); return; }
-        if (p[0] == "autocover" && p.Length == 5) {
+        if (p[0] == "autocover" && p.Length is 5 or 6) {
             string source = Unesc(p[2]);
             if (source.Length == 0 || !int.TryParse(p[3], NumberStyles.None, Inv, out int count)) return;
-            QueueAutoCoverOne(source, count, p[4] == "1", item, kept: true);
+            QueueAutoCoverOne(source, count, p[4] == "1", item, kept: true, straight: p.Length == 6 && p[5] == "1");
             return;
         }
         if (p[0] == "cut" && p.Length == 6) {

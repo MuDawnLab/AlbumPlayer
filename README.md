@@ -32,12 +32,14 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 ### 관리와 썸네일
 - **개수 제한 없는 썸네일**: 파일을 보관하는 이유를 한눈에 볼 수 있는 장면 썸네일을 한 파일당 원하는 만큼 만들 수 있습니다. 마우스를 올리면 그 장면부터 움직이고, 클릭하면 그 시점부터 바로 재생됩니다.
 - **보정·구도 연동**: 썸네일을 만들 때 적용한 색 보정, 회전, 확대가 원본 파일을 재생할 때도 그대로 적용되도록 할 수 있습니다.
-- **오프라인 자동 썸네일**: 영상 여러 개나 폴더를 오른쪽 클릭해 오프라인으로 내용 파악용 자동 썸네일(1–4장)을 한꺼번에 만들 수 있습니다.
+- **오프라인 자동 썸네일**: 영상이나 폴더를 오른쪽 클릭해 내용 파악용 자동 썸네일(1–4장)을 오프라인으로 만들 수 있습니다. 영상을 한 번에 훑어 장면을 나누고, 오래 나오는 장면과 서로 다른 장면, 자주 나오는 인물을 먼저 고릅니다. 가로로 긴 영상은 칸 1–3개 모양에 맞춰 중요한 곳을 자르고, 고른 영상은 묻지 않고 바로 만듭니다.
 - **태그 · 얼굴 찾기 · 비슷한 사진 정리**: 태그와 메모, 오프라인 얼굴 모델(YuNet + SFace) 기반 얼굴 찾기, 비슷한 사진 묶어 정리하기를 지원합니다.
+- **기록 백업 · 복원**: 썸네일·태그·추가한 폴더·설정을 `.zip` 파일 하나로 백업할 수 있습니다. 복원할 때는 지금 기록과 합치거나 백업 시점으로 통째로 되돌릴 수 있습니다.
+- **탐색기에서 바로 열기**: 처음 켤 때 탐색기 오른쪽 클릭 메뉴에 [앨범 플레이어로 열기]가 들어가고, 사진·영상의 [연결 프로그램] 목록에도 들어갑니다. 기본 앱은 바꾸지 않으며, 탐색기 메뉴는 설정에서 끌 수 있습니다.
 
 ### 재생과 구형 기기 최적화
 - **구형 기기 기준 설계**: 테스트 기기는 i5-8세대, 8GB 메모리, 내장 그래픽 노트북입니다. 이러한 환경에서도 동영상 여러 개를 동시에 재생하면서 쾌적하게 사용할 수 있게 만들었습니다.
-- **4K·AV1 재생과 [렉 줄이기]**: 구형 기기에서 4K나 AV1 영상이 버벅일 때 재생바의 [렉 줄이기] 버튼 한 번으로 완화 설정을 자동 적용할 수 있으며, 재생이 어려운 파일은 변환 사본이 대신 재생되게 할 수 있습니다.
+- **4K·AV1 재생과 [렉 줄이기]**: 구형 기기에서 4K나 AV1 영상이 버벅이면 재생바 위 구석에 작은 창이 뜨고, 그 창이나 오른쪽 클릭 조작 창의 [렉 줄이기] 한 번으로 완화 설정을 자동 적용할 수 있으며, 재생이 어려운 파일은 변환 사본이 대신 재생되게 할 수 있습니다.
 - **다른 작업 중 렉 완화 · 소리 싱크**: AI 코딩 등 다른 프로그램을 돌리면서 동영상을 볼 때 렉을 줄이는 설정과, 재생 중 어긋난 소리 싱크를 뷰어 안에서 바로 맞추는 기능을 제공합니다.
 - **다중 창 자원 배분**: 창을 여러 개 띄워 재생할 때 그래픽 카드(GPU) 부하와 미리 읽기 메모리를 창별로 자동 배분합니다.
 
@@ -46,6 +48,7 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - **동영상 구간 편집**: 필요 없는 부분을 삭제하거나 원하는 구간만 골라 이어 붙일 수 있습니다.
 - **사진 자르기 · 움짤 만들기**: 사진 자르기와 동영상 구간 움짤(GIF, WebP, MP4) 만들기를 지원합니다.
 - **5가지 밝기와 색 보정**: 5가지 밝기 방식과 밝은 곳·어두운 곳, 생동감·대비·채도·선명하게를 조절하고, 보정을 적용한 새 파일로 저장할 수 있습니다.
+- **가장 선명한 장면 · 겹쳐 저장**: 동영상에서 가장 선명한 장면을 찾아 옮기거나, 앞뒤 여러 장면을 겹쳐 노이즈가 적은 사진 한 장으로 저장할 수 있습니다.
 
 ### 선택적 AI 기능 (무료 로컬 모델 · 외부 연결)
 기본값은 모두 꺼짐(오프라인)이며, 원할 때만 필요한 기능을 선택해 사용할 수 있습니다.
@@ -55,12 +58,12 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - **외부 화질 높이기 · 글자 지우기 API**: 클라우드 처리가 필요할 때만 fal.ai, Replicate 또는 연결해 둔 OpenAI·Gemini 키를 선택할 수 있으며, 실행 전 전송 내용과 예상 비용 안내를 먼저 보여 줍니다.
 
 ### 여러 외장하드와 검색
-- **통합 대기열**: 여러 드라이브에 걸친 파일 이동·복사·인코딩 작업을 하나의 대기열로 관리하며, 일시정지할 수 있습니다.
+- **통합 대기열**: 여러 드라이브에 걸친 파일 이동·복사·인코딩 작업을 하나의 대기열로 관리하며, 일시정지할 수 있습니다. 언제·얼마나 빨리 만들지와 하드 식히기는 설정의 '대기열' 장에서 한곳에 정할 수 있습니다.
 - **외장하드 편의 기능**: 실제 드라이브 위치를 확인하는 반짝거리기, 안전한 연결 끊기, 대용량 이동 시 드라이브 발열을 줄이는 속도 조절을 지원합니다.
 - **잠든 하드를 깨우지 않는 검색**: 절전 상태인 외장하드를 깨우지 않고 기록된 목록에서 검색할 수 있으며, 검색 범위(현재 폴더 · 하위 폴더 · 전체)를 선택할 수 있습니다.
 
 ### 공개된 계산식과 자유로운 설정
-- **24개 계산식 공개 및 수치 조정**: 밝기·색 보정, 동적 해상도, 다중 창 GPU·메모리 배분, 썸네일 캐시, 외장하드 대기·냉각, 검색 관련도 등 앱 내부 계산식 24개를 설정창의 [계산식] 항목에 모두 공개하며, 수치를 직접 조정할 수 있습니다.
+- **32개 계산식 공개 및 수치 조정**: 밝기·색 보정, 동적 해상도, 다중 창 GPU·메모리 배분, 썸네일 캐시, 외장하드 대기·냉각, 검색 관련도, 자동 썸네일 고르기·자르기 등 앱 내부 계산식 32개를 설정창의 [계산식] 항목에 모두 공개하며, 수치를 직접 조정할 수 있습니다.
 - **단축키와 숫자 직접 입력**: 모든 단축키를 변경할 수 있고 한 동작에 여러 단축키를 지정할 수 있습니다. 설정값은 불필요한 상·하한 없이 숫자를 직접 입력할 수 있으며, 부작용이 있는 경우 안내만 합니다.
 - **5개 언어와 AI용 사용법 문서**: 한국어, English, 日本語, 简体中文, 繁體中文을 지원하며, 앱 사용법 전체를 정리한 AI용 마크다운 문서(`docs/앨범 플레이어 사용법 (AI용).md`, `.en.md`)를 함께 제공합니다.
 
@@ -104,7 +107,7 @@ GitHub 배포판에는 유료 코드 서명이 없어 처음 실행할 때 Windo
 
 ### 완전히 지우기
 - **설치판**: Windows [설정] › [앱] › [설치된 앱]에서 **Album Player**를 제거합니다. 프로그램 파일과 등록한 파일 연결·탐색기 메뉴가 함께 정리됩니다.
-- **무설치 ZIP**: 파일 연결이나 탐색기 메뉴를 켰다면 앱 폴더를 지우기 전에 `AlbumPlayer.exe`를 `Shift + 오른쪽 클릭` → [경로로 복사]한 뒤 `Win + R`에 붙여 넣고 뒤에 ` --unregister-video`를 붙여 실행해 등록을 해제합니다. 그다음 앱 폴더와 바로 가기를 지웁니다.
+- **무설치 ZIP**: 탐색기 오른쪽 클릭 메뉴와 [연결 프로그램] 목록 등록은 앱을 처음 켤 때 저절로 되어서 앱 폴더만 지우면 남습니다. 앱 폴더를 지우기 전에 `AlbumPlayer.exe`를 `Shift + 오른쪽 클릭` → [경로로 복사]한 뒤 `Win + R`에 붙여 넣고 뒤에 ` --unregister-video`를 붙여 실행하면 탐색기 메뉴, [연결 프로그램] 목록, 파일 연결 등록이 함께 지워집니다. 그다음 앱 폴더와 바로 가기를 지웁니다.
 - 썸네일과 태그까지 지우려면 `%LOCALAPPDATA%\AlbumPlayer` 폴더를 지웁니다. 나중에 Microsoft Store 판으로 옮길 생각이면 남겨 두어야 합니다.
 
 ### Microsoft Store 판으로 옮길 때
@@ -206,12 +209,14 @@ The formulas used in the app can be viewed inside the app, and their values can 
 ### Organization & Thumbnails
 - **Unlimited thumbnails**: Create as many scene thumbnails per file as you want so you can see at a glance why you kept it. Hover to preview motion from that scene, and click to start playback from that exact point.
 - **Linked adjustments & framing**: Color adjustments, rotation, and zoom applied when creating a thumbnail can also carry over automatically when playing the original file.
-- **Offline auto-thumbnails**: Right-click multiple videos or a folder to generate 1–4 overview thumbnails per video completely offline.
+- **Offline auto-thumbnails**: Right-click videos or a folder to generate 1–4 overview thumbnails per video completely offline. The app reads each video in one pass, splits it into scenes, and favors long-running scenes, scenes that differ from each other, and the person who appears most. Wide videos are cropped around the important area to fit 1–3 tiles, and selected videos start right away without a prompt.
 - **Tags · Face search · Similar photo cleanup**: Supports tags and notes, offline face search (YuNet + SFace), and grouping similar photos for cleanup.
+- **Record backup & restore**: Back up thumbnails, tags, added folders and settings to a single `.zip` file. When restoring, you can merge with your current records or roll everything back to the backup.
+- **Open from File Explorer**: On first launch, [Open with Album Player] is added to File Explorer's right-click menu, and the app joins the [Open with] list for photos and videos. Your default apps are not changed, and the Explorer menu can be turned off in Settings.
 
 ### Playback & Older Hardware Optimization
 - **Designed around older hardware**: The test machine is an 8th-gen Intel i5 laptop with 8 GB of RAM and integrated graphics. The app is built to stay responsive on this hardware even while playing multiple videos at once.
-- **4K & AV1 playback with [Reduce lag]**: When 4K or AV1 playback stutters on older hardware, one click on [Reduce lag] on the playback bar applies mitigation settings automatically. For hard-to-decode files, you can also play a transcoded copy in place of the original.
+- **4K & AV1 playback with [Reduce lag]**: When 4K or AV1 playback stutters on older hardware, a small notice appears above the playback bar, and one click on [Reduce lag] there or in the right-click controls applies mitigation settings automatically. For hard-to-decode files, you can also play a transcoded copy in place of the original.
 - **Background workload mitigation & audio sync**: Includes settings to avoid stuttering while running other programs such as AI coding tools, plus in-viewer audio sync adjustment when sound drifts during playback.
 - **Multi-window resource allocation**: Automatically balances GPU load and read-ahead memory across windows when multiple viewers are open.
 
@@ -220,6 +225,7 @@ Edit in a few seconds while viewing a file, without switching to another window.
 - **Video segment editing**: Remove unwanted parts or select multiple segments and join them into one file.
 - **Photo cropping & animated clips**: Crop photos and export video segments as animated GIF, WebP, or MP4 clips.
 - **Five brightness modes & color adjustments**: Adjust 5 brightness modes along with highlights, shadows, vibrance, contrast, saturation, and sharpness, and save a new file with the adjustments applied.
+- **Sharpest frame & multi-frame stack**: Find the sharpest frame in a video and jump to it, or stack several nearby frames into one low-noise photo.
 
 ### Optional AI Features (Free Local Models & External Connections)
 All AI features are off by default (offline). You can enable only the parts you want to use.
@@ -229,12 +235,12 @@ All AI features are off by default (offline). You can enable only the parts you 
 - **External upscale & erase APIs**: When cloud processing is needed, you can select fal.ai, Replicate, or your saved OpenAI/Gemini key. Before running, the app shows what will be sent and an estimated cost notice.
 
 ### Multiple External Drives & Search
-- **Unified queue**: Manage file moves, copies, and encoding across multiple drives in a single pausable queue.
+- **Unified queue**: Manage file moves, copies, and encoding across multiple drives in a single pausable queue. When and how fast to make files, along with drive cooling, are set in one place on the Queue page in Settings.
 - **External drive tools**: Blink an external drive to identify its physical unit, disconnect safely, and throttle large transfers to reduce drive heat.
 - **Search without waking sleeping drives**: Search recorded listings without waking drives in sleep mode, and choose the search scope (current folder · subfolders · everything).
 
 ### Open Formulas & Flexible Settings
-- **24 open formulas with numeric tuning**: All 24 internal formulas (brightness and color adjustment, dynamic resolution, multi-window GPU and memory allocation, thumbnail caching, external drive sleep and cooling, search relevance, and more) are shown under [Formulas] in Settings and can be tuned directly.
+- **32 open formulas with numeric tuning**: All 32 internal formulas (brightness and color adjustment, dynamic resolution, multi-window GPU and memory allocation, thumbnail caching, external drive sleep and cooling, search relevance, choosing and cropping automatic thumbnails, and more) are shown under [Formulas] in Settings and can be tuned directly.
 - **Custom shortcuts & direct numeric input**: Every shortcut can be customized, and multiple shortcuts can be assigned to one action. Numeric settings accept direct input without artificial caps and simply note possible side effects.
 - **5 languages & AI usage guides**: Supports 한국어, English, 日本語, 简体中文, and 繁體中文, and ships with complete Markdown usage guides written for AI assistants (`docs/앨범 플레이어 사용법 (AI용).md`, `.en.md`).
 
@@ -278,7 +284,7 @@ Click [More info] and then click the [Run anyway] button that appears below. On 
 
 ### Uninstalling completely
 - **Installer version**: Open Windows [Settings] › [Apps] › [Installed apps] and uninstall **Album Player**. Program files along with any registered file associations and Explorer menu entries are cleaned up automatically.
-- **Portable ZIP**: If you enabled file associations or the Explorer context menu, before deleting the app folder hold `Shift`, right-click `AlbumPlayer.exe`, choose [Copy as path], press `Win + R`, paste, append ` --unregister-video`, and press Enter. Then delete the app folder and shortcuts.
+- **Portable ZIP**: The Explorer context menu and the [Open with] list entry are added when the app first starts, so deleting only the app folder leaves them behind. Before deleting the app folder, hold `Shift`, right-click `AlbumPlayer.exe`, choose [Copy as path], press `Win + R`, paste, append ` --unregister-video`, and press Enter; this removes the Explorer menu, the [Open with] entry and any file associations. Then delete the app folder and shortcuts.
 - To also remove thumbnails and tags, delete `%LOCALAPPDATA%\AlbumPlayer`. Keep this folder if you plan to move to the Microsoft Store version later.
 
 ### Moving to the Microsoft Store version

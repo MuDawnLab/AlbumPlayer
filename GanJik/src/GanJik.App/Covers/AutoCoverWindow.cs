@@ -12,15 +12,15 @@ using GanJik.Core;
 namespace GanJik.App.Covers;
 
 /// <summary>
-/// Simple popup for [내용 파악 도와주는 자동 썸네일 만들기]:
-/// shows target video count, thumbnails per video (1–4 buttons + number box),
-/// existing-thumbnail handling (skip / add), moving-thumbnail note, and queues onto MakeLine.
+/// The window asked for [내용 파악 도와주는 자동 썸네일 만들기] on a whole folder (chosen videos are made at once, unasked):
+/// shows target video count, thumbnails per video (1–4 buttons + number box, starting at the setting),
+/// existing-thumbnail handling (skip / add), moving-thumbnail note, and [Make now] or [Add to queue].
 /// </summary>
 public sealed class AutoCoverWindow : AskingWindow {
     readonly TextBlock targetLine;
     readonly TextBox countBox;
     readonly Button[] countButtons = new Button[4];
-    readonly Button skipButton, addButton, enqueueButton;
+    readonly Button skipButton, addButton, enqueueButton, nowButton;
 
     IReadOnlyList<string> videos = [];
     int count = 1;
@@ -28,7 +28,7 @@ public sealed class AutoCoverWindow : AskingWindow {
     bool syncingBox;
     bool closed;
 
-    public (IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting)? Chosen { get; private set; }
+    public (IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting, bool Straight)? Chosen { get; private set; }
 
     AutoCoverWindow(IReadOnlyList<string>? initialVideos, string? folderPath, Catalog catalog) : base(CoverTexts.AutoMenu, 470) {
         Closed += (_, _) => closed = true;
@@ -86,25 +86,28 @@ public sealed class AutoCoverWindow : AskingWindow {
 
         // 4. Actions
         Action(WorkTexts.Cancel.Now, Close);
-        enqueueButton = Action(CoverTexts.AutoEnqueue.Now, () => {
-            if (videos.Count == 0) return;
-            Chosen = (videos, count, skipExisting);
-            Close();
-        }, main: true);
+        enqueueButton = Action(CoverTexts.AutoEnqueue.Now, () => Choose(straight: false));
+        nowButton = Action(CoverTexts.AutoMakeNow.Now, () => Choose(straight: true), main: true);
         Finish();
 
-        SetCount(1);
+        SetCount(AppState.Settings.Get(AppSettings.AutoCoverCount));
         SetSkip(true);
 
         if (initialVideos != null) {
             videos = initialVideos;
             targetLine.Text = TextRules.KeepWords(CoverTexts.AutoTargetVideos.Format(videos.Count));
-            enqueueButton.IsEnabled = videos.Count > 0;
+            enqueueButton.IsEnabled = nowButton.IsEnabled = videos.Count > 0;
         } else if (folderPath != null) {
             targetLine.Text = TextRules.KeepWords(CoverTexts.AutoScanning.Now);
-            enqueueButton.IsEnabled = false;
+            enqueueButton.IsEnabled = nowButton.IsEnabled = false;
             _ = ScanFolderAsync(folderPath, catalog);
         }
+    }
+
+    void Choose(bool straight) {
+        if (videos.Count == 0) return;
+        Chosen = (videos, count, skipExisting, straight);
+        Close();
     }
 
     async Task ScanFolderAsync(string folderPath, Catalog catalog) {
@@ -130,7 +133,7 @@ public sealed class AutoCoverWindow : AskingWindow {
             targetLine.Text = TextRules.KeepWords(found.Count > 0
                 ? CoverTexts.AutoTargetFolder.Format(name, found.Count)
                 : CoverTexts.AutoNoVideos.Now);
-            enqueueButton.IsEnabled = found.Count > 0;
+            enqueueButton.IsEnabled = nowButton.IsEnabled = found.Count > 0;
         });
     }
 
@@ -153,14 +156,7 @@ public sealed class AutoCoverWindow : AskingWindow {
         addButton.Classes.Set("chosen", !skip);
     }
 
-    public static async Task<(IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting)?> AskForVideos(
-        Window owner, Catalog catalog, IReadOnlyList<string> videos) {
-        var dialog = new AutoCoverWindow(videos, null, catalog);
-        await dialog.ShowDialog(owner);
-        return dialog.Chosen;
-    }
-
-    public static async Task<(IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting)?> AskForFolder(
+    public static async Task<(IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting, bool Straight)?> AskForFolder(
         Window owner, Catalog catalog, string folderPath) {
         var dialog = new AutoCoverWindow(null, folderPath, catalog);
         await dialog.ShowDialog(owner);

@@ -25,8 +25,8 @@ public static class AppInfo {
     /// <summary>The application's own records folder name under %LOCALAPPDATA%.</summary>
     public const string DataName = "AlbumPlayer";
     public const string NameKo = "앨범 플레이어";
-    /// <summary>The one version number. A release on GitHub is tagged "v" and this ("v1.0.3").</summary>
-    public const string Version = "1.0.3";
+    /// <summary>The one version number. A release on GitHub is tagged "v" and this ("v1.0.4").</summary>
+    public const string Version = "1.0.4";
     public const string Maker = "Mu Dawn Lab";
 
     /// <summary>

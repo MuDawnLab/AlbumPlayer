@@ -129,14 +129,15 @@ public sealed partial class ViewerEngine {
                 : !SourceLineShown ? 0 : hot == OsdHit.Offer || pressed == OsdHit.Offer ? 1 : barVisible ? 0.78 : 0.78 * Math.Clamp(1 - (Now - sourceLineUntil) / 250, 0, 1),
             AreaAvailable = area.Available, AreaEditing = area.Editing, AreaEnlarged = enlargedArea != null, BoxReady = BoxReady, CutCan = CutCanNow,
             AreaCorners = corners, AreaShapeName = shown != null && area.Dragging ? CoverShapes.Name(shown.Aspect(uprightAspect)) : "", AreaHandles = handles, AreaHot = hotEdges, AreaThirds = drag == Drag.Frame || area.Dragging, AreaDoneAt = doneAt, AreaRow = row,
-            CutLabel = CutLabel(), CutKey = CutKeyNow(), PartButtons = PartButtonsShown, PartReady = PartReady, DiscardKey = discardKey, KeepPartKey = keepPartKey,
+            CutLabel = CutLabel(), CutPhoto = IsPhotoCut, CutKey = CutKeyNow(), PartButtons = PartButtonsShown, PartReady = PartReady, DiscardKey = discardKey, KeepPartKey = keepPartKey,
             Picked = VideoOnScreen ? pickedParts.ToArray() : [],
             Styles = StyleRowNow(), HotStyle = hot == OsdHit.StyleChoice ? hotStyle : -1,
             Spots = spots.Editing && view is { } over ? SpotLook.Of(spots, over) : [],
             LevelLine = drag == Drag.Level ? (levelFrom, levelTo) : null, LevelHint = leveling ? ViewerTexts.LevelHint.Now : "",
             AreaBright = bright, CoverSaves = cover is { Start.Existing: true }, CoverOpen = cover != null,
             PreviewMs = previewMs, PreviewX = pointer.X, PreviewPicture = previewShown,
-            ShowLagFix = VideoOnScreen && !isImage && LagFixActive && host.Settings().Get(AppSettings.LagAutoHint),
+            PreviewCoverLeft = previewCoverLeft, PreviewCoverRight = previewCoverRight,
+            ShowLagFix = LagHintShown,
         };
     }
 
@@ -174,7 +175,7 @@ public sealed partial class ViewerEngine {
         OsdHit.RemoveSave => PartButtonTip(CutTexts.KeepPartTip(host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin)) + KeyNote("cutPart"),
         OsdHit.PickPart => PartButtonTip(EditTexts.PickTip),
         OsdHit.PickedList => EditTexts.PickedListTip.Now,
-        OsdHit.LagFix => ViewerTexts.LagFixTip.Now,
+        OsdHit.LagFix => ViewerTexts.LagFixTip.Now, OsdHit.LagHintClose => ViewerTexts.LagHintCloseTip.Now,
         OsdHit.JoinPicked => EditTexts.JoinPickedTip(pickedParts.Count, PartReady, host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin).Now,
         OsdHit.SetCover => (BoxReady ? CoverTexts.SetBoxNowTip : CoverTexts.SetNowTip).Now,
         OsdHit.Album => ViewerTexts.TipAlbum.Now, OsdHit.Controls => ViewerTexts.TipControls.Now, OsdHit.Close => ViewerTexts.TipClose.Now + KeyNote("close"),
@@ -530,7 +531,9 @@ public sealed partial class ViewerEngine {
             case OsdHit.RemoveSave: CutPart(); break;
             case OsdHit.PickPart: PickPart(); break;
             case OsdHit.PickedList: AskAt(ViewerAsk.PickedParts, layout.Of(OsdHit.PickedList)); break;
-            case OsdHit.LagFix: AskAt(ViewerAsk.LagFix, layout.Of(OsdHit.LagFix)); break;
+            // (Used, the small window has done its part for this file; the controls window still has [Reduce lag].)
+            case OsdHit.LagFix: AskAt(ViewerAsk.LagFix, layout.Of(OsdHit.LagFix)); lagHintClosed = true; break;
+            case OsdHit.LagHintClose: lagHintClosed = true; break;
             case OsdHit.JoinPicked: JoinPickedNow(); break;
             case OsdHit.StyleChoice: StyleClicked(p); break;
             case OsdHit.CoverWindow: Asked?.Invoke(new ViewerRequest(ViewerAsk.CoverWindow)); break;

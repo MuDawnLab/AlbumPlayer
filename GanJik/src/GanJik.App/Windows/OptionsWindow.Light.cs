@@ -2,9 +2,11 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Layout;
+using Avalonia.Threading;
 using GanJik.App.Shell;
 using GanJik.App.Viewer;
 using GanJik.Core;
+using GanJik.Windows;
 
 namespace GanJik.App.Windows;
 
@@ -62,14 +64,34 @@ public sealed partial class OptionsWindow {
         return new StackPanel { Children = { row, last } };
     }
 
-    // [Ask my AI]: what it does, and the button.
+    // [Ask my AI]: what it does, and the button. While an AI is connected the panel asks it inside the app, so the words
+    // say that instead of copying and pasting; they turn back when the connection goes.
     static Control AskAiCard() {
         var box = Box(false);
         var stack = new StackPanel { Spacing = 8 };
         box.Child = stack;
         stack.Children.Add(Heading(AskAiTexts.Ask.Now));
-        stack.Children.Add(Marked(Words(AskAiTexts.About.Now, 14), AskAiTexts.About.Now));
+        static LocalText AboutNow() => AiClient.IsReady(AppState.Settings, AppState.Paths) ? AskAiTexts.AboutConnected : AskAiTexts.About;
+        var shown = AboutNow();
+        var about = Marked(Words(shown.Now, 14), shown.Now);
+        stack.Children.Add(about);
         stack.Children.Add(new AskAiPanel(small: false));
+        void Follow() => Dispatcher.UIThread.Post(() => {
+            var now = AboutNow();
+            if (now == shown) return;
+            shown = now;
+            about.Inlines?.Clear();
+            about.Text = TextRules.KeepWords(now.Now);
+        });
+        box.AttachedToVisualTree += (_, _) => {
+            AppState.SettingsChanged += Follow;
+            AiConnectionNotice.Changed += Follow;
+            Follow();
+        };
+        box.DetachedFromVisualTree += (_, _) => {
+            AppState.SettingsChanged -= Follow;
+            AiConnectionNotice.Changed -= Follow;
+        };
         return box;
     }
 }

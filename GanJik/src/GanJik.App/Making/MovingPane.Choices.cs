@@ -203,7 +203,7 @@ public sealed partial class MovingPane {
 
         // One-line queue guidance reflecting AppSettings.MakeWhen, with quick links to the queue and setting (207-1).
         var openQueueBtn = MakingParts.Btn(MovingTexts.OpenQueue, () => QueueWindow.Show(catalog, Shell, true));
-        var changeWhenBtn = MakingParts.Btn(MovingTexts.ChangeQueueSetting, () => OptionsWindow.Open(Shell, "browse.move", AppSettings.MakeWhen.Key));
+        var changeWhenBtn = MakingParts.Btn(MovingTexts.ChangeQueueSetting, () => OptionsWindow.Open(Shell, "queue.make", AppSettings.MakeWhen.Key));
         foreach (var b in new[] { openQueueBtn, changeWhenBtn }) { b.FontSize = 12; b.MinHeight = 25; b.Padding = new Thickness(8, 1); }
         var queueLinks = new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 4, Margin = new Thickness(0, 6, 0, 0), Children = { openQueueBtn, changeWhenBtn } };
         queueBox = new Border {

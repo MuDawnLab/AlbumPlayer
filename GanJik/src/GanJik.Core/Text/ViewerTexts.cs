@@ -254,11 +254,17 @@ public static class ViewerTexts {
     public static readonly LocalText HeavyVideo = new("4K 영상", "a 4K video");
     public static readonly LocalText HeavyScreen = new("큰 화면", "a big screen");
 
-    // ----- Auto lag-fix button on playback bar & popup -----
+    // ----- [Reduce lag]: the small window that comes up when a lag was judged, the controls window's button, and its window -----
     public static readonly LocalText LagFixButton = new("렉 줄이기", "Reduce lag");
     public static readonly LocalText LagFixShort = new("렉", "Lag");
     public static readonly LocalText LagFixTip = new("영상이 버벅이는 원인을 보고 한 번에 설정을 줄여요", "See why the video stutters and apply lag-reducing settings in one click");
     public static readonly LocalText LagFixTitle = new("버벅임이 감지됐어요", "Stutter detected");
+    public static readonly LocalText LagFixNoneYet = new(
+        "이 영상에서는 아직 버벅임이 없었어요. 버벅인다고 느끼시면 아래 버튼으로 렉을 줄이는 설정을 한 번에 켤 수 있어요.",
+        "This video hasn't stuttered so far. If it feels choppy, the button below turns on the lag-reducing settings at once.");
+    /// <summary>The line of the small window in the corner, beside [Reduce lag] and X.</summary>
+    public static readonly LocalText LagHintWords = new("영상이 버벅였어요", "The video stuttered");
+    public static readonly LocalText LagHintCloseTip = new("닫기 · 이 영상에서는 다시 뜨지 않아요", "Close · it won't come up again for this video");
     public static readonly LocalText LagFixDroppedOnly = new("재생 중 장면 {0:N0}개를 놓쳤어요.", "{0:N0} frames were dropped during playback.");
     public static readonly LocalText LagFixApply = new("렉 줄이는 설정 자동 적용", "Auto-apply lag-reducing settings");
     public static readonly LocalText LagFixUndo = new("원래대로 되돌리기", "Undo changes");
@@ -269,8 +275,8 @@ public static class ViewerTexts {
         "All recommended lag-reducing settings are already on. To make playback even lighter, adjust settings below or use a monitor-sized playback copy.");
     public static readonly LocalText LagFixOpenOptions = new("직접 설정 보러 가기", "Open lag settings");
     public static readonly LocalText LagFixOpenAi = new("AI로 원인 자세히 보기", "Inspect cause with AI");
-    public static readonly LocalText LagFixHideHint = new("이 안내 안 보기", "Don't show this hint");
-    public static readonly LocalText LagFixTabHint = new("아래 재생바의 [렉 줄이기] 버튼에서 한 번에 설정을 바꿀 수 있어요.", "Click [Reduce lag] on the bottom playback bar to adjust settings in one click.");
+    public static readonly LocalText LagFixHideHint = new("버벅일 때 작은 창 띄우지 않기", "Don't show the small window when it stutters");
+    public static readonly LocalText LagFixTabHint = new("영상을 오른쪽 클릭해 [렉 줄이기]를 누르면 한 번에 설정을 바꿀 수 있어요.", "Right-click the video and press [Reduce lag] to change the settings in one go.");
     public static readonly LocalText LagFixControlsBtn = new("렉 줄이기 설정 열기", "Open lag settings");
     public static readonly LocalText LagChangeLightDrawing = new("4K 렉 줄이기 켜기", "Turn on 4K lag reduction");
     public static readonly LocalText LagChangeDrawSize = new("4K 그릴 크기 ‘알아서’", "4K draw size ‘Automatically’");

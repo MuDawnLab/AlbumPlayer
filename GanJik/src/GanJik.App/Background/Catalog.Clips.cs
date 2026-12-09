@@ -16,10 +16,15 @@ public sealed class PlayGate {
     readonly Dictionary<object, string> playing = new(ReferenceEqualityComparer.Instance);
     // The ones of them that play a 4K video while the program's other work is to rest (K 렉 ③).
     readonly HashSet<object> heavy = new(ReferenceEqualityComparer.Instance);
+    // Each large view that has a moving file open, playing or paused (what makings wait for when they are made once it is closed).
+    readonly HashSet<object> open = new(ReferenceEqualityComparer.Instance);
     TaskCompletionSource? free;
     CancellationTokenSource quiet = new();
 
     public bool Busy { get { lock (gate) return playing.Count > 0; } }
+
+    /// <summary>A large view has a video (or another moving file) open, playing or paused.</summary>
+    public bool Open { get { lock (gate) return open.Count > 0; } }
 
     /// <summary>A 4K video plays, and the program's other work is to rest meanwhile (K 렉 ③).</summary>
     public bool Heavy { get { lock (gate) return heavy.Count > 0; } }
@@ -55,6 +60,18 @@ public sealed class PlayGate {
         opened?.TrySetResult();
         // (Cancelled on a worker: ending FFmpeg is not the screen's work.)
         if (broken != null) { _ = Task.Run(broken.Cancel); Began?.Invoke(); }
+        if (changed) Changed?.Invoke();
+    }
+
+    /// <summary>A large view says whether it has a moving file open, playing or paused (false when it closes). Any thread; never
+    /// waits. <see cref="Changed"/> is raised when whether any has one changes.</summary>
+    public void SetOpen(object who, bool on) {
+        bool changed;
+        lock (gate) {
+            bool before = open.Count > 0;
+            if (on) open.Add(who); else open.Remove(who);
+            changed = before != open.Count > 0;
+        }
         if (changed) Changed?.Invoke();
     }
 

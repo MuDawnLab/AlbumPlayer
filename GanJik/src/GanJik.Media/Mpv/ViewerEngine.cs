@@ -162,6 +162,15 @@ public sealed partial class ViewerEngine : IMpvListener {
     /// <summary>The video area changed size: mpv's own window is made to fit (it sometimes misses the last of several changes).</summary>
     public void Resized() => session.Post(() => { host.Video.FitChildren(); fitCheckAt = Now + 120; if (movingLive is { } live) UpdateMovingTextOverlay(live); });
 
+    /// <summary>Pixels at the video's left and right edges covered now by a column floating over it (full screen): the small
+    /// picture above the seek bar stays out from under them.</summary>
+    public void PreviewCovered(double left, double right) => session.Post(() => {
+        if (previewCoverLeft == left && previewCoverRight == right) return;
+        previewCoverLeft = left;
+        previewCoverRight = right;
+        dirty = true;
+    });
+
     /// <summary>A line for the corner (a notice from the folder window while the large view is in front).</summary>
     public void Say(string text, bool stays = false, double seconds = 0) => session.Post(() => { if (stays) SetStatus(text); else Note(text, seconds); });
 
@@ -651,6 +660,8 @@ public sealed partial class ViewerEngine : IMpvListener {
 
     void IMpvListener.PlaybackRestart() {
         if (awaitingStart) return;
+        // (Scenes missed in the moment after this are the start's, not a lag: ViewerEngine.Busy.)
+        restartedAt = Now;
         if (!firstScene) {
             firstScene = true;
             AheadOpened();

@@ -125,6 +125,37 @@ public sealed class FaceStore {
         return (pictures, numbers);
     });
 
+    /// <summary>Each name the person gave to faces, with the average of those faces' numbers made length 1 again: the people
+    /// an automatic thumbnail looks for first. Only the named faces are read.</summary>
+    public Task<List<(string Name, float[] Numbers)>> NamedPeople() => db.Read(conn => {
+        var sums = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+        var row = new float[FaceNumbers.PerFace];
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT name, numbers FROM face WHERE name <> ''";
+        using var reader = cmd.ExecuteReader();
+        while (reader.Read()) {
+            var bytes = MemoryMarshal.AsBytes(row.AsSpan());
+            using (var blob = reader.GetStream(1)) {
+                if (blob.Length != bytes.Length) continue;
+                blob.ReadExactly(bytes);
+            }
+            string name = reader.GetString(0);
+            if (!sums.TryGetValue(name, out var sum)) sums[name] = sum = new double[FaceNumbers.PerFace];
+            for (int i = 0; i < row.Length; i++) sum[i] += row[i];
+        }
+        var people = new List<(string Name, float[] Numbers)>(sums.Count);
+        foreach (var (name, sum) in sums) {
+            double length = 0;
+            foreach (double v in sum) length += v * v;
+            length = Math.Sqrt(length);
+            if (!(length > 0) || double.IsInfinity(length)) continue;
+            var mean = new float[FaceNumbers.PerFace];
+            for (int i = 0; i < mean.Length; i++) mean[i] = (float)(sum[i] / length);
+            people.Add((name, mean));
+        }
+        return people;
+    });
+
     /// <summary>
     /// Writes down pictures that were looked at, with their faces; they and their faces get their numbers. In one go with it,
     /// the pictures these take the place of go away.

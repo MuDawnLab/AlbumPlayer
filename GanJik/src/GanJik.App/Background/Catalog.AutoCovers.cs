@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
 using GanJik.Core;
+using GanJik.Data;
 using GanJik.Media;
 using GanJik.Media.Ai;
 using GanJik.Media.Mpv;
@@ -14,27 +15,56 @@ namespace GanJik.App.Background;
 // Uses MakeLine so it respects MakeWhen (pause while playing, slow mode, StartAll/HoldAll, QueueWindow progress/cancel)
 // and persists in makings-waiting.txt across restarts.
 public sealed partial class Catalog {
+    /// <summary>What a run of automatic thumbnails was handed to the line: how many videos, and, when all of them ended, how many
+    /// thumbnails were made and how many videos got none.</summary>
+    public sealed record AutoCoverRun(int Queued, Task<(int Made, int Missed)> Ended);
+
     /// <summary>Queues offline automatic thumbnail creation for one or more videos on <see cref="Line"/>.</summary>
-    public int QueueAutoCovers(IReadOnlyList<string> videoPaths, int countPerVideo, bool skipExisting) {
-        if (!canWrite || FfmpegPath == null || videoPaths.Count == 0) return 0;
+    /// <param name="straight">Started at once: it waits neither for [Start all] nor behind the others, and still rests while a
+    /// video plays as the making settings say.</param>
+    public AutoCoverRun QueueAutoCovers(IReadOnlyList<string> videoPaths, int countPerVideo, bool skipExisting, bool straight = false) {
+        if (!canWrite || FfmpegPath == null || videoPaths.Count == 0) return new AutoCoverRun(0, Task.FromResult((0, 0)));
         int count = Math.Clamp(countPerVideo, 1, 4);
-        int queued = 0;
+        var works = new List<Task<int>>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (string path in videoPaths) {
             if (string.IsNullOrWhiteSpace(path) || !seen.Add(path)) continue;
-            QueueAutoCoverOne(path, count, skipExisting, known: 0, kept: false);
-            queued++;
+            works.Add(QueueAutoCoverOne(path, count, skipExisting, known: 0, kept: false, straight));
         }
-        return queued;
+        var ended = Task.WhenAll(works).ContinueWith(all => {
+            if (!all.IsCompletedSuccessfully) return (0, works.Count);
+            int[] made = all.Result;
+            return (made.Where(n => n > 0).Sum(), made.Count(n => n == 0));
+        }, TaskScheduler.Default);
+        return new AutoCoverRun(works.Count, ended);
     }
 
-    internal void QueueAutoCoverOne(string source, int countPerVideo, bool skipExisting, long known, bool kept) {
-        if (!canWrite || FfmpegPath == null) return;
+    // The people named in the face records (none when faces were never looked for), read again after two minutes so a name
+    // given meanwhile counts.
+    (long At, IReadOnlyList<(string Name, float[] Numbers)> People)? namedPeople;
+
+    async Task<IReadOnlyList<(string Name, float[] Numbers)>> NamedPeopleNow() {
+        long now = Environment.TickCount64;
+        if (namedPeople is { } known && now - known.At < 120_000) return known.People;
+        IReadOnlyList<(string Name, float[] Numbers)> people = [];
+        try {
+            if (await FaceStoreNow(make: false).ConfigureAwait(false) is { } store && await store.Opened.ConfigureAwait(false) == DbOpenState.Ready)
+                people = await store.NamedPeople().ConfigureAwait(false);
+        } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException or IOException) {
+            ErrorLog.Quiet(problem);
+        }
+        namedPeople = (now, people);
+        return people;
+    }
+
+    /// <returns>How many thumbnails it made (0: none, or it was stopped; -1: skipped, as it has a thumbnail already).</returns>
+    internal Task<int> QueueAutoCoverOne(string source, int countPerVideo, bool skipExisting, long known, bool kept, bool straight = false) {
+        if (!canWrite || FfmpegPath == null) return Task.FromResult(0);
         int count = Math.Clamp(countPerVideo, 1, 4);
         string title = CoverTexts.AutoJob.Format(PathText.NameOf(source));
         var job = Jobs.Start(JobKind2.Make, title, doing: CoverTexts.AutoDoing.Now);
         var (where, ready, id) = Follow(source, known);
-        var entry = Line.Add(job, asked: true, title, where, ready, AutoCoverLine(source, count, skipExisting, id), kept);
+        var entry = Line.Add(job, asked: true, title, where, ready, AutoCoverLine(source, count, skipExisting, id, straight), kept, straight);
         entry.CooperativePause = true;
 
         var work = Task.Run(async () => {
@@ -48,35 +78,33 @@ public sealed partial class Catalog {
                     string path = where() ?? source;
                     if (string.IsNullOrEmpty(path) || !File.Exists(path)) {
                         job.Failed(CoverTexts.PartMissing.Now);
-                        return;
+                        return 0;
                     }
 
                     // Check skipExisting right before starting work so newly created covers are respected,
                     // but do not abort mid-job after we already saved some picks and yielded on turn.Again.
                     if (skipExisting && savedCount == 0 && HasShownCover(path)) {
                         job.Done();
-                        return;
+                        return -1;
                     }
 
                     using var either = CancellationTokenSource.CreateLinkedTokenSource(job.Stop, turn.Again);
                     if (picks == null) {
                         try {
+                            var named = await NamedPeopleNow().ConfigureAwait(false);
                             using (Guard.Take(path, 0, "auto cover"))
                             using (turn.Tools())
-                            using (BehindThreads.Enter()) {
-                                YuNetDetector? detector = null;
-                                try {
-                                    if (YuNetDetector.Available(FaceEngine.DefaultFolder))
-                                        detector = new YuNetDetector(FaceEngine.DefaultFolder, threads: 2);
-                                    double targetAspect = AppState.Settings.CellShape;
-                                    (picks, durationMs) = await AutoCoverAnalyzer.AnalyzeAsync(
-                                        FfmpegPath!, FfprobePath, path, count, targetAspect, detector,
-                                        share => job.Report(share),
-                                        stop => turn.WaitWhilePausedAsync(stop),
-                                        either.Token).ConfigureAwait(false);
-                                } finally {
-                                    detector?.Dispose();
-                                }
+                            using (BehindThreads.Enter())
+                            using (var faces = AutoFaceFinder.Open(FaceEngine.DefaultFolder, threads: 2)) {
+                                // Cut in the number of cells nearest the video's shape, unless one cell was chosen or the
+                                // grid shows every file in one cell.
+                                var settings = AppState.Settings;
+                                bool fitCells = settings.Get(AppSettings.AutoCoverShape) != AppSettings.AutoShapeOne && settings.Get(AppSettings.WideTiles);
+                                (picks, durationMs) = await AutoCoverAnalyzer.AnalyzeAsync(
+                                    FfmpegPath!, FfprobePath, path, count, settings.CellShape, fitCells, faces, named,
+                                    share => job.Report(share),
+                                    stop => turn.WaitWhilePausedAsync(stop),
+                                    either.Token).ConfigureAwait(false);
                             }
                         } catch (OperationCanceledException) when (!job.Stop.IsCancellationRequested && turn.Again.IsCancellationRequested) {
                             continue;
@@ -84,7 +112,7 @@ public sealed partial class Catalog {
 
                         if (picks.Count == 0) {
                             job.Failed(CoverTexts.PartNoScenes.Now);
-                            return;
+                            return 0;
                         }
                     }
 
@@ -124,18 +152,21 @@ public sealed partial class Catalog {
 
                     if (savedCount > 0) job.Done();
                     else job.Failed(CoverTexts.PartNoScenes.Now);
-                    return;
+                    return savedCount;
                 }
             } catch (OperationCanceledException) {
                 job.Cancelled();
+                return 0;
             } catch (Exception problem) {
                 ErrorLog.Quiet(problem);
                 job.Failed(problem.Message);
+                return 0;
             } finally {
                 Line.Leave(entry);
             }
         });
         moving = Task.WhenAll(moving, work);
+        return work;
     }
 
     bool HasShownCover(string path) {
@@ -159,6 +190,6 @@ public sealed partial class Catalog {
         return new RawFrame(w, h, stride, data, timeMs);
     }
 
-    static string AutoCoverLine(string source, int countPerVideo, bool skipExisting, long item) =>
-        string.Join("\t", "autocover", item.ToString(Inv), Esc(source), countPerVideo.ToString(Inv), skipExisting ? "1" : "0");
+    static string AutoCoverLine(string source, int countPerVideo, bool skipExisting, long item, bool straight) =>
+        string.Join("\t", "autocover", item.ToString(Inv), Esc(source), countPerVideo.ToString(Inv), skipExisting ? "1" : "0", straight ? "1" : "0");
 }

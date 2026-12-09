@@ -153,6 +153,7 @@ public sealed partial class ViewerWindow : AppWindow {
             catalog.JobsChanged -= UpdateWorkChip;
             catalog.FileWorkChanged -= UpdateWorkChip;
             catalog.Playing.Set(this, false);
+            catalog.Playing.SetOpen(this, false);
             Watching.Set(this, false);
             ViewerWindows.Closed(this);
         };
@@ -410,6 +411,20 @@ public sealed partial class ViewerWindow : AppWindow {
 
     void PlaceFloat() {
         PlaceFloatMade();
+        PlaceFloatCovers();
+        TellPreviewRoom();
+    }
+
+    // The floating columns are windows over the video, so what the player draws under them is hidden: the small picture
+    // above the seek bar is told how much of each edge they cover now (nothing out of full screen, where the columns sit
+    // beside the video and not over it).
+    void TellPreviewRoom() {
+        if (engine == null) return;
+        double dots = RenderScaling * UiScale.Current;
+        engine.PreviewCovered(floatMadeHost.IsOpen ? MadeStrip.StripWidth * dots : 0, floatHost.IsOpen ? CoverStrip.StripWidth * dots : 0);
+    }
+
+    void PlaceFloatCovers() {
         bool may = floatAwake && IsFullScreen && !gone && !leaving && moving == null && IsVisible && (floatCovers.Count > 0 || floatPlain != null || floating is { Offering: true }) && video.Host != null;
         var status = Status;
         // (Between two covers of one original it stays where it is.)
@@ -1094,6 +1109,7 @@ public sealed partial class ViewerWindow : AppWindow {
         if (gone || engine == null) return;
         var status = engine.Status;
         catalog.Playing.Set(this, status.Motion && !status.Paused && !status.Failed, status.Item?.Path, status.FourK);
+        catalog.Playing.SetOpen(this, status.Motion && !status.Failed);
         TellWatching();
         if (status.Item is { } there && there.Path != aheadFor) { aheadFor = ""; Interlocked.Increment(ref aheadNumber); }
         // The player went on to another file (nothing was left unsaved, or it was asked about).
@@ -1467,6 +1483,7 @@ public sealed partial class ViewerWindow : AppWindow {
             case "aiSubtitles": ShowSubtitleExplorer(); explorer?.OpenAiMenuFromViewer(); break;
             case "aiGenerateSubtitles": StartGenerateSubtitles(); break;
             case "aiLagDiagnose": OpenLagDiagnose(); break;
+            case "lagFix": if (!repeat) OpenLagFix(); break;
             case "photoUpscale": OpenUpscaleTool(); break;
             case "photoErase": OpenEraseTool(); break;
             case "sharpFrame": OpenSharpFrameTool(); break;
@@ -1658,9 +1675,17 @@ public sealed partial class ViewerWindow : AppWindow {
         made.ShowAt(at, ToolWindow.Anchor.Above);
     }
 
-    // [렉 줄이기] in the playback bar: above the button. A second click puts it away.
+    // [렉 줄이기] in the small window that comes up when a lag was judged: above the button. A second click puts it away.
     LagFixWindow? lagFixWindow;
     long lagFixGone;
+
+    // [렉 줄이기] from the controls window: by the video's bottom right corner, where the small window comes up, above the bar.
+    void OpenLagFix() {
+        if (lagFixWindow != null) { lagFixWindow.Activate(); return; }
+        var video = VideoRect();
+        double scaling = RenderScaling;
+        ShowLagFix(new PixelPoint(video.Right - (int)Math.Round(190 * scaling), video.Bottom - (int)Math.Round(OsdRenderer.BarHeight * UiScale.Current * scaling)));
+    }
 
     void ShowLagFix(PixelPoint at) {
         controls?.Close();

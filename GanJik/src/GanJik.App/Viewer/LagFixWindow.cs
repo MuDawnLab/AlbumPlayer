@@ -13,14 +13,14 @@ using GanJik.Windows;
 namespace GanJik.App.Viewer;
 
 /// <summary>
-/// Friendly popup above [렉 줄이기] in the bottom playback bar:
+/// The [렉 줄이기] window, opened from the small window that comes up when a lag was judged or from the controls window:
 /// explains the current stutter cause and video spec in plain language, offers 1-click
 /// [렉 줄이는 설정 자동 적용] with 1-click [원래대로 되돌리기] snapshot rollback,
 /// links to [직접 설정 보러 가기] and (when AI is ready) [AI로 원인 자세히 보기],
-/// and provides [이 안내 안 보기] to toggle <see cref="AppSettings.LagAutoHint"/>.
+/// and, while that small window may come up, a link that turns it off (<see cref="AppSettings.LagAutoHint"/>).
 /// </summary>
 public sealed class LagFixWindow : ToolWindow {
-    readonly TextBlock specLine, causeLine, helpLine, resultLine;
+    readonly TextBlock title, specLine, causeLine, helpLine, resultLine;
     readonly Button applyButton, undoButton, optionsButton, aiButton, hideButton;
     bool leaving;
 
@@ -37,7 +37,7 @@ public sealed class LagFixWindow : ToolWindow {
             Fill = new SolidColorBrush(Color.FromRgb(0xF5, 0x9E, 0x0B)),
             VerticalAlignment = VerticalAlignment.Center,
         };
-        var title = new TextBlock {
+        title = new TextBlock {
             Text = ViewerTexts.LagFixTitle.Now,
             FontSize = 13.5,
             FontWeight = FontWeight.SemiBold,
@@ -71,7 +71,7 @@ public sealed class LagFixWindow : ToolWindow {
         aiButton.IsVisible = AiClient.IsReady(AppState.Settings, AppState.Paths);
         var secondaryRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 8, 0, 0), Children = { optionsButton, aiButton } };
 
-        // Bottom link: [이 안내 안 보기]
+        // Bottom link: no small window when it stutters (only while it may come up).
         hideButton = new Button {
             Classes = { "plain" },
             Content = ViewerTexts.LagFixHideHint.Now,
@@ -116,10 +116,13 @@ public sealed class LagFixWindow : ToolWindow {
         specLine.Text = specText;
         specLine.IsVisible = specText.Length > 0;
 
-        string cause = s.Stutter.Length > 0
-            ? s.Stutter
-            : ViewerTexts.LagFixDroppedOnly.Format(Math.Max(1, s.DroppedFrames));
+        // (Opened from the controls window, the video may not have stuttered: then it says so, and nothing was "detected".)
+        title.Text = (s.Stutter.Length > 0 ? ViewerTexts.LagFixTitle : ViewerTexts.LagFixButton).Now;
+        string cause = s.Stutter.Length > 0 ? s.Stutter
+            : s.DroppedFrames > 0 ? ViewerTexts.LagFixDroppedOnly.Format(s.DroppedFrames)
+            : ViewerTexts.LagFixNoneYet.Now;
         causeLine.Text = TextRules.KeepWords(cause);
+        hideButton.IsVisible = AppState.Settings.Get(AppSettings.LagAutoHint);
 
         helpLine.Text = TextRules.KeepWords(s.StutterHelp);
         helpLine.IsVisible = s.StutterHelp.Length > 0;

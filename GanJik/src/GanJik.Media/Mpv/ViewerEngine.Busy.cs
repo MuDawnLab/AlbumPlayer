@@ -112,11 +112,22 @@ public sealed partial class ViewerEngine {
     // (framedrop's decoder part).
     long missedTotal, decoderSeen = -1;
     double dropRunAt, dropRunPosition, lastLagAt;
+    // When the player last began to show scenes after opening the file or going to a place (playback-restart). Scenes missed
+    // in the SettleAfterMs after it are the start's, not a lag.
+    double restartedAt;
+    // The small window that says the video stuttered was closed (its X) or used: not shown again for this file.
+    bool lagHintClosed;
     // Missed scenes in that moment that make it smaller; a scene that took this much of its time counts as the card's doing.
     const int MissedForCut = 2;
     const double SlowShare = 0.5, JudgeAfterMs = 1000, SettleAfterMs = 1500, LagFixHoldMs = 45_000;
 
     bool LagFixActive => lastLagAt > 0 && Now - lastLagAt < LagFixHoldMs;
+
+    /// <summary>The small window in the corner that says the video stuttered, with [Reduce lag] and X: only after a lag was judged
+    /// (<see cref="Stuttered"/>), for <see cref="LagFixHoldMs"/> after the last one, not after its X for this file, and not while a
+    /// thumbnail or a box is being drawn.</summary>
+    bool LagHintShown => VideoOnScreen && !isImage && LagFixActive && !lagHintClosed && cover == null && !area.Editing
+        && host.Settings().Get(AppSettings.LagAutoHint);
 
     bool BusyOn => host.Settings().Get(AppSettings.EaseWhenBusy);
     // What the card takes for one scene while it plays, and how much that jumps (DrawJitter,·2): asked once a second
@@ -135,7 +146,8 @@ public sealed partial class ViewerEngine {
         stutters.Clear();
         stutterCount = 0;
         missedTotal = 0;
-        lastLagAt = 0;
+        lastLagAt = restartedAt = 0;
+        lagHintClosed = false;
     }
 
     /// <summary>Rule 3, once the video's size and its scenes a second are known: heavier than what this computer was measured to draw,
@@ -169,7 +181,8 @@ public sealed partial class ViewerEngine {
         return true;
     }
 
-    /// <summary>The player says how many scenes it has missed so far (worker).</summary>
+    /// <summary>The player says how many scenes it has missed so far (worker). Counted for Tab; whether it was a lag is judged
+    /// only by <see cref="Missed"/> and <see cref="Judge"/>, so the scenes missed while a file opens or goes to a place are not one.</summary>
     void Dropped(long count) {
         if (count < 0) return;
         long before = dropsSeen;
@@ -177,7 +190,6 @@ public sealed partial class ViewerEngine {
         // (Fewer than before: it began again from 0, and all it says now is new.)
         missedTotal += before < 0 ? 0 : count >= before ? count - before : count;
         if (before < 0 || count <= before) return;
-        if (missedTotal >= 3) { lastLagAt = Now; dirty = true; }
         Missed(count - before);
     }
 
@@ -188,7 +200,6 @@ public sealed partial class ViewerEngine {
         decoderSeen = count;
         missedTotal += before < 0 ? 0 : count >= before ? count - before : count;
         if (before < 0 || count <= before) return;
-        if (missedTotal >= 3) { lastLagAt = Now; dirty = true; }
         Missed(count - before);
     }
 
@@ -219,9 +230,10 @@ public sealed partial class ViewerEngine {
         if (dropRunAt > 0) {
             if (now < dropRunAt + JudgeAfterMs) return Earliest(lagDue, dropRunAt + JudgeAfterMs);
             long missed = dropRun;
+            double began = dropRunAt;
             dropRunAt = 0;
             dropRun = 0;
-            Judge(missed);
+            Judge(missed, began);
         }
         // Once a second while it plays (also at its full size): what the card took for each scene goes into the estimate;
         // while it is smaller, rule 4 as before; and a scene expected to take most of its time makes it lighter before scenes
@@ -275,19 +287,22 @@ public sealed partial class ViewerEngine {
     }
 
     /// <summary>A moment after scenes began to be missed: what the card took then says whether it was the drawing (then it is drawn
-    /// lighter) or the decoding, and that is kept as why it stuttered. One scene missed now and then is not counted.</summary>
-    void Judge(long missed) {
+    /// lighter) or the decoding, and that is kept as why it stuttered. One scene missed now and then is not counted. A run that
+    /// <paramref name="began"/> within SettleAfterMs of the player's restart (the file opening, a move to a place) is kept as a
+    /// reason but is not a lag: the small window does not come up for it.</summary>
+    void Judge(long missed, double began) {
         if (missed < MissedForCut) return;
         double part = drawPlan.Part, at = dropRunPosition, seconds = SceneMs > 0 ? missed * SceneMs / 1000 : 0, now = Now;
         // (Right after the player waited for the drive: that wait is the reason, said already.)
         bool afterWait = stallSince > 0 || stallEndedAt > 0 && now - stallEndedAt < 2000;
+        bool settled = began - restartedAt >= SettleAfterMs;
         long mine = serial;
         bool soft = false;
         session.Get("hwdec-current", value => { if (mine == serial) soft = value is "no" or ""; });
         AskDrawing(1, drawMs => {
             bool slow = drawMs > 0 && SceneMs > 0 && drawMs >= SceneMs * SlowShare;
             var why = drawMs <= 0 || SceneMs <= 0 ? StutterWhy.Either : slow ? StutterWhy.Draw : soft ? StutterWhy.DecodeSoft : StutterWhy.Decode;
-            if (!afterWait) Stuttered(new Stutter(at, seconds, why, slow ? HeavyNow() : ""));
+            if (!afterWait) Stuttered(new Stutter(at, seconds, why, slow ? HeavyNow() : ""), lag: settled);
             // (A 4K video lowers one step of what shows least:K 렉. The size is lowered here as before when that is the step.)
             if (!afterWait && FourKStutter(why)) return;
             if (slow && BusyOn) Ease(drawMs, part, missed: true);
@@ -312,17 +327,23 @@ public sealed partial class ViewerEngine {
 
     /// <summary>The player played on after waiting <paramref name="seconds"/> for the drive (worker).</summary>
     void StallEnded(double seconds, double atMs) {
-        stallEndedAt = Now;
+        double now = Now;
+        stallEndedAt = now;
         // (Not the first wait of a file opening, nor a wait too short to be seen.)
         if (!firstScene || isImage || seconds < 0.1 || measuring != null) return;
-        Stuttered(new Stutter(atMs, seconds, StutterWhy.Read, ""));
+        // A wait that began while going to a place, or within SettleAfterMs of the player's restart there, is the move's: kept as
+        // a reason, not a lag.
+        bool lag = !Seeking && now - seconds * 1000 - restartedAt >= SettleAfterMs;
+        Stuttered(new Stutter(atMs, seconds, StutterWhy.Read, ""), lag);
     }
 
-    void Stuttered(Stutter stutter) {
+    /// <summary>A stutter, kept as a reason for Tab and the controls window; <paramref name="lag"/>: also one the small window
+    /// comes up for (<see cref="LagHintShown"/>).</summary>
+    void Stuttered(Stutter stutter, bool lag) {
         stutters.Add(stutter);
         if (stutters.Count > 20) stutters.RemoveAt(0);
         stutterCount++;
-        lastLagAt = Now;
+        if (lag) lastLagAt = Now;
         if (infoOn) BuildInfo();
         dirty = true;
         Publish();

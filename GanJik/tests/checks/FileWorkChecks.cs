@@ -130,13 +130,13 @@ public static class FileWorkChecks {
 
             // File Explorer's own menu, built on its own thread, without the lines GanJik does itself.
             var leaveOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "delete", "rename", "cut", "copy", "paste" };
-            var menu = await ExplorerMenu.Open([dog, cat], null, 0, false, leaveOut);
+            var menu = await GanJik.Windows.Shell.ExplorerMenu.Open([dog, cat], null, 0, false, leaveOut);
             int rows = menu?.Rows.Count ?? 0, under = menu?.Rows.Count(r => r.Under != null) ?? 0;
             bool noneOfOurs = menu != null && !menu.Rows.Any(r => leaveOut.Contains(r.Verb));
             Check(menu != null && rows >= 2 && noneOfOurs, $"File Explorer's menu for two files: {rows} lines ({under} with more under them) in {menu?.BuiltMs:F0} ms, none of the lines GanJik does itself");
             if (menu != null) Say("      " + string.Join(" | ", menu.Rows.Take(12).Select(r => r.IsDivider ? "—" : r.Label + (r.Under != null ? " ▸" + r.Under.Count : ""))));
             menu?.Close();
-            var page = await ExplorerMenu.Open([], from, 0);
+            var page = await GanJik.Windows.Shell.ExplorerMenu.Open([], from, 0);
             Check(page != null && page.Rows.Count >= 2, $"File Explorer's menu for a folder's empty space: {page?.Rows.Count ?? 0} lines in {page?.BuiltMs:F0} ms");
             page?.Close();
 

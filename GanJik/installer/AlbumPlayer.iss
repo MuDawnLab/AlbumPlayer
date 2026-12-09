@@ -224,7 +224,12 @@ begin
       Exec(Exe, '--unregister-video', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
     end;
   end;
-  // After files are gone: clean any remaining Explorer menu entries pointing to this installed exe.
+  // After files are gone: clean any remaining Explorer menu entries pointing to this installed exe, and the record of
+  // whether the menu was turned on or off in Settings (the app puts the menu in at its first start unless it was turned off).
   if CurUninstallStep = usPostUninstall then
+  begin
     RemoveExplorerEntries();
+    RegDeleteValue(HKCU, 'Software\PyeongsaengAlbum', 'ExplorerMenuChoice');
+    RegDeleteKeyIfEmpty(HKCU, 'Software\PyeongsaengAlbum');
+  end;
 end;

@@ -947,17 +947,10 @@ public sealed partial class FolderWindow : AppWindow {
         });
     }
 
-    async Task AutoCoverVideos(IReadOnlyList<string> videos) {
-        try {
-            if (videos.Count == 0 || gone) return;
-            var chosen = await Covers.AutoCoverWindow.AskForVideos(this, catalog, videos);
-            if (chosen is not { } c || gone) return;
-            int queued = catalog.QueueAutoCovers(c.Videos, c.CountPerVideo, c.SkipExisting);
-            if (queued > 0 && !gone)
-                Notices.Show(new Notice(CoverTexts.AutoQueuedNotice.Format(queued), null, NoticeKind.Busy) {
-                    Actions = [new NoticeAction(WorkTexts.OpenQueue.Now, () => QueueWindow.Show(catalog, this, true))],
-                });
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
+    // Chosen videos: made at once, unasked (one more thumbnail even where there are some), as many as the setting says.
+    Task AutoCoverVideos(IReadOnlyList<string> videos) {
+        if (videos.Count > 0 && !gone) StartAutoCovers(videos, AppState.Settings.Get(AppSettings.AutoCoverCount), skipExisting: false, straight: true);
+        return Task.CompletedTask;
     }
 
     async Task AutoCoverFolder(string folderPath) {
@@ -965,12 +958,33 @@ public sealed partial class FolderWindow : AppWindow {
             if (string.IsNullOrEmpty(folderPath) || gone) return;
             var chosen = await Covers.AutoCoverWindow.AskForFolder(this, catalog, folderPath);
             if (chosen is not { } c || gone) return;
-            int queued = catalog.QueueAutoCovers(c.Videos, c.CountPerVideo, c.SkipExisting);
-            if (queued > 0 && !gone)
-                Notices.Show(new Notice(CoverTexts.AutoQueuedNotice.Format(queued), null, NoticeKind.Busy) {
-                    Actions = [new NoticeAction(WorkTexts.OpenQueue.Now, () => QueueWindow.Show(catalog, this, true))],
-                });
+            StartAutoCovers(c.Videos, c.CountPerVideo, c.SkipExisting, c.Straight);
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
+    }
+
+    // Hands them to the line; made at once ([Make now] in the folder's window, or chosen videos), it says so now and again when
+    // all of them are done.
+    void StartAutoCovers(IReadOnlyList<string> videos, int count, bool skipExisting, bool straight) {
+        var run = catalog.QueueAutoCovers(videos, count, skipExisting, straight);
+        if (run.Queued == 0 || gone) return;
+        var openQueue = new NoticeAction(WorkTexts.OpenQueue.Now, () => QueueWindow.Show(catalog, this, true));
+        long started = Notices.Show(new Notice(straight ? CoverTexts.AutoStartedNotice.Format(run.Queued) : CoverTexts.AutoQueuedNotice.Format(run.Queued), straight ? CoverTexts.AutoStartedBody.Now : null, NoticeKind.Busy) {
+            Actions = [openQueue],
+        });
+        if (!straight) return;
+        run.Ended.ContinueWith(task => {
+            if (!task.IsCompletedSuccessfully) return;
+            var (made, missed) = task.Result;
+            Dispatcher.UIThread.Post(() => {
+                if (gone) return;
+                // The spinning "making" card would otherwise stay up next to the "made" one.
+                Notices.Close(started);
+                string said = missed == 0 ? CoverTexts.AutoDoneNotice.Format(made) : CoverTexts.AutoDoneMissed.Format(made, missed);
+                Notices.Show(new Notice(said, null, made > 0 ? NoticeKind.Done : NoticeKind.Warning) {
+                    Actions = missed > 0 ? [openQueue] : [],
+                });
+            });
+        }, TaskScheduler.Default);
     }
 
     // Only the length: the moving part is made again behind, and the rest of the cover stays as it is.
@@ -1699,13 +1713,14 @@ public sealed partial class FolderWindow : AppWindow {
                 jobsShort = "Ⅱ " + making.ToString(CultureInfo.InvariantCulture);
                 jobsFull = MakeTexts.PausedChip.Format(making);
             } else if (!anyRunning) {
-                bool waitingForPlay = catalog.Playing.Busy
+                bool waitingForClose = lineEntries.Any(e => catalog.Line.WhyOf(e) == MakeTexts.WhileOpen.Now);
+                bool waitingForPlay = !waitingForClose && (catalog.Playing.Busy
                     || lineEntries.Any(e => {
                         string w = catalog.Line.WhyOf(e);
                         return w == MakeTexts.WhilePlaying.Now || w == MakeTexts.While4K.Now || w == MakeTexts.SameDrive.Now;
-                    });
+                    }));
                 jobsShort = FolderTexts.JobsWaitingShort.Format(open.Count);
-                jobsFull = (waitingForPlay ? FolderTexts.JobsAfterPlay : FolderTexts.JobsWaiting).Format(open.Count);
+                jobsFull = (waitingForClose ? FolderTexts.JobsAfterClose : waitingForPlay ? FolderTexts.JobsAfterPlay : FolderTexts.JobsWaiting).Format(open.Count);
             } else {
                 bool known = runningOpen.All(j => j.Progress >= 0);
                 jobsShort = known ? Percent(runningOpen.Average(j => j.Progress)) : "…";

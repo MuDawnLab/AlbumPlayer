@@ -88,6 +88,7 @@ public static class FolderTexts {
     public static readonly LocalText Jobs = new("뒤에서 하는 일", "Background work");
     public static readonly LocalText JobsMany = new("작업 {0}개", "{0} jobs"), JobsTip = new("누르면 목록이 나와요.", "Click to see the list.");
     public static readonly LocalText JobsAfterPlay = new("재생 후 진행 {0}건", "After playback ({0})");
+    public static readonly LocalText JobsAfterClose = new("영상을 닫으면 진행 {0}건", "After the video is closed ({0})");
     public static readonly LocalText JobsWaiting = new("대기 중 {0}건", "{0} waiting");
     public static readonly LocalText JobsWaitingShort = new("대기 {0}", "Wait {0}");
     public static readonly LocalText JobsError = new("작업 오류 {0}건", "{0} job error(s)");

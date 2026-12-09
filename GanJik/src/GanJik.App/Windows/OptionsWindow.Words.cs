@@ -105,7 +105,7 @@ public sealed partial class OptionsWindow {
             T("사진이나 영상을 인터넷 어디에도 올리지 않아요. 모든 일은 내 컴퓨터 안에서만 해요.",
               "It doesn't upload your photos or videos anywhere on the internet. All the work happens only inside your computer.")] });
         // [Ask my AI]: where a beginner looks first.
-        start.Add(new Part(_ => AskAiCard(), () => [AskAiTexts.Ask.Now, AskAiTexts.About.Now]));
+        start.Add(new Part(_ => AskAiCard(), () => [AskAiTexts.Ask.Now, AskAiTexts.About.Now, AskAiTexts.AboutConnected.Now]));
         start.Add(new Card { Title = T("4단계로 첫 썸네일 만들기", "Your first thumbnail in 4 steps"), Steps = [
             T("왼쪽 폴더 트리에서 사진이나 영상이 들어 있는 폴더를 눌러요. 자주 보는 폴더는 오른쪽 클릭하고 [[[간직하기]에 추가]]를 눌러 두면 다음부터 렉 없이 바로 열려요.",
               "In the folder tree on the left, click a folder that has photos or videos. Right-click a folder you often look at and choose [[Add to Album Player]]: from then on it opens at once."),
@@ -133,9 +133,23 @@ public sealed partial class OptionsWindow {
         // ----- Browsing -----
         var browseGroup = Add("browse", T("파일 둘러보기", "Browsing files"));
         var browseBasic = browseGroup.Child("browse.basic", T("기본 보기·선택·검색", "Browsing, selection & search"));
-        var browseMove = browseGroup.Child("browse.move", T("옮기기·대기열·하드 식히기", "Moving, queue & cooling"));
+        var browseMove = browseGroup.Child("browse.move", T("옮기기·외장하드 꺼내기", "Moving & ejecting drives"));
         var browseLayout = browseGroup.Child("browse.layout", T("정렬·이어 보기·바둑판 모양", "Sorting, resume & grid look"));
         var browseSpeed = browseGroup.Child("browse.speed", T("미리 읽기·하드 깨우기", "Read-ahead & waking drives"));
+
+        // ----- The queue: what is made or sent behind (moves, copies, GIFs, cuts, moving thumbnails, subtitles, AI edits) -----
+        // A chapter of its own right after browsing; its cards are written below, among the browsing ones they came from.
+        var queueGroup = Add("queue", T("대기열", "Queue"));
+        var queueMake = queueGroup.Child("queue.make", T("언제·얼마나 빨리 만들지", "When & how fast to make"));
+        var queueSend = queueGroup.Child("queue.send", T("파일 옮기기·복사", "Moving & copying files"));
+        var queueCool = queueGroup.Child("queue.cool", T("하드 식히기", "Drive cooling"));
+        // Where files are asked for: one line and a way to the chapter that decides when they are made.
+        Card QueueLink() => new() {
+            Title = T("언제 만들지는 대기열에서 정해요", "When they are made is set under Queue"),
+            Lines = [T("영상을 보는 동안 쉴지, 보면서 천천히 만들지 고를 수 있어요.", "You can choose whether making rests while a video plays, or goes on slowly as you watch.")],
+            Buttons = [(T("대기열 설정으로 이동", "Go to queue settings") + "  ›", () => Go("queue.make", AppSettings.MakeWhen.Key))],
+        };
+
         var browse = browseBasic;
         browse.Add(new Card { Title = T("폴더를 열면 썸네일이 나타나요", "Open a folder and the thumbnails appear"), Lines = [
             T("폴더의 사진과 영상이 썸네일로 바둑판처럼 늘어서요. 위쪽 줄은 파일 탐색기와 같아요. ← 뒤로, → 앞으로, ↑ 위 폴더, ⟳ 새로 고침이 있고, 주소창에는 지금 위치가 보여요.",
@@ -178,7 +192,7 @@ public sealed partial class OptionsWindow {
                 T("새 창에서 파일을 옮겨 넣을 폴더를 열어요.", "In the new window, open the folder you want to move the files into."),
                 T("처음 창에서 썸네일을 선택해 새 창으로 끌어다 놓아요. 놓기 전에 몇 개가 어디로 가는지 알려 줘요.", "In the first window, select thumbnails and drag them onto the new window. Before you let go it tells you how many go where.")],
             Keys = [K(T("창 하나 더 열기", "Open one more window"), "Ctrl+", "N"), K(T("방금 옮긴 것 되돌리기", "Undo the last move"), "Ctrl+", "Z")] });
-        browse.Add(new Card { Title = T("파일 대기열: 다른 드라이브로 많이 보낼 때", "The file queue: sending a lot to another drive"), Lines = [
+        queueSend.Add(new Card { Title = T("파일 대기열: 다른 드라이브로 많이 보낼 때", "The file queue: sending a lot to another drive"), Lines = [
             T("옮기기와 복사는 모두 파일 대기열에 줄을 서요. 같은 하드에서 두 작업을 동시에 하면 둘 다 느려지기만 해서, 대기열은 같은 하드의 작업을 하나씩 차례로 해요. 보내는 동안에는 아래 줄에 [[⇄ 대기열]] 버튼이 보여요. 그 버튼을 누르면 파일 대기열이 열려요. 보내는 중에 마지막 창을 닫아도 창만 닫히고, 앱이 남은 파일을 마저 보낸 뒤 꺼져요. [[지금 그만두기]]를 눌렀거나 Windows가 꺼져서 끝내지 못한 작업은 다음에 켤 때 멈춘 채로 기다리고 있고, [[이어서]]를 누르면 멈춘 곳부터 계속해요.",
               "Every move and copy lines up in the file queue. Two jobs on the same hard drive at once only make both slow, so the queue never does that. While something is being sent, a [[⇄ Queue]] button shows in the bottom bar. Click it and the file queue opens. If you close the last window while files are being sent, only the windows close: the app finishes sending with no window, then ends. Jobs left unfinished because [[Stop now]] was clicked or Windows shut down wait there, paused, the next time you start it, and [[Go on]] continues them from where they stopped."),
             T("파일 대기열에서는 작업마다 얼마나 보냈는지, 속도가 얼마인지, 대략 얼마나 남았는지 볼 수 있어요. [[일시정지]]를 누르면 그 자리에서 멈추고, [[이어서]]를 누르면 같은 곳부터 계속해요. 기다리는 작업의 순서를 바꿀 수 있고, 아직 시작하지 않은 작업은 복사와 옮기기를 서로 바꿀 수 있어요.",
@@ -199,7 +213,7 @@ public sealed partial class OptionsWindow {
         verify.Gist = T("원본과 한 바이트씩 맞춰 안심되지만, 보내는 시간이 약 2배 걸려요.", "Compares every byte for safety, but sending takes about twice as long.");
         verify.Lines = [T("켜 두면 파일 대기열로 보낸 파일을 도착한 드라이브에서 다시 읽어, 원본과 한 바이트씩 비교해요. 옮기는 파일은 이 확인을 통과한 뒤에야 원래 자리에서 지워요. 복사본이 원본과 다르면 복사본을 버리고 원본은 그대로 두고 알려 줘요.",
             "When this is on, every file sent through the file queue is read back from the drive it went to and compared with the original, byte by byte. A file that is moved is deleted from its old place only after it has passed. If a copy is not the same, it is thrown away, the original stays, and you are told.")];
-        browse.Add(verify);
+        queueSend.Add(verify);
         var cool = OnOff(AppSettings.CoolDrive, T("큰 옮기기 중간에 하드를 식혀 줄까요?", "Pause during large transfers to let the drive cool?"),
             new Choice(T("중간에 쉬어 식히기", "Rest to cool down"), T("파일과 파일 사이에서만 쉬어요. 반쯤 옮긴 파일은 남기지 않아요.", "Rests only between files. Never leaves a half-copied file.")),
             new Choice(T("쉬지 않고 보내기", "Don't rest"), T("끝날 때까지 쉬지 않고 계속 보내요.", "Keeps sending without resting.")));
@@ -207,27 +221,29 @@ public sealed partial class OptionsWindow {
         cool.Lines = [AppSettings.CoolDrive.Description!.Now,
             T("쉬는 동안에는 파일 대기열에 남은 시간이 한 줄로 나오고, [[바로 이어서]]를 누르면 기다리지 않고 바로 계속해요. 쉬는 동안에도 영상을 보는 것은 막지 않아요.",
               "While resting, the file queue shows the time left on one line, and [[Resume now]] continues right away. Watching videos is not blocked during a rest.")];
-        browse.Add(cool);
+        queueCool.Add(cool);
         var coolStart = Number(AppSettings.CoolStartTemp, T("몇 도가 되면 쉬기 시작할까요?", "At what temperature should it start resting?"), [50, 55, 60, 65], 4, "°C", v => Plain(v) + "°C",
             v => v == 50 ? T("더 자주 쉬어요", "Rests more often") : v == 65 ? T("덜 쉬어요", "Rests less often") : "");
         coolStart.Lines = [AppSettings.CoolStartTemp.Description!.Now];
         coolStart.Shown = () => AppState.Settings.Get(AppSettings.CoolDrive);
         coolStart.Under = AppSettings.CoolDrive.Key;
-        browse.Add(coolStart);
+        queueCool.Add(coolStart);
         var coolTarget = Number(AppSettings.CoolTargetTemp, T("몇 도까지 식힌 뒤 이어서 할까요?", "Cool down to what temperature before going on?"), [40, 45, 50], 3, "°C", v => Plain(v) + "°C",
             v => v == 40 ? T("더 오래 식혀요", "Cools longer") : v == 50 ? T("짧게 쉬어요", "Shorter rest") : "");
         coolTarget.Lines = [AppSettings.CoolTargetTemp.Description!.Now];
         coolTarget.Shown = () => AppState.Settings.Get(AppSettings.CoolDrive);
         coolTarget.Under = AppSettings.CoolDrive.Key;
-        browse.Add(coolTarget);
+        queueCool.Add(coolTarget);
         var coolTau = Number(AppSettings.CoolTauMinutes, T("하드가 식는 속도 기준", "Drive cooling speed reference"), [10, 15, 20, 30], 4, T("분", "min"), v => T(Plain(v) + "분", Plain(v) + " min"),
             v => v == 10 ? T("빨리 식는 하드 · 짧게 쉬어요", "Cools fast · shorter rest") : v == 30 ? T("천천히 식는 하드 · 길게 쉬어요", "Cools slowly · longer rest") : "");
         coolTau.Lines = [AppSettings.CoolTauMinutes.Description!.Now];
         coolTau.Shown = () => AppState.Settings.Get(AppSettings.CoolDrive);
         coolTau.Under = AppSettings.CoolDrive.Key;
-        browse.Add(coolTau);
-        // (the line every file made behind stands in — moved to browse.move with queue settings.)
+        queueCool.Add(coolTau);
+        // When the files queued behind are made, and how much of the processor they may take while a video plays.
         var when = Of(AppSettings.MakeWhen, T("움짤·자르기 같은 파일은 언제 만들까요?", "When should files such as GIFs and cuts be made?"), 1,
+            T("뷰어창에 영상이 열려 있으면 멈춰 두어도 새로 시작하지 않고, 만들던 것도 그 자리에 멈춰 둬요. 뷰어창을 닫거나 사진으로 넘기면 이어서 만들어요.",
+                "While a video is open in the viewer, even paused, nothing new starts and what is being made stands still where it is. Close the viewer, or go on to a photo, and making goes on."),
             T("영상을 재생하는 동안에는 새로 시작하지 않고, 만들던 것도 그 자리에 멈춰 둬요. 영상을 멈추거나 창을 닫으면 이어서 만들어요.",
                 "While a video plays nothing new starts, and what is being made stands still where it is. Pause the video or close its window and making goes on."),
             T("{{;}}나 [[만들기]]를 눌러도 바로 만들지 않고 대기열에 쌓아 둬요. 대기열 창의 [[모두 시작]]을 누르면 차례대로 만들어요. 그 뒤로는 위처럼 영상을 보는 동안 쉬어요.",
@@ -240,7 +256,7 @@ public sealed partial class OptionsWindow {
                 "Click the button in the bottom row that reads something like ‘3 to make · 45%’, then [[Open the file queue]], and the queue window opens. There each one has [[Make now]], [[Earlier]] and [[Later]], and [[Cancel]]. [[Make now]] makes it at once even while a video plays. GIFs and cuts that wait are made the next time the app opens, if it was closed meanwhile."),
             T("움짤·자르기·파일 옮기기나 복사가 남은 채로 마지막 창을 닫아도 창은 바로 닫혀요. 앱은 남은 일을 마저 끝내고, Windows 알림으로 알린 뒤 꺼져요. 그사이 알림이나 작업 표시줄 오른쪽의 아이콘을 누르면 [[지금 그만두기]]가 나와요.",
                 "Close the last window while GIFs, cuts, or files being moved or copied are still going, and the windows go at once; the app finishes with no window, says so in a Windows notification, and ends. Meanwhile, clicking the notification or the icon at the right of the taskbar shows [[Stop now]].")];
-        browse.Add(when);
+        queueMake.Add(when);
         var cpu = Number(AppSettings.MakeCpu, T("영상을 재생하면서 파일을 만들 때 CPU를 몇 %까지 쓸까요?", "How much of the processor may making use while a video plays?"), [2, 5, 10, 25], 4, "%", v => Plain(v) + "%",
             v => v == 2 ? T("가장 가볍게 · 가장 오래 걸려요", "Lightest · takes the longest") : v == 25 ? T("빨리 만들어요 · 영상이 끊길 수 있어요", "Made sooner · the video may stutter") : "");
         cpu.Gist = T("작을수록 영상이 덜 끊기지만, 파일 만드는 데 오래 걸려요.", "Smaller keeps playback smoother, but making files takes longer.");
@@ -248,13 +264,13 @@ public sealed partial class OptionsWindow {
             T("컴퓨터 전체 CPU를 100%로 봤을 때의 값이에요. 예를 들어 CPU 작업 칸(코어·스레드)이 16개인 컴퓨터에서는 6%쯤이 한 칸만큼이에요.", "It is a share of the whole computer: on a 16-way CPU, about 6% is roughly one lane's worth.")];
         cpu.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) == AppSettings.MakeSlowly;
         cpu.Under = AppSettings.MakeWhen.Key;
-        browse.Add(cpu);
+        queueMake.Add(cpu);
         var rest = Number(AppSettings.MakeRestAbove, T("전체 CPU 사용량이 몇 %를 넘으면 만들기를 잠시 멈출까요?", "Rest making while the whole computer is busier than what?"), [50, 70, 90, 100], 4, "%", v => Plain(v) + "%",
             v => v == 100 ? T("멈추지 않아요", "Never rests") : "");
         rest.Lines = [AppSettings.MakeRestAbove.Description!.Now];
         rest.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) == AppSettings.MakeSlowly;
         rest.Under = AppSettings.MakeWhen.Key;
-        browse.Add(rest);
+        queueMake.Add(rest);
         browse = browseBasic;
         browse.Add(new Card { Title = T("이름 바꾸기, 삭제, 검색", "Rename, delete, search"), Lines = [
             T("오른쪽 위의 돋보기를 누르면(또는 {{Ctrl}} + {{F}}) 검색창이 열려요. 글자를 입력하면 이름에 그 글자가 들어간 파일만 남아요. #태그로도 찾을 수 있어요. {{Esc}}를 누르면 검색이 지워지고 검색창이 닫혀요.",
@@ -626,6 +642,24 @@ public sealed partial class OptionsWindow {
         make.Add(new Card { Title = T("썸네일 순서 바꾸기", "Changing the order of thumbnails"), Lines = [
             T("원본 하나에 썸네일이 두 장 이상 있으면, 썸네일을 오른쪽 클릭하고 [[썸네일 순서]]를 열어요. [[앞으로]], [[뒤로]], [[맨 앞으로]], [[자동 순서로]]가 있어요.",
               "When one original has two or more thumbnails, right-click a thumbnail and open [[Order of thumbnails]]: [[Earlier]], [[Later]], [[To the front]] and [[Back to the automatic order]].")] });
+        // (the automatic thumbnails: chosen videos are made at once, unasked.)
+        make.Add(new Card { Title = T("내용 파악 도와주는 자동 썸네일", "Automatic thumbnails to preview content"), Lines = [
+            T("앨범창에서 영상을 하나나 여러 개 고르고 오른쪽 클릭한 뒤 [[내용 파악 도와주는 자동 썸네일 만들기]]를 누르면, 묻지 않고 바로 만들기 시작해요. 이미 썸네일이 있는 영상도 한 장 더 만들고, 다 되면 알려요.",
+              "Choose one or more videos in the album window, right-click and choose [[Auto-create thumbnails to preview content]]: making starts at once, without asking. A video that has thumbnails already gets one more, and you are told when they are done."),
+            T("폴더를 오른쪽 클릭하면 장 수와 이미 썸네일이 있는 영상을 어떻게 할지 묻고, [[지금 만들기]]나 [[대기열에 넣기]]를 고를 수 있어요.",
+              "Right-click a folder and you are asked how many per video and what to do with videos that have thumbnails already, then choose [[Make now]] or [[Add to queue]]."),
+            T("바로 만들 때도 영상을 보는 동안에는 대기열의 ‘언제 만들지’ 설정대로 쉬어요. 원본 파일은 그대로예요.",
+              "Even when made at once, they rest while you watch a video, as the queue's ‘When to make’ setting says. The original files stay as they are.")] });
+        var autoCount = Number(AppSettings.AutoCoverCount, T("자동 썸네일을 영상 하나에 몇 장 만들까요?", "How many automatic thumbnails per video?"), [1, 2, 3, 4], 4, "",
+            v => L.PF("{0}장", "{0}", Plain(v)), v => v == 1 ? T("가장 빨라요", "The quickest") : "");
+        autoCount.Lines = [AppSettings.AutoCoverCount.Description!.Now];
+        make.Add(autoCount);
+        var autoShape = Of(AppSettings.AutoCoverShape, T("자동 썸네일은 어떤 모양으로 자를까요?", "What shape should automatic thumbnails be cut in?"), 2,
+            T("바둑판 칸 1~3개 가운데 영상과 가장 비슷한 모양으로 잘라요. 장면이 덜 잘려요.", "Cut in the shape of 1 to 3 grid cells nearest the video's own. Less of the scene is cut off."),
+            T("늘 칸 하나 모양으로 잘라요. 가로 영상은 양옆이 많이 잘려요.", "Always cut in the shape of one cell. A wide video loses much of its sides."));
+        autoShape.Lines = [T("16:9 가로 영상은 칸이 9:16이면 칸 3개, 3:4나 1:1이면 칸 2개 모양이 돼요. 세로 영상은 칸 하나예요. ‘가로로 긴 것은 칸 여러 개로 보기’를 끄면 늘 칸 하나로 잘라요. 어디를 남길지는 얼굴, 움직이는 곳, 윤곽을 보고 정하고, 얼굴은 자르지 않아요.",
+            "A 16:9 wide video takes the shape of three cells when the cells are 9:16, of two when they are 3:4 or 1:1. A tall video takes one cell. With ‘Wide pictures take more cells’ off, it is always cut to one cell. Where to cut is decided by the faces, what moves and the outlines, and a face is never cut through.")];
+        make.Add(autoShape);
         make = makeMotion;
         make.Add(FullSetting());
         var times = OnOff(AppSettings.CoverTimes, T("썸네일에 장면 시간을 보여 줄까요?", "Show the scene time on thumbnails?"),
@@ -656,6 +690,7 @@ public sealed partial class OptionsWindow {
         clip.Shown = () => AppState.Settings.Get(AppSettings.HoverPlay);
         clip.Under = AppSettings.HoverPlay.Key;
         make.Add(clip);
+        make.Add(QueueLink());
         make = makeFrame;
         var snap = Number(AppSettings.SnapPixels, T("틀이 사진 가장자리에 얼마나 가까워지면 붙을까요?", "How near the edge should the frame snap to it?"), [0, 10, 20, 40], 4, "px",
             v => v == 0 ? Texts.Off.Now : Plain(v) + " px",
@@ -906,17 +941,18 @@ public sealed partial class OptionsWindow {
         var gifGroup = Add("gif", T("움짤 만들기", "Making GIFs"));
         var gifGuide = gifGroup.Child("gif.guide", T("만드는 법·파일 형식", "How to make & formats"));
         var gifQuality = gifGroup.Child("gif.quality", T("화질·크기·용량", "Quality, size & limit"));
-        var gifQueue = gifGroup.Child("gif.queue", T("미리보기·작업 대기열", "Preview & work queue"));
+        var gifQueue = gifGroup.Child("gif.queue", T("미리보기·실제 파일", "Preview & the real file"));
         var gif = gifGuide;
         gif.Add(new Card { Title = T("움직이는 썸네일과 움짤", "Moving thumbnails and GIFs"), Lines = [
             T("영상이나 움짤로 만든 썸네일에 마우스를 올리면 썸네일 장면부터 몇 초 움직여요. 따로 만들 것은 없어요.", "A thumbnail made from a video or a GIF moves for a few seconds from its own scene while the mouse is on it. There is nothing else to make."),
             T("움짤은 영상의 한 구간을 gif, webp, mp4 파일로 따로 저장한 거예요. 채팅방이나 커뮤니티에 올릴 수 있어요.", "A GIF is a part of a video saved as a gif, webp or mp4 file of its own, to post in a chat or elsewhere."),
             T("뷰어창에서 {{'}}를 누르면 구간이 시작되고, 한 번 더 누르면 거기서 끝나서 바로 반복돼요. 세 번째로 누르면 지워져요. 마우스로는 재생바의 두 곳을 오른쪽 클릭하면 그 사이가 반복되고, Shift+오른쪽 클릭이면 지워져요.",
               "In the viewer, press {{'}} where the part starts, press it again where it ends and the part repeats right away, and a third press clears it. With the mouse: right-click two places on the playback bar and the part between them repeats; Shift + right-click clears it."),
-            T("구간을 정한 뒤 {{;}}를 누르면 [[움짤 만들기]]를 열지 않고 백그라운드에서 만들어요. 돌리거나 확대한 모양, 그려 둔 네모, 밝기와 색이 들어가요. 처음 설정에서는 영상을 멈추면 만들기 시작해요.",
-              "With a part marked, press {{;}} and the GIF is made in the background without opening [[Make a GIF]]. The turn, the zoom, the drawn box, brightness and colors go in. With the first setting, making starts once the video is paused."),
+            T("구간을 정한 뒤 {{;}}를 누르면 [[움짤 만들기]]를 열지 않고 백그라운드에서 만들어요. 돌리거나 확대한 모양, 그려 둔 네모, 밝기와 색이 들어가요. 처음 설정에서는 뷰어창에서 영상을 닫으면 만들기 시작해요.",
+              "With a part marked, press {{;}} and the GIF is made in the background without opening [[Make a GIF]]. The turn, the zoom, the drawn box, brightness and colors go in. With the first setting, making starts once no video is open in the viewer."),
             T("구간을 그대로 동영상 파일로 갖고 싶으면 {{]}}를 누르거나 아래 줄의 [[이 구간만 새 파일로]]를 눌러요. 필요 없는 구간을 없애려면 {{\\}}나 [[이 구간 버리기]]예요. 화질을 그대로 두고 몇 초면 만들어요(‘새로 만든 파일 저장하기’의 ‘구간을 버리거나 새 파일로 남길 때 어떻게 만들까요?’).",
               "To have the part as a video file of its own, press {{]}} or click [[Keep only this part as a new file]] in the bottom row. To get rid of a part, {{\\}} or [[Throw this part away]]. It is made in seconds with the quality as it is (‘How should a part be thrown away or kept as a new file?’ under ‘Saving new files’).")] });
+        gif.Add(QueueLink());
         gif.Add(new Card { Title = T("장면 띠에서 구간을 정해요", "Set the part on the scene strip"), Lines = [
             T("뷰어창에서 영상을 오른쪽 클릭하면 맨 위에 [[움짤 만들기]]가 있어요. 그것을 누르거나 {{[}}를 누르면 그 자리에서 움짤 만들기가 열려요. 오른쪽에 설정 칸, 아래에 장면 띠가 나와요. 앨범에서 썸네일을 오른쪽 클릭한 메뉴의 [[움짤 만들기]]와 뷰어창 오른쪽 썸네일 메뉴의 [[이 썸네일 기준으로 움짤 만들기]]도 같아요. 영상에서 정해 둔 구간이 있으면 그 구간으로 열려요. 다 만들거나 닫으면 보던 영상으로 돌아와요.",
               "In the viewer, right-click the video: [[Make a GIF]] is at the very top. Click it, or press {{[}}, and it opens right there: the settings at the right, the scene strip at the bottom. [[Make a GIF]] in a thumbnail's right-click menu in the album, and [[Make a GIF from this thumbnail]] in the menu of a thumbnail at the right of the viewer, do the same. If a part is marked in the video, it opens at that part. Made or closed, the video is there again."),
@@ -1282,7 +1318,7 @@ public sealed partial class OptionsWindow {
         light.Lines = [T("켜도 색 차이는 255 가운데 평균 0.3~0.5라서 사람 눈에는 안 보여요. 그래픽 카드가 할 일은 3분의 1쯤으로 줄어요.", "On, colors differ by 0.3 to 0.5 out of 255 on average, which the eye can't see. The graphics card gets about a third of the work."),
             T("파일은 그대로예요. 4K 60장 영상을 FHD 화면에서 재 봤어요(내장 그래픽 노트북. 컴퓨터마다 달라요). 1초에 60장면이 끊기지 않으려면 한 장면을 0.0167초 안에 그려야 해요. (끌 때 → 켤 때) 그냥 볼 때 0.0081초 → 0.0019초, 밝기와 대비를 올렸을 때 0.0112초 → 0.0041초, 그러면서 5도 돌렸을 때 0.0348초 → 0.0084초, 20도 돌렸을 때 0.0431초 → 0.0129초. 돌리거나 보정한 영상에서 차이가 커요.",
             "The file stays as it is. Measured with a 4K video of 60 pictures a second on an FHD screen (a laptop with built-in graphics; every computer differs). For 60 scenes a second not to stutter, each scene has to be drawn within 0.0167 seconds. (Off → on) Just watching: 0.0081 → 0.0019 seconds; with brightness and contrast raised: 0.0112 → 0.0041; turned 5 degrees as well: 0.0348 → 0.0084; turned 20 degrees: 0.0431 → 0.0129. The difference is biggest in turned or adjusted videos.")];
-        // Stage 1: Reduce 4K lag (+ AI lag diagnosis button) + [Reduce lag] bar hint.
+        // Stage 1: Reduce 4K lag (+ AI lag diagnosis button) + the small [Reduce lag] window when a lag is judged.
         light.Extra = FourKFold;
         large.Add(light);
         large.Add(LagAutoHintSetting());
@@ -1585,8 +1621,9 @@ public sealed partial class OptionsWindow {
         if (!GanJik.Windows.Packaging.IsPackaged)
             screen.Add(new Card { Title = GuideTexts.VideoAppButton.Now, Lines = [GuideTexts.VideoAppBody.Now],
                 Buttons = [(GuideTexts.VideoAppButton.Now, () => _ = Task.Run(async () => { if (GanJik.Windows.VideoApp.Register(Environment.ProcessPath!)) await GanJik.Windows.VideoApp.OpenSettings(); }))] });
-        // File Explorer right-click menu: Store MSIX uses IExplorerCommand (on by default, removable on uninstall); ZIP copy
-        // uses HKCU static verbs (off by default, no admin needed, cleanly removed when turned off or via --unregister-menu).
+        // File Explorer right-click menu, on by default in every copy: Store MSIX uses IExplorerCommand (removed on uninstall);
+        // the GitHub copy (ZIP or setup) uses HKCU static verbs put in at its first start (ExplorerMenu.Settle; no admin needed,
+        // cleanly removed when turned off or via --unregister-menu).
         bool packaged = GanJik.Windows.Packaging.IsPackaged;
         screen.Add(new Setting {
             Id = "explorerMenu",
@@ -1595,13 +1632,13 @@ public sealed partial class OptionsWindow {
             Lines = [packaged
                 ? T("Windows 탐색기에서 사진·동영상·폴더를 오른쪽 클릭하면 바로 [앨범 플레이어로 열기]가 나와요. 메뉴가 열릴 때 파일이나 하드를 읽지 않아 탐색기가 느려지지 않아요. 끄면 메뉴에서 숨겨지고, 스토어에서 앱을 지우면 함께 깔끔하게 빠져요.",
                     "Right-clicking a photo, video or folder in File Explorer shows [Open with Album Player] right away. It never reads files or drives while opening the menu, so Explorer stays fast. Turning it off hides it, and uninstalling the Store app removes it cleanly.")
-                : T("Windows 탐색기에서 사진·동영상·폴더를 오른쪽 클릭하면 [앨범 플레이어로 열기]가 나와요. 현재 사용자 계정(HKCU)에만 적어 관리자 권한이 필요 없고, 메뉴가 열릴 때 파일이나 하드를 읽지 않아요. Windows 11의 ZIP 판은 [더 많은 옵션 표시] 안에 나올 수 있어요(스토어 판은 첫 메뉴에 바로 나와요). 끄면 적은 항목을 모두 깔끔하게 지워요.",
-                    "Right-clicking a photo, video or folder in File Explorer shows [Open with Album Player]. Written only for your Windows account (HKCU) with no admin rights, and never reads files or drives when opening the menu. On Windows 11 the ZIP copy may appear under [Show more options] (the Store copy appears on the top-level menu). Turning it off removes every entry cleanly.")],
+                : T("Windows 탐색기에서 사진·동영상·폴더를 오른쪽 클릭하면 [앨범 플레이어로 열기]가 나와요. 처음부터 켜져 있어요. 현재 사용자 계정(HKCU)에만 적어 관리자 권한이 필요 없고, 메뉴가 열릴 때 파일이나 하드를 읽지 않아요. Windows 11에서 GitHub 판(ZIP·설치 파일)은 [더 많은 옵션 표시] 안에 나올 수 있어요(스토어 판은 첫 메뉴에 바로 나와요). 앨범 플레이어 폴더를 옮기면 다음에 켤 때 메뉴도 새 자리에 맞춰요. 끄면 적은 항목을 모두 깔끔하게 지우고, 다시 켤 때까지 꺼진 채로 둬요.",
+                    "Right-clicking a photo, video or folder in File Explorer shows [Open with Album Player]. It is on from the start. Written only for your Windows account (HKCU) with no admin rights, and never reads files or drives when opening the menu. On Windows 11 the GitHub copy (ZIP or setup) may appear under [Show more options] (the Store copy appears on the top-level menu). If you move the Album Player folder, the menu follows it the next time the app starts. Turning it off removes every entry cleanly, and it stays off until you turn it on again.")],
             Choices = [
                 new(T("끔", "Off"), T("탐색기 오른쪽 클릭 메뉴에 넣지 않아요.", "Do not show in File Explorer's right-click menu.")),
                 new(T("켬", "On"), T("사진·영상은 뷰어창으로, 폴더는 앨범창으로 바로 열어요.", "Opens photos and videos in the viewer, and folders in the album window.")),
             ],
-            Default = packaged ? 1 : 0,
+            Default = 1,
             Columns = 2,
             Get = () => GanJik.Windows.ExplorerMenu.IsEnabled() ? 1 : 0,
             Set = i => {

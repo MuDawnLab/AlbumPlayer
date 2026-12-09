@@ -146,9 +146,12 @@ public static class Ffmpeg {
 
     /// <summary>Runs one of the tools and hands over what it writes as it comes (raw pictures: nothing is kept twice).
     /// Returns false when <paramref name="read"/> wanted no more, or the tool ended badly.</summary>
-    public static bool Read(string exe, string arguments, CancellationToken stop, Action<Stream> read, Action<Stream>? feed = null, bool quiet = false) {
+    /// <param name="said">Gets each line the tool writes to its error output (where FFmpeg tells about each picture
+    /// with showinfo); by the time this returns, every line has been handed over.</param>
+    public static bool Read(string exe, string arguments, CancellationToken stop, Action<Stream> read, Action<Stream>? feed = null, bool quiet = false,
+        Action<string>? said = null) {
         IoGuard.AssertOffUi();
-        using var process = Start(exe, arguments, feeds: feed != null, quiet, out var errors);
+        using var process = Start(exe, arguments, feeds: feed != null, quiet, out var errors, said);
         using (stop.Register(() => { try { process.Kill(true); } catch (Exception) { } })) {
             Task? feeding = null;
             if (feed != null) feeding = Task.Run(() => {
@@ -158,12 +161,14 @@ public static class Ffmpeg {
             try { read(process.StandardOutput.BaseStream); }
             finally { if (!WaitFor(process, 4000)) { try { process.Kill(true); } catch (Exception) { } } }
             try { feeding?.Wait(3000, CancellationToken.None); } catch (AggregateException) { }
+            // Waiting without a time also waits for the last lines of the error output to be handed over.
+            if (said != null && process.HasExited) process.WaitForExit();
         }
         stop.ThrowIfCancellationRequested();
         return process.HasExited && process.ExitCode == 0;
     }
 
-    static Process Start(string exe, string arguments, bool feeds, bool quiet, out StringBuilder errors) {
+    static Process Start(string exe, string arguments, bool feeds, bool quiet, out StringBuilder errors, Action<string>? said = null) {
         var info = new ProcessStartInfo(exe, arguments) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             RedirectStandardInput = feeds, StandardErrorEncoding = Encoding.UTF8, WindowStyle = ProcessWindowStyle.Hidden,
@@ -171,10 +176,14 @@ public static class Ffmpeg {
         var process = Process.Start(info) ?? throw new InvalidOperationException("Could not start " + Path.GetFileName(exe));
         Adopted(process);
         if (quiet) { try { process.PriorityClass = ProcessPriorityClass.BelowNormal; } catch (Exception problem) when (problem is InvalidOperationException or System.ComponentModel.Win32Exception) { } }
-        var said = new StringBuilder();
-        process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (said) if (said.Length < 8000) said.AppendLine(e.Data); };
+        var kept = new StringBuilder();
+        process.ErrorDataReceived += (_, e) => {
+            if (e.Data == null) return;
+            if (said != null) { try { said(e.Data); } catch (Exception problem) { ErrorLog.Quiet(problem); } }
+            lock (kept) if (kept.Length < 8000) kept.AppendLine(e.Data);
+        };
         process.BeginErrorReadLine();
-        errors = said;
+        errors = kept;
         return process;
     }
 
@@ -368,10 +377,11 @@ public static class FfmpegNeeds {
     /// <summary>Reading HEIC (HEVC) and AVIF (AV1) stills, and the common video kinds for thumbnails and facts.</summary>
     public static readonly IReadOnlyList<string> Decoders = ["hevc", "av1", "h264", "vp9", "mjpeg", "png", "webp", "gif", "bmp", "aac", "mp3"];
     /// <summary>The adjustments (lutyuv stands in for the GPL-only eq), cutting and turning, joining, palettes for
-    /// GIF, text, and sound speed.</summary>
+    /// GIF, text, and sound speed; picking pictures by their time and telling those times (automatic thumbnails).</summary>
     public static readonly IReadOnlyList<string> Filters = [
         "lutyuv", "lut", "blend", "maskedmerge", "extractplanes", "mergeplanes", "hue", "colortemperature", "unsharp", "xfade", "palettegen", "paletteuse", "drawtext",
         "scale", "crop", "pad", "rotate", "transpose", "fps", "format", "split", "overlay", "setpts", "trim", "concat", "atempo", "aresample", "volume",
+        "select", "showinfo",
     ];
     public static readonly IReadOnlyList<string> Muxers = ["mp4", "gif", "webp", "image2pipe", "rawvideo", "mjpeg", "matroska"];
     public static readonly IReadOnlyList<string> Demuxers = ["mov", "matroska", "gif", "image2pipe", "rawvideo", "avi", "mpegts"];

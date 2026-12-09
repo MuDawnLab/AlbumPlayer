@@ -1629,7 +1629,8 @@ public sealed partial class ViewerEngine {
             if (StutterWords() is { Length: > 0 } stutter) {
                 lines.Add((ViewerTexts.InfoStutter.Now, stutter));
                 if (StutterHelp() is { Length: > 0 } help) lines.Add((ViewerTexts.InfoStutterHelp.Now, help));
-                if (host.Settings().Get(AppSettings.LagAutoHint)) lines.Add(("", ViewerTexts.LagFixTabHint.Now));
+                // ([Reduce lag] is always in the controls window, whether the small window may come up or not.)
+                lines.Add(("", ViewerTexts.LagFixTabHint.Now));
             }
         } else if (pixelWidth > 0) lines.Add((ViewerTexts.InfoSize.Now, pixelWidth + "×" + pixelHeight));
         info = lines;
@@ -1863,7 +1864,8 @@ public sealed partial class ViewerEngine {
         bool waiting = !string.IsNullOrEmpty(why) && why != MakeTexts.Slowly.Now;
         if (gif) gifWaiting = waiting; else cutWaiting = waiting;
         ShowWork();
-        string words = why == MakeTexts.WhilePlaying.Now || why == MakeTexts.SameDrive.Now ? (gif ? MakeTexts.GifWaits : MakeTexts.CutWaits).Now
+        string words = why == MakeTexts.WhileOpen.Now ? (gif ? MakeTexts.GifWaitsClosed : MakeTexts.CutWaitsClosed).Now
+            : why == MakeTexts.WhilePlaying.Now || why == MakeTexts.SameDrive.Now ? (gif ? MakeTexts.GifWaits : MakeTexts.CutWaits).Now
             : why == MakeTexts.Kept.Now || why == MakeTexts.Held.Now ? (gif ? MakeTexts.GifKept : MakeTexts.CutKept).Now : "";
         if (words.Length > 0) Note(words);
     });
@@ -2009,6 +2011,8 @@ public sealed partial class ViewerEngine {
     readonly Dictionary<double, RawFrame> previewKept = new();
     readonly Dictionary<double, double> previewSeenAt = new();
     SizeD previewShown;
+    // What the floating columns cover at the video's edges, in pixels (see PreviewCovered).
+    double previewCoverLeft, previewCoverRight;
     RawFrame? previewFrame;
     string previewPlaced = "";
     bool previewOn;

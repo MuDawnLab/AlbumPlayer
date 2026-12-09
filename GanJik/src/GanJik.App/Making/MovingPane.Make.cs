@@ -40,14 +40,16 @@ public sealed partial class MovingPane {
     internal static string QueueHintNow() => AppState.Settings.Get(AppSettings.MakeWhen) switch {
         AppSettings.MakeOnPress => MovingTexts.QueueOnPress.Now,
         AppSettings.MakeSlowly => MovingTexts.QueueSlowly.Now,
-        _ => MovingTexts.QueueAfterPlay.Now,
+        AppSettings.MakeAfterPlay => MovingTexts.QueueAfterPlay.Now,
+        _ => MovingTexts.QueueWhenClosed.Now,
     };
 
     /// <summary>One-line notice when [Make] adds a GIF to the making queue (207-1).</summary>
     internal static string QueueStartedNow() => AppState.Settings.Get(AppSettings.MakeWhen) switch {
         AppSettings.MakeOnPress => MovingTexts.QueueStartedOnPress.Now,
         AppSettings.MakeSlowly => MovingTexts.QueueStartedSlowly.Now,
-        _ => MovingTexts.QueueStartedAfterPlay.Now,
+        AppSettings.MakeAfterPlay => MovingTexts.QueueStartedAfterPlay.Now,
+        _ => MovingTexts.QueueStartedWhenClosed.Now,
     };
 
     static void Make(Catalog catalog, Window? owner, MovingRequest request, MovingResult? prepared) {

@@ -131,11 +131,11 @@ public sealed partial class OptionsWindow {
     }
 
     Setting LagAutoHintSetting() {
-        var lagHint = OnOff(AppSettings.LagAutoHint, T("버벅임이 감지되면 재생바에 [렉 줄이기] 버튼을 띄울까요?", "Show [Reduce lag] button on the playback bar when stuttering?"),
-            T("영상이 버벅이거나 장면을 놓쳤을 때, 영상을 가리지 않고 아래 재생바에 작게 [렉 줄이기] 버튼이 나타나요. 한 번 눌러 설정을 자동으로 맞출 수 있어요.",
-                "When a video stutters or drops frames, a small [Reduce lag] button appears on the bottom playback bar without covering the video so you can optimize settings in one click."),
-            T("버벅여도 재생바에 안내 버튼을 띄우지 않아요.", "Never show the hint button on the playback bar."));
-        lagHint.Gist = T("버벅이지 않는 영상이나 사진에서는 아예 보이지 않아요.", "Hidden completely on smooth videos and photos.");
+        var lagHint = OnOff(AppSettings.LagAutoHint, T("버벅일 때 [렉 줄이기] 작은 창을 띄울까요?", "Show a small [Reduce lag] window when a video stutters?"),
+            T("영상이 버벅이면 화면 오른쪽 아래, 재생바 바로 위에 작은 창이 떠요. [렉 줄이기]를 누르면 설정을 한 번에 맞출 수 있고, X를 누르면 그 영상에서는 다시 뜨지 않아요.",
+                "When a video stutters, a small window comes up at the bottom right, just above the playback bar. Press [Reduce lag] to set things up in one go, or X and it won't come up again for that video."),
+            T("버벅여도 작은 창을 띄우지 않아요. 영상을 오른쪽 클릭하면 [렉 줄이기]가 늘 있어요.", "No small window, even when it stutters. [Reduce lag] is always there when you right-click the video."));
+        lagHint.Gist = T("영상을 열거나 옮길 때 잠깐 놓치는 장면이나 사진에서는 뜨지 않아요.", "It doesn't come up for scenes missed for a moment while a video opens or jumps, nor for photos.");
         return lagHint;
     }
 }

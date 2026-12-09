@@ -60,7 +60,7 @@ public sealed partial class QueueWindow {
         head.Children.Add(left);
         activeSection.Children.Add(head);
         var hintRow = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 4, 0, 2) };
-        openWhenSetting.Click += (_, _) => OptionsWindow.Open(this, "browse.move", AppSettings.MakeWhen.Key);
+        openWhenSetting.Click += (_, _) => OptionsWindow.Open(this, "queue.make", AppSettings.MakeWhen.Key);
         DockPanel.SetDock(openWhenSetting, Dock.Right);
         hintRow.Children.Add(openWhenSetting);
         hintRow.Children.Add(makingHint);

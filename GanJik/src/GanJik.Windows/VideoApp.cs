@@ -48,6 +48,36 @@ public static partial class VideoApp {
         } catch (Exception problem) when (problem is UnauthorizedAccessException or IOException or System.Security.SecurityException) { ErrorLog.Quiet(problem); return false; }
     }
 
+    /// <summary>At each start of the copy from GitHub (run off the UI thread): the program goes into the [Open with] list of
+    /// photos and videos, and back into it when the entries open a copy that is gone (its folder moved or deleted) or
+    /// miss a kind of file. Entries that open another copy that still exists are left as they are. Nothing is written when
+    /// all is there, so Windows is not told to reload its file types at every start. The default app is never changed.</summary>
+    public static void Settle(string exe) {
+        IoGuard.AssertOffUi();
+        if (Packaging.IsPackaged || string.IsNullOrWhiteSpace(exe)) return;
+        try {
+            string? video = RegisteredExe.Of(Classes + VideoId + @"\shell\open\command");
+            if (video != null && !RegisteredExe.Same(video, exe) && File.Exists(video)) return;
+            if (video != null && RegisteredExe.Same(video, exe) && AllThere(exe)) return;
+            Register(exe);
+        } catch (Exception problem) when (problem is UnauthorizedAccessException or IOException or System.Security.SecurityException or ArgumentException or NotSupportedException) {
+            ErrorLog.Quiet(problem);
+        }
+    }
+
+    // Everything Register writes that the [Open with] list and Windows' list of apps go by.
+    static bool AllThere(string exe) {
+        string? photo = RegisteredExe.Of(Classes + PhotoId + @"\shell\open\command");
+        if (photo == null || !RegisteredExe.Same(photo, exe)) return false;
+        using (var apps = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications"))
+            if (apps?.GetValue(Registered) is not string where || where != Capabilities) return false;
+        foreach (string extension in Extensions) {
+            using var list = Registry.CurrentUser.OpenSubKey(Classes + extension + @"\OpenWithProgids");
+            if (list == null || !list.GetValueNames().Contains(IdOf(extension))) return false;
+        }
+        return true;
+    }
+
     public static void Unregister() {
         try {
             using (var apps = Registry.CurrentUser.OpenSubKey(@"Software\RegisteredApplications", writable: true)) apps?.DeleteValue(Registered, false);

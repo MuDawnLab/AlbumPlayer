@@ -5,6 +5,7 @@ namespace GanJik.Core;
 public static class MakeTexts {
     // ----- why one waits (the short line under its title in the list of work and in the queue window) -----
     public static readonly LocalText WhilePlaying = new("영상을 보는 동안 쉬어요", "Resting while a video plays");
+    public static readonly LocalText WhileOpen = new("뷰어창에 영상이 열려 있어서 쉬어요 · 닫으면 만들어요", "Resting while a video is open in the viewer · made once it is closed");
     public static readonly LocalText While4K = new("4K 영상을 보는 동안 쉬어요", "Resting while a 4K video plays");
     public static readonly LocalText SameDrive = new("재생 중인 영상과 같은 하드라서 영상을 멈추면 만들어요", "On the same drive as the video playing: made once it is paused");
     public static readonly LocalText ComputerBusy = new("컴퓨터가 바빠서 잠깐 쉬어요", "Resting while the computer is busy");
@@ -41,7 +42,7 @@ public static class MakeTexts {
     public static readonly LocalText Making = new("진행 중", "Running");
     public static readonly LocalText Waiting = new("기다리는 중", "Waiting");
     public static readonly LocalText MadeByItself = new("저절로 만드는 것", "Made by itself");
-    public static readonly LocalText WhenSetting = new("언제 만들지는 설정 › 파일 둘러보기 › 옮기기·대기열에서 바꿀 수 있어요.", "When they are made can be changed in Settings › Browsing files › Moving, queue & cooling.");
+    public static readonly LocalText WhenSetting = new("언제 만들지는 설정 › 대기열에서 바꿀 수 있어요.", "When they are made can be changed in Settings › Queue.");
     public static readonly LocalText OpenWhenSetting = new("설정 열기", "Open settings");
     public static readonly LocalText RecentSection = new("최근 완료 · 오류 기록", "Recent finished & failed");
     public static readonly LocalText ClearRecent = new("완료·오류 기록 비우기", "Clear finished & failed");
@@ -56,7 +57,9 @@ public static class MakeTexts {
 
     // ----- the large view's corner -----
     public static readonly LocalText GifWaits = new("영상을 멈추면 움짤을 만들어요", "The GIF is made once the video is paused");
+    public static readonly LocalText GifWaitsClosed = new("영상을 닫으면 움짤을 만들어요", "The GIF is made once the video is closed");
     public static readonly LocalText CutWaits = new("영상을 멈추면 잘라요", "The part is cut once the video is paused");
+    public static readonly LocalText CutWaitsClosed = new("영상을 닫으면 잘라요", "The part is cut once the video is closed");
     public static readonly LocalText GifKept = new("움짤을 쌓아 뒀어요 · 대기열에서 시작할 수 있어요", "The GIF is kept · start it in the queue");
     public static readonly LocalText CutKept = new("자르기를 쌓아 뒀어요 · 대기열에서 시작할 수 있어요", "The cut is kept · start it in the queue");
 

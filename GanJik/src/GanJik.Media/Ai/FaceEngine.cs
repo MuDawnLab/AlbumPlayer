@@ -8,7 +8,11 @@ namespace GanJik.Media.Ai;
 
 /// <summary>One face found in a picture: where it is (as parts of the picture's width and height) and the 128 numbers that
 /// describe it (length 1).</summary>
-public sealed record FoundFace(float X, float Y, float W, float H, float Score, float[] Vector);
+public sealed record FoundFace(float X, float Y, float W, float H, float Score, float[] Vector) {
+    /// <summary>How much the face looks straight ahead (1: straight, 0: from the side): 1 − |nose x − middle of the eyes x| ÷
+    /// the eyes' distance, from the detector's points, never below 0. Only known where the face was just found here (1 when not).</summary>
+    public float Frontal { get; init; } = 1;
+}
 
 /// <summary>A detected face box (normalized 0..1 coordinates and YuNet confidence score) without SFace recognition.</summary>
 public readonly record struct DetectedFace(float X, float Y, float W, float H, float Score);
@@ -177,7 +181,7 @@ public sealed class FaceEngine : IDisposable {
         foreach (float[] row in Detect(bgr, w, h)) {
             if (Math.Min(row[2], row[3]) < MinFace) continue;
             if (Describe(bgr, w, h, row) is not { } vector) continue;
-            found.Add(new FoundFace(row[0] / w, row[1] / h, row[2] / w, row[3] / h, row[14], vector));
+            found.Add(new FoundFace(row[0] / w, row[1] / h, row[2] / w, row[3] / h, row[14], vector) { Frontal = Frontal(row) });
         }
         return found;
     }
@@ -223,6 +227,13 @@ public sealed class FaceEngine : IDisposable {
     }
 
     static float Clamp(float v) => v < 0 ? 0 : v > 1 ? 1 : v;
+
+    // The points are the right eye, the left eye, the nose and the mouth's two corners.
+    static float Frontal(float[] row) {
+        float ex = (row[4] + row[6]) / 2, eyes = MathF.Sqrt((row[6] - row[4]) * (row[6] - row[4]) + (row[7] - row[5]) * (row[7] - row[5]));
+        if (!(eyes > 0)) return 0;
+        return Math.Clamp(1 - Math.Abs(row[8] - ex) / eyes, 0, 1);
+    }
 
     static float Shared(float[] a, float[] b) {
         float x1 = Math.Max(a[0], b[0]), y1 = Math.Max(a[1], b[1]), x2 = Math.Min(a[0] + a[2], b[0] + b[2]), y2 = Math.Min(a[1] + a[3], b[1] + b[3]);

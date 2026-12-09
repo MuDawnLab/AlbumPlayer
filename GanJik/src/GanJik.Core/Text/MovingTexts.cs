@@ -136,9 +136,11 @@ public static class MovingTexts {
     public static readonly LocalText AddTextTip = new("움짤 위에 넣을 글자와 위치, 크기, 글꼴, 색, 테두리, 띠를 정해요.", "Set the text on the GIF, its place, size, font, colors, edge and band.");
     public static readonly LocalText BackToVideo = new("동영상으로 돌아가기", "Back to video");
     public static readonly LocalText BackToVideoTip = new("결과 보기를 닫고 동영상 재생 화면으로 돌아가요.", "Close the result preview and go back to the video player.");
+    public static readonly LocalText QueueWhenClosed = new("지금 설정에서는 작업 대기열에 쌓이고, 뷰어창에서 영상을 닫으면 차례로 만들어요.", "With your current setting, it joins the queue and is made in order once no video is open in the viewer.");
     public static readonly LocalText QueueAfterPlay = new("지금 설정에서는 작업 대기열에 쌓이고, 영상 재생이 끝나면 차례로 만들어요.", "With your current setting, it joins the queue and is made in order once video playback stops.");
     public static readonly LocalText QueueOnPress = new("지금 설정에서는 작업 대기열에 쌓아 두고, 대기열에서 [모두 시작]을 누를 때 만들어요.", "With your current setting, it stays in the queue until you click [Start all] in the queue.");
     public static readonly LocalText QueueSlowly = new("지금 설정에서는 작업 대기열에 쌓이고, 영상을 보는 동안에도 천천히 차례로 만들어요.", "With your current setting, it joins the queue and is made slowly in order even while a video plays.");
+    public static readonly LocalText QueueStartedWhenClosed = new("작업 대기열에 넣었어요 · 뷰어창에서 영상을 닫으면 차례로 만들어요.", "Added to the queue · it will be made in order once no video is open in the viewer.");
     public static readonly LocalText QueueStartedAfterPlay = new("작업 대기열에 넣었어요 · 영상 재생이 끝나면 차례로 만들어요.", "Added to the queue · it will be made in order once video playback stops.");
     public static readonly LocalText QueueStartedOnPress = new("작업 대기열에 쌓아 뒀어요 · 대기열에서 [모두 시작]을 누르면 만들어요.", "Kept in the queue · click [Start all] in the queue to make it.");
     public static readonly LocalText QueueStartedSlowly = new("작업 대기열에 넣었어요 · 영상을 보는 동안에도 천천히 차례로 만들어요.", "Added to the queue · it will be made slowly in order even while a video plays.");

@@ -72,6 +72,18 @@ internal static class Program {
         Report.KeepCrashes = !args.NoFocus && args.Check == null;
         // A run that ends any other way than closing (Task Manager, the player taking it down) is asked about too, next time (behind).
         Report.MarkRunning();
+        // The copy from GitHub goes into the [Open with] list of photos and videos and puts [Open with Album Player] in File
+        // Explorer's right-click menu from its first start, and points them here when the folder they opened has moved. A
+        // few seconds in, on a worker, so the writing never holds up the first window. Not for a second records folder or
+        // the checks.
+        if (!Packaging.IsPackaged && args.DataRoot == null && args.Check == null && !args.NoFocus) {
+            string exe = Environment.ProcessPath ?? "";
+            _ = Task.Run(async () => {
+                await Task.Delay(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+                VideoApp.Settle(exe);
+                ExplorerMenu.Settle(exe);
+            });
+        }
 
         // Reading starts now, on a worker, while the screen toolkit gets ready.
         GanJikApp.Args = args;

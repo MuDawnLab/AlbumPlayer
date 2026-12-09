@@ -29,7 +29,8 @@ public sealed partial class QueueWindow : AppWindow {
     readonly TextBlock summary = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Button pauseAll = new() { Classes = { "plain" }, Margin = new Thickness(6, 0, 0, 0) }, clear = new() { Classes = { "plain" }, Margin = new Thickness(6, 0, 0, 0) };
     readonly TextBlock empty = new() { FontSize = 13, TextWrapping = TextWrapping.Wrap, Classes = { "subtle" } };
-    readonly Button emptySettings = new() { Classes = { "plain" }, FontSize = 12.5, MinHeight = 28, Padding = new Thickness(10, 2), HorizontalAlignment = HorizontalAlignment.Left };
+    // [대기열 설정]: always in the top row, opens the settings at the queue chapter.
+    readonly Button settings = new() { Classes = { "plain" }, Margin = new Thickness(6, 0, 0, 0) };
     readonly StackPanel emptyPanel = new() { Spacing = 8, Margin = new Thickness(4, 10, 4, 0) };
     readonly List<Card> cards = new();
     readonly StackPanel attention = new() { Margin = new Thickness(0, 0, 4, 8) };
@@ -73,6 +74,8 @@ public sealed partial class QueueWindow : AppWindow {
         clear.Click += (_, _) => { engine.ClearEnded(); catalog.Jobs.ClearFinished(); };
         buttons.Children.Add(pauseAll);
         buttons.Children.Add(clear);
+        settings.Click += (_, _) => OptionsWindow.Open(this, "queue");
+        buttons.Children.Add(settings);
         top.Children.Add(buttons);
         top.Children.Add(summary);
         var whole = new DockPanel { LastChildFill = true };
@@ -83,9 +86,7 @@ public sealed partial class QueueWindow : AppWindow {
         list.Children.Add(attention);
         BuildMaking();
         list.Children.Add(makingCard);
-        emptySettings.Click += (_, _) => OptionsWindow.Open(this, "browse.move");
         emptyPanel.Children.Add(empty);
-        emptyPanel.Children.Add(emptySettings);
         catalog.FileWorkChanged += Refresh;
         tick.Tick += (_, _) => Refresh();
         tick.Start();
@@ -116,7 +117,7 @@ public sealed partial class QueueWindow : AppWindow {
             if (batches.Count == 0) list.Children.Add(emptyPanel);
         }
         empty.Text = TextRules.KeepWords(WorkTexts.QueueEmpty.Now);
-        if (!Equals(emptySettings.Content, WorkTexts.QueueSettings.Now)) emptySettings.Content = WorkTexts.QueueSettings.Now;
+        if (!Equals(settings.Content, WorkTexts.QueueSettings.Now)) settings.Content = WorkTexts.QueueSettings.Now;
         for (int i = 0; i < cards.Count; i++) cards[i].Update(i, cards.Count);
         int waiting = batches.Count(b => b.State == BatchState.Waiting), paused = batches.Count(b => b.State == BatchState.Paused);
         bool running = batches.Any(b => b.State == BatchState.Running);

@@ -30,6 +30,9 @@ public sealed class MakeEntry {
     public bool NeverWhilePlaying { get; set; }
     /// <summary>Supports cooperative pause between chunks/steps via <see cref="MakeTurn.WaitWhilePausedAsync"/> without restarting from scratch.</summary>
     public bool CooperativePause { get; set; }
+    /// <summary>Started at once from a menu: it does not wait for [Start all], for [Stop all] or behind the others that wait, but it
+    /// still rests while a video plays as <see cref="AppSettings.MakeWhen"/> says (unlike [Make now]).</summary>
+    public bool Straight { get; init; }
     /// <summary>Optional live subtitle progress log (memo, streamed lines, partial .srt path) shown in QueueWindow.</summary>
     public SubtitleLiveLog? LiveLog { get; set; }
     /// <summary>Told why it waits or how it goes, whenever that changes ("" while it is simply made). Any thread.</summary>
@@ -56,9 +59,10 @@ public sealed class MakeEntry {
 /// The line every file made behind stands in. One is made at a time, always: what the person asked for (a GIF, a part
 /// cut out, a moving picture made smaller) before what is made by itself (a thumbnail's few seconds), each in the
 /// order it came, unless the person moved it in the queue window or pressed [Make now]. When the next one may start,
-/// and what the one being made does while a video plays, is the setting <see cref="AppSettings.MakeWhen"/>'s: - after
-/// a video (the first value): while a large view plays, nothing starts and the one being made stands still where it is
-/// (its FFmpeg's group gets the smallest share of the processor there is), and goes on from there when nothing plays;
+/// and what the one being made does while a video plays, is the setting <see cref="AppSettings.MakeWhen"/>'s: - once no
+/// video is open (the first value): while a large view has a video open, playing or paused, nothing starts and the one being
+/// made stands still where it is, and goes on from there when none has; - after a video: the same while a large view plays
+/// (its FFmpeg's group gets the smallest share of the processor there is), going on from there when nothing plays;
 /// - kept until started: the same, and nothing starts before [Start all]; - slowly while a video plays: the one being
 /// made goes on with at most <see cref="AppSettings.MakeCpu"/> percent of the whole computer's processor and without
 /// the graphics card, stands still while the whole computer is busier than <see cref="AppSettings.MakeRestAbove"/>
@@ -119,12 +123,12 @@ public sealed class MakeLine {
     internal IReadOnlyList<MakeEntry> GoingOnWhenClosed() {
         lock (gate) {
             bool kept = Mode == AppSettings.MakeOnPress && !started;
-            return Ordered().Where(e => e.Asked && e.Stored != null && (e.Now || !heldAll && !kept && e.Ready())).ToList();
+            return Ordered().Where(e => e.Asked && e.Stored != null && (e.Now || (e.Straight || !heldAll && !kept) && e.Ready())).ToList();
         }
     }
 
     /// <summary>It can't go on now by itself: stopped with [Stop all], or its drive is not plugged in.</summary>
-    internal bool Stuck(MakeEntry entry) { lock (gate) return entry.Turn == null && !entry.Now && (heldAll || !entry.Ready()); }
+    internal bool Stuck(MakeEntry entry) { lock (gate) return entry.Turn == null && !entry.Now && (heldAll && !entry.Straight || !entry.Ready()); }
 
     /// <summary>[Stop all] was pressed (and is kept in the list of what waits).</summary>
     public bool HeldAll { get { lock (gate) return heldAll; } }
@@ -136,8 +140,8 @@ public sealed class MakeLine {
     /// <param name="stored">What is written for it in the list of what waits (null: it is not kept for the next start).</param>
     /// <param name="kept">It was kept from the last run. (Anything else that comes to an empty line finds it not stopped: [Stop all]
     /// was for what was on it then.)</param>
-    public MakeEntry Add(JobRegistry.Handle job, bool asked, string title, Func<string?> source, Func<bool>? ready = null, string? stored = null, bool kept = false) {
-        var entry = new MakeEntry(job, asked, title, source, ready ?? (() => true)) { Stored = stored };
+    public MakeEntry Add(JobRegistry.Handle job, bool asked, string title, Func<string?> source, Func<bool>? ready = null, string? stored = null, bool kept = false, bool straight = false) {
+        var entry = new MakeEntry(job, asked, title, source, ready ?? (() => true)) { Stored = stored, Straight = straight };
         lock (gate) {
             if (entries.Count == 0 && !kept) heldAll = false;
             entry.Order = ++order;
@@ -212,7 +216,7 @@ public sealed class MakeLine {
             int to = at + Math.Sign(by);
             if (at < 0 || to < 0 || to >= line.Count) return;
             var (one, other) = (line[at], line[to]);
-            if (one.Asked != other.Asked || one.Now != other.Now) return;
+            if (one.Asked != other.Asked || one.Now != other.Now || one.Straight != other.Straight) return;
             if (one.Now) (one.NowOrder, other.NowOrder) = (other.NowOrder, one.NowOrder);
             else (one.Order, other.Order) = (other.Order, one.Order);
         }
@@ -222,18 +226,19 @@ public sealed class MakeLine {
     /// <summary>Is the one being made asked to leave the graphics card to the video?</summary>
     internal bool SoftOnly => playing.Busy;
 
-    IEnumerable<MakeEntry> Ordered() => entries.OrderBy(e => e.Turn == null).ThenBy(e => e.NowOrder == 0).ThenBy(e => e.NowOrder).ThenBy(e => !e.Asked).ThenBy(e => e.Order);
+    IEnumerable<MakeEntry> Ordered() => entries.OrderBy(e => e.Turn == null).ThenBy(e => e.NowOrder == 0).ThenBy(e => e.NowOrder).ThenBy(e => !e.Straight).ThenBy(e => !e.Asked).ThenBy(e => e.Order);
 
     // May it go now, and if not, why.
     bool MayGo(MakeEntry e, string mode, bool busy, IReadOnlyList<string> files, out string why) {
         why = "";
         if (!e.Ready()) { why = MakeTexts.NeedsDrive.Now; return false; }
-        if (heldAll) { why = MakeTexts.Held.Now; return false; }
+        if (heldAll && !e.Straight) { why = MakeTexts.Held.Now; return false; }
         if (e.Now) return true;
-        if (mode == AppSettings.MakeOnPress && !started) { why = MakeTexts.Kept.Now; return false; }
+        if (mode == AppSettings.MakeOnPress && !started && !e.Straight) { why = MakeTexts.Kept.Now; return false; }
         // (While the program closes, only what the person asked for is finished.)
         if (finishing) { if (e.Asked) return true; why = MakeTexts.Behind.Now; return false; }
         if (!busy) return true;
+        if (mode == AppSettings.MakeWhenClosed) { why = MakeTexts.WhileOpen.Now; return false; }
         if (mode != AppSettings.MakeSlowly || e.NeverWhilePlaying) { why = MakeTexts.WhilePlaying.Now; return false; }
         // (While a 4K video plays, all of it rests:K 렉 ③.)
         if (playing.Heavy && AppState.Settings.Get(AppSettings.RestOthers) == AppSettings.FourKAuto) { why = MakeTexts.While4K.Now; return false; }
@@ -258,7 +263,8 @@ public sealed class MakeLine {
         string shape;
         lock (gate) {
             string mode = Mode;
-            bool busy = playing.Busy;
+            // (Once no video is open: a video open in a large view, paused too, counts as one playing.)
+            bool busy = playing.Busy || mode == AppSettings.MakeWhenClosed && playing.Open;
             var files = busy ? playing.Files : [];
             int cap = AppState.Settings.Get(AppSettings.MakeCpu);
             int cMax = Math.Max((int)PiMinCap, cap);

@@ -121,14 +121,27 @@ public sealed record MathValues {
     public int FaceMinPx { get; init; } = 24;
     public double FaceLikeness { get; init; } = 0.36;
 
-    // ⑮ Auto-thumbnail scene score & upper-body framing
+    // ⑮ Auto-thumbnail scene score, scenes and where to cut
     public double AutoWeightFace { get; init; } = 0.55;
     public double AutoWeightSharp { get; init; } = 0.30;
     public double AutoWeightBright { get; init; } = 0.15;
     public double AutoHeadMargin { get; init; } = 0.60;
-    public double AutoBodyBottom { get; init; } = 4.00;
     public int AutoRangeStart { get; init; } = 10;
     public int AutoRangeEnd { get; init; } = 90;
+    public int AutoKeyWidth { get; init; } = 160;
+    public int AutoKeyMin { get; init; } = 24;
+    public int AutoKeyMax { get; init; } = 300;
+    public double AutoSceneCut { get; init; } = 0.35;
+    public double AutoSceneAlpha { get; init; } = 0.5;
+    public double AutoMmrLambda { get; init; } = 0.5;
+    public double AutoBlankEntropy { get; init; } = 2.0;
+    public int AutoScenesScored { get; init; } = 6;
+    public int AutoFramesPerScene { get; init; } = 2;
+    public double AutoLeadBonus { get; init; } = 0.15;
+    public double AutoSalFace { get; init; } = 0.5;
+    public double AutoSalMotion { get; init; } = 0.3;
+    public double AutoSalEdge { get; init; } = 0.2;
+    public int AutoMotionGapMs { get; init; } = 200;
 }
 
 /// <summary>
@@ -238,9 +251,22 @@ public static class MathParams {
             AutoWeightSharp = s.Get(AppSettings.MathAutoWeightSharp),
             AutoWeightBright = s.Get(AppSettings.MathAutoWeightBright),
             AutoHeadMargin = s.Get(AppSettings.MathAutoHeadMargin),
-            AutoBodyBottom = s.Get(AppSettings.MathAutoBodyBottom),
             AutoRangeStart = s.Get(AppSettings.MathAutoRangeStart),
             AutoRangeEnd = s.Get(AppSettings.MathAutoRangeEnd),
+            AutoKeyWidth = s.Get(AppSettings.MathAutoKeyWidth),
+            AutoKeyMin = s.Get(AppSettings.MathAutoKeyMin),
+            AutoKeyMax = s.Get(AppSettings.MathAutoKeyMax),
+            AutoSceneCut = s.Get(AppSettings.MathAutoSceneCut),
+            AutoSceneAlpha = s.Get(AppSettings.MathAutoSceneAlpha),
+            AutoMmrLambda = s.Get(AppSettings.MathAutoMmrLambda),
+            AutoBlankEntropy = s.Get(AppSettings.MathAutoBlankEntropy),
+            AutoScenesScored = s.Get(AppSettings.MathAutoScenesScored),
+            AutoFramesPerScene = s.Get(AppSettings.MathAutoFramesPerScene),
+            AutoLeadBonus = s.Get(AppSettings.MathAutoLeadBonus),
+            AutoSalFace = s.Get(AppSettings.MathAutoSalFace),
+            AutoSalMotion = s.Get(AppSettings.MathAutoSalMotion),
+            AutoSalEdge = s.Get(AppSettings.MathAutoSalEdge),
+            AutoMotionGapMs = s.Get(AppSettings.MathAutoMotionGapMs),
         };
     }
 

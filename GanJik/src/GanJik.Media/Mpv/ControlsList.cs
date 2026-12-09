@@ -42,7 +42,7 @@ public static class ControlsList {
     /// <summary>Commands only this window has (no key of their own).</summary>
     public static readonly IReadOnlySet<string> Own = new HashSet<string> {
         "turnReset", "partRepeat", "areaEdit", "areaLarge", "areaClear", "subBigger", "subSmaller", "subSizeReset", "subtitlesShow",
-        "openAdjust", "openSubtitles", "openAudioSync", "aiSubtitles", "aiGenerateSubtitles", "aiLagDiagnose", "sharpFrame", "folderDown", "album", "fileLocation", "shareWindows", "areaPanel", "clearVoiceLevel", "sourceScene",
+        "openAdjust", "openSubtitles", "openAudioSync", "aiSubtitles", "aiGenerateSubtitles", "aiLagDiagnose", "lagFix", "sharpFrame", "folderDown", "album", "fileLocation", "shareWindows", "areaPanel", "clearVoiceLevel", "sourceScene",
     };
 
     static ControlButton B(string command, LocalText label, bool stays = true, bool once = false, LocalText? tip = null, Func<ViewerStatus, bool>? enabled = null, string? key = null) =>
@@ -219,6 +219,8 @@ public static class ControlsList {
                 D("onTop", s => (s.OnTop ? ViewerTexts.OnTopNow : ViewerTexts.OnTop).Now) with { AlsoSays = [ViewerTexts.OnTop, ViewerTexts.OnTopNow] },
                 D("fullScreen", s => ViewerTexts.FullScreen.Now + (s.FullScreen ? " ✓" : ""), stays: false),
                 B("close", ViewerTexts.Close, stays: false),
+                // [Reduce lag] is here always (the bar has no button for it; the small window comes up only when a lag was judged).
+                B("lagFix", ViewerTexts.LagFixButton, stays: false, once: true, tip: ViewerTexts.LagFixTip, enabled: Motion, key: ""),
                 B("aiLagDiagnose", AiConnectTexts.LagButton, stays: false, once: true, tip: AiConnectTexts.LagTip, enabled: Motion, key: ""),
                 B("reportProblem", ReportTexts.Menu, stays: false, once: true),
             ]),

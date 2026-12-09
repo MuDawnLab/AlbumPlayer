@@ -16,6 +16,20 @@ public static class CoverShapes {
     /// <summary>The shape that fills this many cells side by side exactly (3:4 cells, two of them: 3:2).</summary>
     public static double Cells(double cell, int count) => cell * Math.Clamp(count, 1, 3);
 
+    /// <summary>How many cells side by side (1 to 3) come closest to a picture's shape: the n with the smallest
+    /// |log(n·cell ÷ aspect)|, so being twice too wide weighs as much as being twice too narrow. The cells of the grid
+    /// have no gap between them, so n cells are exactly n times as wide as one.</summary>
+    public static int NearestCells(double cell, double aspect) {
+        if (!(cell > 0) || !(aspect > 0) || double.IsInfinity(aspect)) return 1;
+        int best = 1;
+        double bestGap = double.MaxValue;
+        for (int n = 1; n <= 3; n++) {
+            double gap = Math.Abs(Math.Log(n * cell / aspect));
+            if (gap < bestGap - 1e-12) { best = n; bestGap = gap; }
+        }
+        return best;
+    }
+
     /// <summary>How much of a box a picture of this shape fills when fitted whole inside it (0..1).</summary>
     public static double Fill(double aspect, double box) => aspect <= 0 || box <= 0 ? 0 : aspect > box ? box / aspect : aspect / box;
 

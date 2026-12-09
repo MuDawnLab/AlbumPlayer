@@ -360,16 +360,16 @@ public static class CoverTexts {
     // Offline auto-thumbnail making (내용 파악 도와주는 자동 썸네일 만들기)
     public static readonly LocalText AutoMenu = new("내용 파악 도와주는 자동 썸네일 만들기", "Auto-create thumbnails to preview content");
     public static readonly LocalText AutoAbout = new(
-        "영상에서 선명하고 잘 보이는 장면을 오프라인으로 골라 상반신 구도까지 맞춰 썸네일을 자동으로 만들어요.",
-        "Picks clear, representative scenes offline with automatic upper-body framing to create thumbnails.");
+        "영상을 장면으로 나눠 오래 나오고 선명한 장면을 이 컴퓨터 안에서 골라요. 얼굴과 움직이는 곳이 잘리지 않게 영상 모양에 맞춰 잘라서 썸네일을 자동으로 만들어요.",
+        "Splits the video into scenes and picks long-lasting, clear ones on this computer. Each is cut in the video's shape, keeping faces and what moves, to make thumbnails automatically.");
     public static readonly LocalText AutoTargetVideos = new("대상 동영상 {0:N0}개", "{0:N0} target videos");
     public static readonly LocalText AutoTargetFolder = new("폴더 ‘{0}’의 동영상 {1:N0}개", "{1:N0} videos in folder ‘{0}’");
     public static readonly LocalText AutoScanning = new("폴더에서 동영상을 찾는 중…", "Looking for videos in the folder…");
     public static readonly LocalText AutoNoVideos = new("이 폴더에 동영상이 없어요.", "There are no videos in this folder.");
     public static readonly LocalText AutoCountLabel = new("영상당 만들 썸네일 수", "Thumbnails per video");
     public static readonly LocalText AutoCountHint = new(
-        "2장 이상이면 초반·중반·후반 구간으로 고르게 나눠 각 구간에서 가장 좋은 장면 1장씩 뽑아요.",
-        "With 2 or more, the video is split evenly into early, middle, and late sections to pick the best scene from each.");
+        "2장 이상이면 서로 다른 장면에서 골라요.",
+        "With 2 or more, they are chosen from different scenes.");
     public static readonly LocalText AutoExistingLabel = new("이미 썸네일이 있는 영상", "Videos that already have a thumbnail");
     public static readonly LocalText AutoSkipExisting = new("건너뛰기", "Skip");
     public static readonly LocalText AutoAddExisting = new("추가로 만들기", "Make additional");
@@ -377,9 +377,16 @@ public static class CoverTexts {
         "움직이는 썸네일은 지금 설정(‘썸네일이 움직이는 시간’ {0}초)을 그대로 따라요.",
         "Moving thumbnails follow your current setting (‘How long a thumbnail moves’: {0} s).");
     public static readonly LocalText AutoQueueNote = new(
-        "작업은 대기열에 쌓여 ‘언제 만들지’ 설정대로 하나씩 진행돼요. 앱을 껐다 켜도 이어서 만들어요.",
-        "Jobs are added to the queue and run one by one under your ‘When to make’ setting, resuming even after restarting the app.");
+        "[지금 만들기]는 대기열의 차례와 [모두 시작]을 기다리지 않고 바로 시작해요. [대기열에 넣기]는 차례대로 만들어요. 영상을 보는 동안에는 둘 다 ‘언제 만들지’ 설정대로 하고, 앱을 껐다 켜도 이어서 만들어요.",
+        "[Make now] starts at once, without waiting for its turn in the queue or for [Start all]. [Add to queue] makes them in turn. While you watch a video, both follow the ‘When to make’ setting, and they go on after the app is restarted.");
     public static readonly LocalText AutoEnqueue = new("대기열에 넣기", "Add to queue");
+    public static readonly LocalText AutoMakeNow = new("지금 만들기", "Make now");
+    public static readonly LocalText AutoStartedNotice = new("영상 {0:N0}개의 자동 썸네일을 만들어요", "Making automatic thumbnails for {0:N0} videos");
+    public static readonly LocalText AutoStartedBody = new(
+        "영상을 보는 동안에는 ‘언제 만들지’ 설정대로 해요. 다 되면 알려요.",
+        "While you watch a video, the ‘When to make’ setting decides. You are told when they are done.");
+    public static readonly LocalText AutoDoneNotice = new("자동 썸네일 {0:N0}장을 만들었어요", "Made {0:N0} automatic thumbnails");
+    public static readonly LocalText AutoDoneMissed = new("자동 썸네일 {0:N0}장을 만들었어요 · 영상 {1:N0}개는 못 만들었어요", "Made {0:N0} automatic thumbnails · {1:N0} videos got none");
     public static readonly LocalText AutoJob = new("자동 썸네일 · {0}", "Auto thumbnail · {0}");
     public static readonly LocalText AutoDoing = new("장면을 골라 자동 썸네일을 만드는 중", "Picking scenes and making auto thumbnails");
     public static readonly LocalText AutoQueuedNotice = new("자동 썸네일 만들기 {0:N0}개를 대기열에 넣었어요", "Added {0:N0} auto-thumbnail jobs to the queue");

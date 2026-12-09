@@ -62,6 +62,9 @@ public static class AiAssistant {
     public static async Task<DirectAskResult> AskDirectAsync(string question, SettingsSnapshot settings, AiConfig config, CancellationToken ct) {
         string lang = PromptLanguageName();
         string catalog = BuildSettingsCatalog(settings);
+        // How to use the app goes too: the part every answer may need leads, unchanged from one question to the next, and only
+        // the tasks the question is about are written out after the request (AiGuideAsk).
+        var guide = AiGuideAsk.For(L.IsKorean, settings, question);
         string systemPrompt = $$"""
 You are a helpful assistant inside the Windows app "Album Player" (앨범 플레이어).
 The user will ask a question, ask to change settings, or ask to search their album.
@@ -80,8 +83,12 @@ Rules:
 - For number/decimal settings, value MUST be a plain number within [min..max].
 - Never include aiProvider, aiModel, aiEndpoint, aiEffort, subAiProvider, subAiModel, subAiEndpoint, subAiEffort, sttProvider, sttModel, or sttEndpoint in settings.
 - If the user is only asking a question, leave "settings" as [] and "search" as "".
+- For a question about how to use the app, answer from the app guide below and the tasks sent with the request: name buttons and menus exactly as written in [ ], keys exactly as written in ` `, one step at a time. If the guide does not have it, say the app does not have it. Never make up features, menus or keys.
+
+App guide:
+{{guide.Fixed}}
 """;
-        string userPrompt = $"User request:\n{question.Trim()}\n\nAvailable settings (key | title | current | allowed):\n{catalog}";
+        string userPrompt = $"User request:\n{question.Trim()}\n\n{guide.Tasks}\nAvailable settings (key | title | current | allowed):\n{catalog}";
         var res = await AiClient.SendAsync(config, systemPrompt, userPrompt, jsonMode: true, timeoutSeconds: 90, ct).ConfigureAwait(false);
         if (!res.Ok) return new DirectAskResult(false, "", [], "", res.Error);
         return ParseDirectResponse(res.Text, settings);

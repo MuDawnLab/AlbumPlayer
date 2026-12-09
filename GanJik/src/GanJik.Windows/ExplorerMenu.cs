@@ -5,10 +5,11 @@ using Microsoft.Win32;
 namespace GanJik.Windows;
 
 /// <summary>
-/// Adds or removes [Open with Album Player] in File Explorer's right-click menu. - Non-packaged (ZIP) copy: writes
+/// Adds or removes [Open with Album Player] in File Explorer's right-click menu. - Non-packaged copy (ZIP or setup): writes
 /// static verbs only under HKCU (no administrator rights needed), for all supported photo/video extensions
-/// (SystemFileAssociations), folders (Directory), and folder background (Directory\Background). Turning it off or
-/// running --unregister-menu removes every key cleanly. - Packaged (Microsoft Store MSIX) copy: the manifest registers
+/// (SystemFileAssociations), folders (Directory), and folder background (Directory\Background). It is on from the first
+/// start (Settle) unless the person has turned it off in Settings, which is recorded so the next start leaves it off.
+/// Turning it off or running --unregister-menu removes every key cleanly. - Packaged (Microsoft Store MSIX) copy: the manifest registers
 /// AlbumPlayerMenu.dll (IExplorerCommand) so the command appears directly on the Windows 11 top-level context menu and
 /// is removed automatically on uninstall. Turning it off here writes a small HKCU flag so GetState returns ECS_HIDDEN
 /// without touching any file or disk.
@@ -20,6 +21,8 @@ public static partial class ExplorerMenu {
     const string AppKey = @"Software\PyeongsaengAlbum";
     const string HiddenValue = "ExplorerMenuHidden";
     const string TitleValue = "ExplorerMenuTitle";
+    // Non-packaged copy: 1 or 0 once the person has turned the menu on or off in Settings. No value means never chosen.
+    const string ChoiceValue = "ExplorerMenuChoice";
 
     static IEnumerable<string> Extensions => FileKinds.VideoExtensions.Concat(FileKinds.PhotoExtensions);
 
@@ -46,9 +49,45 @@ public static partial class ExplorerMenu {
     public static bool SetEnabled(bool enabled, string exe) {
         IoGuard.AssertOffUi();
         if (Packaging.IsPackaged) return SetPackagedVisible(enabled, MenuLabel);
-        if (enabled) return Register(exe, MenuLabel);
-        Unregister();
-        return true;
+        bool done = true;
+        if (enabled) done = Register(exe, MenuLabel);
+        else Unregister();
+        RememberChoice(enabled);
+        return done;
+    }
+
+    /// <summary>At each start of the non-packaged copy (run off the UI thread): a menu the person never turned off is put
+    /// in, and a menu whose program is gone (its folder moved or deleted) is pointed at this copy. A menu that opens
+    /// another copy that still exists is left as it is, so two copies side by side don't take it back and forth.</summary>
+    public static void Settle(string exe) {
+        IoGuard.AssertOffUi();
+        if (Packaging.IsPackaged || string.IsNullOrWhiteSpace(exe)) return;
+        try {
+            // (The folder entry stands for all of them: they are written and removed together.)
+            string? pointed = RegisteredExe.Of(Classes + @"Directory\shell\" + VerbName + @"\command");
+            if (pointed == null) {
+                if (Choice() != 0) Register(exe);
+                return;
+            }
+            if (!RegisteredExe.Same(pointed, exe) && !File.Exists(pointed)) Register(exe);
+        } catch (Exception problem) when (problem is UnauthorizedAccessException or IOException or System.Security.SecurityException or ArgumentException or NotSupportedException) {
+            ErrorLog.Quiet(problem);
+        }
+    }
+
+    // -1 when the person has never turned the menu on or off in Settings.
+    static int Choice() {
+        using var key = Registry.CurrentUser.OpenSubKey(AppKey);
+        return key?.GetValue(ChoiceValue) is int chosen ? chosen : -1;
+    }
+
+    static void RememberChoice(bool enabled) {
+        try {
+            using var key = Registry.CurrentUser.CreateSubKey(AppKey);
+            key.SetValue(ChoiceValue, enabled ? 1 : 0, RegistryValueKind.DWord);
+        } catch (Exception problem) when (problem is UnauthorizedAccessException or IOException or System.Security.SecurityException) {
+            ErrorLog.Quiet(problem);
+        }
     }
 
     /// <summary>Shows or hides the MSIX IExplorerCommand verb via HKCU flag (no admin rights).</summary>

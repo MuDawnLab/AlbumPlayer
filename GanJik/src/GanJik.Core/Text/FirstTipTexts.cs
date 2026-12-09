@@ -50,8 +50,8 @@ public static class FirstTipTexts {
     public static readonly FirstTip ViewerMoving = new(
         "viewerMoving",
         new("움짤 만들기", "Making a GIF or clip"),
-        new("가운데 영상에서 구간을 반복해 보며 아래 장면 띠로 시작·끝을 맞추고, 오른쪽 칸에서 보정·크기·속도를 바로 조절해요. [만들기]를 누르면 작업 대기열에 쌓여 재생이 끝난 뒤 차례로 만들어져요.",
-            "Adjust start and end on the scene strip below while the video loops in the center, and tune look, size, and speed on the right. Clicking [Make] queues the job to build when playback stops."));
+        new("가운데 영상에서 구간을 반복해 보며 아래 장면 띠로 시작·끝을 맞추고, 오른쪽 칸에서 보정·크기·속도를 바로 조절해요. [만들기]를 누르면 작업 대기열에 쌓이고, 처음 설정에서는 뷰어창에서 영상을 닫으면 차례로 만들어져요.",
+            "Adjust start and end on the scene strip below while the video loops in the center, and tune look, size, and speed on the right. Clicking [Make] queues the job; with the first setting it is made once no video is open in the viewer."));
 
     public static readonly FirstTip ViewerCover = new(
         "viewerCover",

@@ -31,6 +31,7 @@ public sealed partial class OptionsWindow {
         var video = mathGroup.Child("math.video", T("4K·재생 렉 조절", "4K & playback lag"));
         var drive = mathGroup.Child("math.drive", T("미리 읽기·메모리·하드 식히기", "Read-ahead, memory & cooling"));
         var search = mathGroup.Child("math.search", T("비슷한 사진·얼굴 찾기", "Similar photos & faces"));
+        var auto = mathGroup.Child("math.auto", T("자동 썸네일 고르기·자르기", "Choosing & cutting automatic thumbnails"));
 
         // Intro note on the first sub-item
         color.Add(new Card {
@@ -439,7 +440,7 @@ public sealed partial class OptionsWindow {
                     m.MakeCpuTargetMargin, Plain(m.MakePiKp), Plain(m.MakePiKi), liveText);
             },
             Tune = [AppSettings.MathMakeCpuTargetMargin, AppSettings.MathMakePiKp, AppSettings.MathMakePiKi],
-            Links = [(T("원래 설정으로 이동 (뒤에서 만들기 CPU)", "Go to setting (Background making CPU)"), "browse.make", AppSettings.MakeCpu.Key)],
+            Links = [(T("원래 설정으로 이동 (뒤에서 만들기 CPU)", "Go to setting (Background making CPU)"), "queue.make", AppSettings.MakeCpu.Key)],
             SearchTags = ["계산식", "수학", "공식", "PI", "비례", "적분", "폐루프", "인코딩", "CPU", "상한", "Job Object", "AIMD", "math", "formula", "encoding"],
         });
 
@@ -763,8 +764,8 @@ public sealed partial class OptionsWindow {
             },
             Tune = [AppSettings.MathCoolRoomTemp, AppSettings.MathCoolEqTemp, AppSettings.MathCoolBaseGbMin],
             Links = [
-                (T("원래 설정으로 이동 (하드 식히기)", "Go to setting (Drive cooling)"), "browse.move", AppSettings.CoolDrive.Key),
-                (T("시간 상수 τ 설정", "Time constant τ setting"), "browse.move", AppSettings.CoolTauMinutes.Key),
+                (T("원래 설정으로 이동 (하드 식히기)", "Go to setting (Drive cooling)"), "queue.cool", AppSettings.CoolDrive.Key),
+                (T("시간 상수 τ 설정", "Time constant τ setting"), "queue.cool", AppSettings.CoolTauMinutes.Key),
             ],
             SearchTags = ["계산식", "수학", "공식", "뉴턴", "냉각", "식히기", "온도", "외장하드", "가열", "ln", "exp", "math", "formula", "Newton", "cooling"],
         });
@@ -1087,70 +1088,6 @@ public sealed partial class OptionsWindow {
         });
 
         AddFormula(search, new FormulaSpec {
-            Title = T("내용 파악 자동 썸네일 장면 점수·상반신 구도", "Auto-thumbnail scene score & upper-body framing"),
-            About = [
-                T("오프닝·엔딩을 피해 지정한 구간을 썸네일 장 수(1~4장)만큼 등분한 뒤, 각 구간 후보 장면의 얼굴(YuNet)·선명도(라플라시안 분산)·밝기 적정성을 계산해 최고 장면을 골라요.",
-                  "Splits the search range into 1–4 equal sections (avoiding intros/outros), scores candidate frames offline with YuNet face detection, Laplacian sharpness, and brightness suitability, and picks the best scene per section."),
-                T("얼굴이 잡히면 현재 칸 모양 비율에 맞춰 머리 위 여백과 상반신(의상)이 자연스럽게 들어오도록 크롭 영역을 자동 계산해요.",
-                  "When a face is detected, computes a normalized crop matching your cell aspect ratio with headroom above and upper-body/outfit room below."),
-            ],
-            Formulas = [
-                T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
-                  "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
-                T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit)",
-                  "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit)"),
-                T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
-                  "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
-                T("최종 점수 (얼굴 있음):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)",
-                  "Total score (with face):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)"),
-                T("최종 점수 (얼굴 없음):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)",
-                  "Total score (no face):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)"),
-                T("상반신 구도:  headTop = y − 0.60·h,   bodyBottom = y + 4.00·h (얼굴 1.0 + 상반신 3.0),   cropW = cropH × (칸비율 ÷ 원본비율)",
-                  "Upper-body crop:  headTop = y − 0.60·h,   bodyBottom = y + 4.00·h (face 1.0 + body 3.0),   cropW = cropH × (cellAspect ÷ srcAspect)"),
-            ],
-            LiveFormulas = () => {
-                var m = MathParams.Current;
-                return [
-                    T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
-                      "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
-                    T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit)",
-                      "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit)"),
-                    T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
-                      "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
-                    L.PF("최종 점수 (얼굴 있음):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ 합 × (0.30 + 0.70·bright)",
-                         "Total score (with face):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ sum × (0.30 + 0.70·bright)",
-                         Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright)),
-                    L.PF("상반신 구도:  headTop = y − {0}·h,   bodyBottom = y + {1}·h   [탐색 구간 {2}%–{3}%]",
-                         "Upper-body crop:  headTop = y − {0}·h,   bodyBottom = y + {1}·h   [search range {2}%–{3}%]",
-                         Plain(m.AutoHeadMargin), Plain(m.AutoBodyBottom), m.AutoRangeStart, m.AutoRangeEnd),
-                ];
-            },
-            Vars = [
-                T("밝기 점수(bright)는 평균 밝기 40~215에서 1.0이며, 25 미만(너무 어두움)이나 235 초과(하얗게 날아감)는 0.2 이하로 크게 감점해요. 얼굴이 없는 풍경 영상도 선명도와 밝기로 자연스럽게 골라요.",
-                  "Brightness score is 1.0 in [40, 215] and drops below 0.2 when mean luminance < 25 or > 235. Videos without faces fall back cleanly to sharpness and brightness."),
-            ],
-            Current = () => {
-                string shape = CoverShapes.Name(AppState.Settings.CellShape);
-                int clipSec = AppState.Settings.Get(AppSettings.ClipSeconds);
-                var m = MathParams.Current;
-                return L.PF("지금 설정: 칸 {0} · {1}초 · 가중치 {2}/{3}/{4} · 여백 {5}/아래 {6} · 구간 {7}%–{8}%",
-                    "Now: cell {0} · {1} s · weights {2}/{3}/{4} · head {5}/body {6} · range {7}%–{8}%",
-                    shape, clipSec, Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright),
-                    Plain(m.AutoHeadMargin), Plain(m.AutoBodyBottom), m.AutoRangeStart, m.AutoRangeEnd);
-            },
-            Tune = [
-                AppSettings.MathAutoWeightFace, AppSettings.MathAutoWeightSharp, AppSettings.MathAutoWeightBright,
-                AppSettings.MathAutoHeadMargin, AppSettings.MathAutoBodyBottom,
-                AppSettings.MathAutoRangeStart, AppSettings.MathAutoRangeEnd,
-            ],
-            Links = [
-                (T("칸 모양 설정으로 이동", "Go to cell shape setting"), "browse.look", AppSettings.TileShape.Key),
-                (T("움직이는 시간 설정", "Moving clip length setting"), "cover.make", AppSettings.ClipSeconds.Key),
-            ],
-            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "내용 파악", "상반신", "라플라시안", "선명도", "밝기", "YuNet", "구도", "math", "formula", "auto thumbnail", "Laplacian"],
-        });
-
-        AddFormula(search, new FormulaSpec {
             Title = T("검색 결과 관련도 + 지수 반감기 최신성 가중", "Search relevance + exponential half-life recency weight"),
             About = [
                 T("앨범창 검색 중 정렬을 [관련도순]으로 고르면, 검색어를 통과한 결과에만 이름·태그 일치 점수와 수정일 기준 지수 반감기 최신성 보너스를 계산해 정렬해요.",
@@ -1185,8 +1122,290 @@ public sealed partial class OptionsWindow {
                     m.SearchHalfLifeDays, Plain(m.SearchRecencyWeight));
             },
             Tune = [AppSettings.MathSearchHalfLifeDays, AppSettings.MathSearchRecencyWeight],
-            Links = [(T("원래 설명으로 이동 (파일 둘러보기)", "Go to guide (Browsing files)"), "browse.look", null)],
+            Links = [(T("원래 설명으로 이동 (파일 둘러보기)", "Go to guide (Browsing files)"), "browse.basic", null)],
             SearchTags = ["계산식", "수학", "공식", "검색", "관련도", "반감기", "최신성", "정렬", "math", "formula", "search", "relevance", "half-life"],
+        });
+
+        // ----- Automatic thumbnails: choosing scenes and where to cut -----
+        AddFormula(auto, new FormulaSpec {
+            Title = T("자동 썸네일 장면 점수", "Automatic thumbnail scene score"),
+            About = [
+                T("후보 장면마다 얼굴, 선명도, 밝기로 점수를 매겨요. conf는 얼굴 찾기(YuNet)가 그 얼굴이 맞다고 보는 정도(0–1), r은 얼굴 높이가 화면 높이에서 차지하는 몫, f는 얼굴이 정면을 보는 정도(1 정면 – 0 옆모습), bright는 밝기 점수예요.",
+                  "Each candidate scene is scored for faces, sharpness and brightness. conf is how sure face finding (YuNet) is that it is a face (0–1), r is the share of the screen's height the face takes, f is how much the face looks straight ahead (1 straight – 0 from the side), and bright is the brightness score."),
+                T("f는 두 눈과 코의 자리로 재요. 코가 두 눈 가운데에 있으면 1이고, 한쪽 눈 쪽으로 갈수록 작아져요.",
+                  "f is measured from where the eyes and the nose are: 1 when the nose is midway between the eyes, smaller as it moves toward one eye."),
+            ],
+            Formulas = [
+                T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
+                  "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
+                T("정면도:  f = 1 − |코 x − 두 눈 가운데 x| ÷ 두 눈 거리   (0보다 작으면 0)",
+                  "Facing:  f = 1 − |nose x − middle of the eyes x| ÷ distance between the eyes   (0 at least)"),
+                T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit) × (0.40 + 0.60 × f)",
+                  "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit) × (0.40 + 0.60 × f)"),
+                T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
+                  "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
+                T("최종 점수 (얼굴 있음):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)",
+                  "Total score (with face):  (0.55·faceScore + 0.30·sharp + 0.15·bright) × (0.30 + 0.70·bright)"),
+                T("최종 점수 (얼굴 없음):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)",
+                  "Total score (no face):  (0.65·sharp + 0.35·bright) × (0.30 + 0.70·bright)"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("얼굴 크기 적합도:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  작으면 r ÷ 0.10,  크면 1 − (r − 0.35) ÷ 0.45",
+                      "Face size fit:  r = faceH ÷ imgH,   sizeFit = 1.0 (0.10 ≤ r ≤ 0.35),  r ÷ 0.10 if smaller,  1 − (r − 0.35) ÷ 0.45 if larger"),
+                    T("정면도:  f = 1 − |코 x − 두 눈 가운데 x| ÷ 두 눈 거리   (0보다 작으면 0)",
+                      "Facing:  f = 1 − |nose x − middle of the eyes x| ÷ distance between the eyes   (0 at least)"),
+                    T("얼굴 점수:  faceScore = conf × (0.40 + 0.60 × sizeFit) × (0.40 + 0.60 × f)",
+                      "Face score:  faceScore = conf × (0.40 + 0.60 × sizeFit) × (0.40 + 0.60 × f)"),
+                    T("선명도 점수:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 상·하·좌·우]",
+                      "Sharpness score:  sharp = Var(∇²Y) ÷ (Var(∇²Y) + 250)   [∇²Y = 4Y − 4-neighbors]"),
+                    L.PF("최종 점수 (얼굴 있음):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ 합 × (0.30 + 0.70·bright)",
+                         "Total score (with face):  ({0}·faceScore + {1}·sharp + {2}·bright) ÷ sum × (0.30 + 0.70·bright)",
+                         Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright)),
+                    L.PF("찾는 구간:  영상 길이의 {0}%–{1}% (앞뒤의 제목·자막 화면을 빼요)",
+                         "Range searched:  {0}%–{1}% of the video's length (leaving out titles and credits)",
+                         m.AutoRangeStart, m.AutoRangeEnd),
+                ];
+            },
+            Vars = [
+                T("밝기 점수(bright)는 평균 밝기 40~215에서 1.0이며, 25 미만(너무 어두움)이나 235 초과(하얗게 날아감)는 0.2 이하로 크게 감점해요. 얼굴이 없는 풍경 영상도 선명도와 밝기로 자연스럽게 골라요.",
+                  "Brightness score is 1.0 in [40, 215] and drops below 0.2 when mean luminance < 25 or > 235. Videos without faces fall back cleanly to sharpness and brightness."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 설정: 가중치 {0}/{1}/{2} · 구간 {3}%–{4}%",
+                    "Now: weights {0}/{1}/{2} · range {3}%–{4}%",
+                    Plain(m.AutoWeightFace), Plain(m.AutoWeightSharp), Plain(m.AutoWeightBright), m.AutoRangeStart, m.AutoRangeEnd);
+            },
+            Tune = [
+                AppSettings.MathAutoWeightFace, AppSettings.MathAutoWeightSharp, AppSettings.MathAutoWeightBright,
+                AppSettings.MathAutoRangeStart, AppSettings.MathAutoRangeEnd,
+            ],
+            Links = [
+                (T("자동 썸네일 설정으로 이동", "Go to automatic thumbnail settings"), "editor.frame", AppSettings.AutoCoverCount.Key),
+                (T("움직이는 시간 설정", "Moving clip length setting"), "editor.motion", AppSettings.ClipSeconds.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "내용 파악", "정면", "라플라시안", "선명도", "밝기", "YuNet", "math", "formula", "auto thumbnail", "Laplacian", "frontal"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("자르기 칸 수 (영상 모양에 맞추기)", "Cells to cut in (fitting the video's shape)"),
+            About = [
+                T("a는 바둑판 칸 하나의 가로÷세로예요(9:16 칸이면 0.5625). r은 영상의 가로÷세로예요(16:9 영상이면 1.78). n은 자동 썸네일이 차지할 칸 수(1–3)예요.",
+                  "a is one grid cell's width ÷ height (0.5625 for 9:16 cells). r is the video's width ÷ height (1.78 for a 16:9 video). n is the number of cells (1–3) the automatic thumbnail takes."),
+                T("칸 n개를 나란히 붙인 모양(n·a)이 영상 모양과 가장 가까운 n을 골라요. 칸 사이에는 틈이 없어서 n칸은 칸 하나의 정확히 n배예요. 로그로 견주므로 두 배 넓은 것과 두 배 좁은 것을 똑같이 멀다고 봐요.",
+                  "The n whose n cells side by side (n·a) come closest to the video's shape is chosen. There is no gap between cells, so n cells are exactly n times one. Compared as logarithms, twice too wide is as far as twice too narrow."),
+            ],
+            Formulas = [
+                T("칸 수:  n = 1, 2, 3 가운데 |log(n·a ÷ r)|가 가장 작은 것",
+                  "Cells:  n = whichever of 1, 2, 3 makes |log(n·a ÷ r)| smallest"),
+                T("자를 모양:  가로 ÷ 세로 = n·a   (‘칸 하나로 자르기’를 고르면 n = 1)",
+                  "Shape cut:  width ÷ height = n·a   (n = 1 with ‘Cut to one cell’)"),
+            ],
+            Vars = [
+                T("‘가로로 긴 것은 칸 여러 개로 보기’를 끄면 바둑판이 늘 한 칸씩 보여 주므로 n = 1이에요.",
+                  "With ‘Wide pictures take more cells’ off, the grid shows every file in one cell, so n = 1."),
+            ],
+            Current = () => {
+                double a = AppState.Settings.CellShape;
+                return L.PF("지금 칸 {0}:  16:9 영상 → {1}칸,  4:3 영상 → {2}칸,  세로 9:16 영상 → {3}칸",
+                    "Cells now {0}:  16:9 video → {1},  4:3 video → {2},  tall 9:16 video → {3}",
+                    CoverShapes.Name(a), CoverShapes.NearestCells(a, 16.0 / 9), CoverShapes.NearestCells(a, 4.0 / 3), CoverShapes.NearestCells(a, 9.0 / 16));
+            },
+            Links = [
+                (T("칸 모양 설정으로 이동", "Go to cell shape setting"), "browse.layout", AppSettings.TileShape.Key),
+                (T("자동 썸네일 모양 설정으로 이동", "Go to automatic thumbnail shape setting"), "editor.frame", AppSettings.AutoCoverShape.Key),
+            ],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "칸 수", "로그", "비율", "math", "formula", "auto thumbnail", "cells", "log"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("작은 그림으로 장면 나누기", "Splitting into scenes with small pictures"),
+            About = [
+                T("영상을 한 번만 읽으면서 키프레임(영상 안에 통째로 들어 있는 그림)만 작게 받아요. 너무 많으면 고르게 솎고, 너무 적으면 고르게 뽑은 장면으로 채워요.",
+                  "The video is read once, and only its keyframes (pictures stored whole in the video) are taken, small. Too many are thinned evenly; too few are filled up with evenly spread scenes."),
+                T("h는 작은 그림 한 장의 색 분포예요. 빨강·초록·파랑을 4단계씩 나눈 64칸에 픽셀이 몇 %씩 드는지예요. d는 앞뒤 두 그림의 색 분포가 다른 정도(0 같음 – 1 완전히 다름), w는 한 장면이 영상에서 차지하는 길이의 몫이에요.",
+                  "h is one small picture's color distribution: what share of its pixels falls in each of 64 bins (red, green and blue in 4 steps each). d is how different two pictures in a row are (0 the same – 1 nothing alike), and w is the share of the video's length a scene lasts."),
+                T("오래 나오는 장면부터 몇 개만 영상 크기로 다시 받아 얼굴·선명도·밝기 점수를 매기고, 그 점수에 w^α를 곱해요.",
+                  "Only a few scenes, the longest first, are read again at the video's size and scored for faces, sharpness and brightness, and that score is multiplied by w^α."),
+            ],
+            Formulas = [
+                T("색 차이:  d = ½ Σₖ |h₁[k] − h₀[k]|   (k = 64칸)",
+                  "Color difference:  d = ½ Σₖ |h₁[k] − h₀[k]|   (k = 64 bins)"),
+                T("장면 나누기:  d > 0.35이면 새 장면",
+                  "Scene split:  a new scene where d > 0.35"),
+                T("장면 몫:  w = 장면 길이 ÷ 영상 길이",
+                  "Scene share:  w = scene length ÷ video length"),
+                T("최종 점수:  장면 점수 × w^α,   α = 0.5",
+                  "Final score:  scene score × w^α,   α = 0.5"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("색 차이:  d = ½ Σₖ |h₁[k] − h₀[k]|   (k = 64칸)",
+                      "Color difference:  d = ½ Σₖ |h₁[k] − h₀[k]|   (k = 64 bins)"),
+                    L.PF("장면 나누기:  d > {0}이면 새 장면", "Scene split:  a new scene where d > {0}", Plain(m.AutoSceneCut)),
+                    T("장면 몫:  w = 장면 길이 ÷ 영상 길이",
+                      "Scene share:  w = scene length ÷ video length"),
+                    L.PF("최종 점수:  장면 점수 × w^{0}", "Final score:  scene score × w^{0}", Plain(m.AutoSceneAlpha)),
+                    L.PF("작은 그림:  가로 {0}px,  {1}–{2}장", "Small pictures:  {0} px wide,  {1}–{2} of them", m.AutoKeyWidth, m.AutoKeyMin, m.AutoKeyMax),
+                ];
+            },
+            Vars = [
+                T("장면 경계는 두 그림 사이 한가운데로 잡아요. 한 장면 안의 그림들은 색 분포를 평균해서 그 장면의 h로 써요.",
+                  "A scene's border is put halfway between the two pictures. The pictures of one scene are averaged into that scene's h."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 설정: 가로 {0}px · {1}–{2}장 · d > {3} · α = {4} · 장면 {5}개 × {6}장",
+                    "Now: {0} px · {1}–{2} pictures · d > {3} · α = {4} · {5} scenes × {6}",
+                    m.AutoKeyWidth, m.AutoKeyMin, m.AutoKeyMax, Plain(m.AutoSceneCut), Plain(m.AutoSceneAlpha), m.AutoScenesScored, m.AutoFramesPerScene);
+            },
+            Tune = [
+                AppSettings.MathAutoKeyWidth, AppSettings.MathAutoKeyMin, AppSettings.MathAutoKeyMax,
+                AppSettings.MathAutoSceneCut, AppSettings.MathAutoSceneAlpha,
+                AppSettings.MathAutoScenesScored, AppSettings.MathAutoFramesPerScene,
+            ],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "장면", "키프레임", "색 분포", "히스토그램", "math", "formula", "scene", "keyframe", "histogram"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("빈 장면 빼기", "Leaving out blank scenes"),
+            About = [
+                T("H는 장면의 색이 얼마나 고르게 퍼져 있는지예요. 검은 화면처럼 한 가지 색뿐이면 0, 64칸에 똑같이 퍼져 있으면 6이에요. pₖ는 색 칸 k에 드는 픽셀의 몫이에요.",
+                  "H is how evenly a scene's colors are spread: 0 for one color only, such as a black screen, 6 when they are spread evenly over all 64 bins. pₖ is the share of pixels in color bin k."),
+                T("H가 기준보다 작은 장면은 후보에서 빼요. 장면이 다 빠지면 예전처럼 영상을 고르게 나눈 장면에서 골라요.",
+                  "A scene with H below the limit is left out. When every scene is left out, scenes are chosen from the video split evenly, as before."),
+            ],
+            Formulas = [
+                T("색 고르기:  H = −Σₖ pₖ · log₂ pₖ   (0 – 6)",
+                  "Color spread:  H = −Σₖ pₖ · log₂ pₖ   (0 – 6)"),
+                T("빈 장면:  H < 2이면 뺌",
+                  "Blank scene:  left out where H < 2"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    T("색 고르기:  H = −Σₖ pₖ · log₂ pₖ   (0 – 6)",
+                      "Color spread:  H = −Σₖ pₖ · log₂ pₖ   (0 – 6)"),
+                    L.PF("빈 장면:  H < {0}이면 뺌", "Blank scene:  left out where H < {0}", Plain(m.AutoBlankEntropy)),
+                ];
+            },
+            Vars = [],
+            Current = () => L.PF("지금 설정: H < {0}", "Now: H < {0}", Plain(MathParams.Current.AutoBlankEntropy)),
+            Tune = [AppSettings.MathAutoBlankEntropy],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "빈 장면", "검은 화면", "엔트로피", "math", "formula", "blank", "entropy"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("서로 다른 장면 고르기 (2–4장)", "Choosing different scenes (2–4)"),
+            About = [
+                T("점수는 위 카드들의 최종 점수를 가장 높은 것이 1이 되게 맞춘 값이에요. d는 두 장면이 다른 정도(0 같음 – 1 완전히 다름)라서 1 − d는 두 장면이 닮은 정도예요. h는 두 그림의 색 분포, t는 두 그림의 영상 속 시간이에요.",
+                  "The score is the final score of the cards above, made so the highest is 1. d is how different two scenes are (0 the same – 1 nothing alike), so 1 − d is how alike they are. h is the color distribution of each picture, t its time in the video."),
+                T("d는 색 차이와 떨어진 시간 가운데 큰 쪽이에요. 그래서 한 번에 이어 찍어 장면이 하나뿐인 영상에서도 서로 멀리 떨어진 때를 골라요.",
+                  "d is the larger of the color difference and the time apart, so even a video that is one continuous shot gets moments far apart."),
+                T("첫 장은 점수가 가장 높은 장면이고, 다음 장부터는 이미 고른 장면과 닮은 만큼 점수를 깎아서 골라요. 만든 썸네일은 영상 시간 순서로 저장해요.",
+                  "The first is the scene with the highest score; each next one has its score lowered by how much it looks like those chosen. The thumbnails are saved in the order of the video."),
+            ],
+            Formulas = [
+                T("다른 정도:  d = max(½ Σₖ |h₁[k] − h₂[k]|,  |t₁ − t₂| ÷ 찾는 구간 길이)",
+                  "Difference:  d = max(½ Σₖ |h₁[k] − h₂[k]|,  |t₁ − t₂| ÷ length of the searched range)"),
+                T("다음 장:  점수 − λ × max(1 − d(이 장면, 고른 장면)),   λ = 0.5",
+                  "Next:  score − λ × max(1 − d(this scene, a chosen scene)),   λ = 0.5"),
+            ],
+            LiveFormulas = () => [
+                T("다른 정도:  d = max(½ Σₖ |h₁[k] − h₂[k]|,  |t₁ − t₂| ÷ 찾는 구간 길이)",
+                  "Difference:  d = max(½ Σₖ |h₁[k] − h₂[k]|,  |t₁ − t₂| ÷ length of the searched range)"),
+                L.PF("다음 장:  점수 − {0} × max(1 − d(이 장면, 고른 장면))", "Next:  score − {0} × max(1 − d(this scene, a chosen scene))", Plain(MathParams.Current.AutoMmrLambda)),
+            ],
+            Vars = [],
+            Current = () => L.PF("지금 설정: λ = {0}", "Now: λ = {0}", Plain(MathParams.Current.AutoMmrLambda)),
+            Tune = [AppSettings.MathAutoMmrLambda],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "서로 다른 장면", "MMR", "math", "formula", "different scenes"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("주인공 찾기", "Finding the main person"),
+            About = [
+                T("v는 후보 장면에서 찾은 얼굴마다 SFace가 만드는 128개의 숫자예요. 두 얼굴의 숫자를 곱해 더한 값(코사인 유사도)이 ‘같은 사람 묶기’ 기준 이상이면 같은 사람으로 봐요.",
+                  "v is the 128 numbers SFace makes for each face found in the candidate scenes. When two faces' numbers multiplied and added (cosine similarity) reach the ‘same person’ limit, they are taken as one person."),
+                T("얼굴 기록에서 이름을 붙인 사람이 후보 장면에 있으면 그 사람이 주인공이에요. 없으면 가장 많은 장면에 나오는 사람(두 장면 이상)이 주인공이에요.",
+                  "A person you named in the face records who is in the candidate scenes is the main person. When there is none, it is the person in the most scenes (two at least)."),
+                T("주인공이 든 장면은 점수를 더하고, 자를 때도 주인공 얼굴이 다 들어가게 해요. 얼굴 숫자는 고르는 동안에만 쓰고 저장하지 않아요.",
+                  "Scenes with the main person score more, and the main person's face is kept whole when cutting. The face numbers are used only while choosing and are not saved."),
+            ],
+            Formulas = [
+                T("같은 사람:  cos(v₁, v₂) = Σᵢ v₁[i]·v₂[i] ≥ 0.36",
+                  "Same person:  cos(v₁, v₂) = Σᵢ v₁[i]·v₂[i] ≥ 0.36"),
+                T("주인공 점수:  (장면 점수 + 0.15) × w^α",
+                  "Main person:  (scene score + 0.15) × w^α"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("같은 사람:  cos(v₁, v₂) = Σᵢ v₁[i]·v₂[i] ≥ {0}", "Same person:  cos(v₁, v₂) = Σᵢ v₁[i]·v₂[i] ≥ {0}", Plain(m.FaceLikeness)),
+                    L.PF("주인공 점수:  (장면 점수 + {0}) × w^α", "Main person:  (scene score + {0}) × w^α", Plain(m.AutoLeadBonus)),
+                ];
+            },
+            Vars = [
+                T("같은 사람 기준은 ‘비슷한 사진·얼굴 찾기’의 얼굴 카드에서 바꿔요.",
+                  "The same-person limit is changed on the face card under ‘Similar photos & faces’."),
+            ],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 설정: 주인공 +{0} · 같은 사람 {1}", "Now: main person +{0} · same person {1}", Plain(m.AutoLeadBonus), Plain(m.FaceLikeness));
+            },
+            Tune = [AppSettings.MathAutoLeadBonus],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "주인공", "얼굴", "SFace", "코사인", "math", "formula", "main person", "face", "cosine"],
+        });
+
+        AddFormula(auto, new FormulaSpec {
+            Title = T("중요한 곳 따라 자르기", "Cutting where it matters"),
+            About = [
+                T("s(x, y)는 그림의 한 곳이 얼마나 중요한지예요. F는 얼굴 안이면 1, M은 고른 장면과 조금 뒤 장면의 밝기 차이(움직이는 곳), E는 윤곽(밝기가 크게 바뀌는 정도)이에요. M과 E는 그림 안에서 가장 큰 값을 1로 맞춰요. Y는 밝기, Yx·Yy는 가로·세로로 옆 칸과의 밝기 차이예요.",
+                  "s(x, y) is how important one place of the picture is. F is 1 inside a face, M is the brightness change between the chosen scene and one a little later (what moves), and E is the outlines (how sharply the brightness changes). M and E are made so their highest in the picture is 1. Y is brightness; Yx and Yy are its change across and down."),
+                T("자를 네모는 위 ‘자르기 칸 수’ 카드의 모양으로, 그림 안에 들어가는 가장 큰 크기예요. 네모 안 s의 합이 가장 큰 자리에 놓고, 그 합은 누적합 표로 한 번에 구해요. 작은 그림과 같은 가로 크기에서 계산해요.",
+                  "The rectangle has the shape from the ‘Cells to cut in’ card and is as large as fits the picture. It goes where the sum of s inside it is largest, found at once with a summed-area table, at the width of the small pictures."),
+                T("얼굴이 있으면 그 얼굴(주인공이 있으면 주인공 얼굴)과 머리 위 여백이 네모 안에 다 들어가는 자리 가운데서만 골라요. 다 들어갈 수 없으면 얼굴 가운데에 맞춰요.",
+                  "With a face, only places holding that face (the main person's, when there is one) and the room above the head whole are looked at. When it can't fit, the rectangle is centered on the face."),
+            ],
+            Formulas = [
+                T("중요도:  s(x, y) = 0.5·F + 0.3·M + 0.2·E",
+                  "Importance:  s(x, y) = 0.5·F + 0.3·M + 0.2·E"),
+                T("움직임:  M = |Y(t) − Y(t + 0.2초)| ÷ 가장 큰 값",
+                  "Motion:  M = |Y(t) − Y(t + 0.2 s)| ÷ the largest"),
+                T("윤곽:  E = √(Yx² + Yy²) ÷ 가장 큰 값",
+                  "Outline:  E = √(Yx² + Yy²) ÷ the largest"),
+                T("자리:  네모 안 Σ s가 가장 큰 곳   (누적합 표 S(x, y) = 왼쪽 위부터 (x, y)까지 s의 합)",
+                  "Place:  where Σ s inside the rectangle is largest   (summed-area table S(x, y) = sum of s from the top left to (x, y))"),
+                T("얼굴 조건:  (얼굴 위 − 0.60 × 얼굴 높이)부터 얼굴 아래까지가 네모 안",
+                  "Face rule:  from (face top − 0.60 × face height) to the face bottom inside the rectangle"),
+            ],
+            LiveFormulas = () => {
+                var m = MathParams.Current;
+                return [
+                    L.PF("중요도:  s(x, y) = {0}·F + {1}·M + {2}·E", "Importance:  s(x, y) = {0}·F + {1}·M + {2}·E", Plain(m.AutoSalFace), Plain(m.AutoSalMotion), Plain(m.AutoSalEdge)),
+                    L.PF("움직임:  M = |Y(t) − Y(t + {0}초)| ÷ 가장 큰 값", "Motion:  M = |Y(t) − Y(t + {0} s)| ÷ the largest", Plain(m.AutoMotionGapMs / 1000.0)),
+                    T("윤곽:  E = √(Yx² + Yy²) ÷ 가장 큰 값",
+                      "Outline:  E = √(Yx² + Yy²) ÷ the largest"),
+                    T("자리:  네모 안 Σ s가 가장 큰 곳   (누적합 표 S(x, y) = 왼쪽 위부터 (x, y)까지 s의 합)",
+                      "Place:  where Σ s inside the rectangle is largest   (summed-area table S(x, y) = sum of s from the top left to (x, y))"),
+                    L.PF("얼굴 조건:  (얼굴 위 − {0} × 얼굴 높이)부터 얼굴 아래까지가 네모 안", "Face rule:  from (face top − {0} × face height) to the face bottom inside the rectangle", Plain(m.AutoHeadMargin)),
+                ];
+            },
+            Vars = [],
+            Current = () => {
+                var m = MathParams.Current;
+                return L.PF("지금 설정: 얼굴 {0} · 움직임 {1} · 윤곽 {2} · {3}ms 뒤 · 머리 위 {4}",
+                    "Now: face {0} · motion {1} · outline {2} · {3} ms later · above the head {4}",
+                    Plain(m.AutoSalFace), Plain(m.AutoSalMotion), Plain(m.AutoSalEdge), m.AutoMotionGapMs, Plain(m.AutoHeadMargin));
+            },
+            Tune = [
+                AppSettings.MathAutoSalFace, AppSettings.MathAutoSalMotion, AppSettings.MathAutoSalEdge,
+                AppSettings.MathAutoMotionGapMs, AppSettings.MathAutoHeadMargin,
+            ],
+            SearchTags = ["계산식", "수학", "공식", "자동 썸네일", "자르기", "중요도", "움직임", "윤곽", "누적합", "math", "formula", "crop", "saliency", "summed-area"],
         });
     }
 

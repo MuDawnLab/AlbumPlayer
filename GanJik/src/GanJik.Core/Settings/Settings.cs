@@ -834,15 +834,16 @@ public static class AppSettings {
         ],
     };
 
-    /// <summary>When stuttering or dropped frames are detected during video playback, show a compact [Reduce lag] button
-    /// on the bottom playback bar (never covering the video) for 1-click lag-setting optimization.</summary>
+    /// <summary>When a lag is judged while a video plays (not the scenes missed as it opens or goes to a place), a small window with
+    /// [Reduce lag] and X comes up in the corner just above the playback bar; its X keeps it away for that video. Off: it never
+    /// comes up, and [Reduce lag] stays in the controls window (right-click).</summary>
     public static readonly ToggleSetting LagAutoHint = new() {
         Key = "lagAutoHint",
         On = Lags.None, Off = Lags.None,
-        Title = new LocalText("버벅임 감지 시 재생바에 [렉 줄이기] 버튼 보이기", "Show [Reduce lag] button on the playback bar when stuttering"),
+        Title = new LocalText("버벅일 때 [렉 줄이기] 작은 창 띄우기", "Show a small [Reduce lag] window when a video stutters"),
         Description = new LocalText(
-            "영상이 버벅이거나 장면을 놓쳤을 때, 영상 화면을 가리지 않고 아래 재생바에 작게 [렉 줄이기] 버튼을 띄워 한 번에 설정을 바꿀 수 있게 해요. 버벅이지 않는 영상이나 사진에서는 보이지 않아요.",
-            "When a video stutters or drops frames, shows a small [Reduce lag] button on the bottom playback bar without covering the video so you can optimize settings in one click. Hidden on smooth videos and photos."),
+            "영상이 재생 중에 버벅이면 화면 오른쪽 아래, 재생바 바로 위에 작은 창이 떠요. [렉 줄이기]를 누르면 까닭을 보고 설정을 한 번에 바꿀 수 있어요. X를 누르면 그 영상에서는 다시 뜨지 않아요. 영상을 열거나 다른 곳으로 옮길 때 잠깐 놓치는 장면으로는 뜨지 않아요. 꺼 두어도 영상을 오른쪽 클릭하면 [렉 줄이기]가 있어요.",
+            "When a video stutters while it plays, a small window comes up at the bottom right, just above the playback bar. Press [Reduce lag] to see why and change the settings in one go. Press X and it won't come up again for that video. Scenes missed for a moment while a video opens or jumps to another place don't bring it up. Even with this off, [Reduce lag] is there when you right-click the video."),
         Default = true,
     };
 
@@ -1602,12 +1603,13 @@ public static class AppSettings {
         Min = 200, Max = 10000, Default = 700, Step = 100,   // thousandths of a second; shown in seconds
     };
 
-    public const string MakeAfterPlay = "after", MakeOnPress = "press", MakeSlowly = "slow";
+    public const string MakeWhenClosed = "closed", MakeAfterPlay = "after", MakeOnPress = "press", MakeSlowly = "slow";
 
     /// <summary>
     /// When background export tasks run (GIFs, hover clips, trimmed videos):
     /// out, moving pictures made smaller. One at a time always, what the person asked for before what is made by itself.
-    /// First: they rest while a video plays.
+    /// First: they rest while a large view has a video open, paused or not, and go on once none has (only the value that
+    /// differs from the first one is stored, so an earlier first value that was never changed follows this one).
     /// </summary>
     public static readonly ChoiceSetting MakeWhen = new() {
         Key = "makeWhen",
@@ -1615,8 +1617,9 @@ public static class AppSettings {
         Description = new LocalText(
             "움짤, 썸네일이 움직이는 몇 초, 구간 자르기, 움짤 용량 줄이기처럼 파일을 만드는 일은 한 번에 하나씩 순서대로 해요. 직접 시킨 것이 저절로 만드는 것보다 먼저예요.",
             "Making files, such as GIFs, a thumbnail's few moving seconds, cut parts and smaller moving pictures, is done one at a time, in order. What you asked for comes before what is made by itself."),
-        Default = MakeAfterPlay,
+        Default = MakeWhenClosed,
         Choices = [
+            new(MakeWhenClosed, new LocalText("뷰어창에서 영상을 닫으면 만들기", "Once no video is open in the viewer"), Lags.Making),
             new(MakeAfterPlay, new LocalText("재생하지 않을 때 만들기", "When no video is playing"), Lags.Making),
             new(MakeOnPress, new LocalText("쌓아 두고 내가 누를 때만 만들기", "Keep them until I start them"), Lags.Making),
             new(MakeSlowly, new LocalText("재생하는 동안에도 천천히 만들기", "Slowly, even while a video plays"), Lags.MakingWhilePlaying),
@@ -1855,6 +1858,32 @@ public static class AppSettings {
             "틀 윗선에 맞춰 둔 머리끝이 크기를 바꿔도 그대로 맞아요. 끄면 틀 가운데를 기준으로 커지고 작아져요.",
             "The top of a head set against the frame's top line stays there while the size changes. Off: the frame grows and shrinks around its middle."),
         Default = true,
+    };
+
+    /// <summary>How many automatic thumbnails one video gets from the album window's right-click menu (asked only for a whole folder).</summary>
+    public static readonly NumberSetting AutoCoverCount = new() {
+        Key = "autoCoverCount", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자동 썸네일을 영상 하나에 몇 장 만들까요?", "How many automatic thumbnails per video?"),
+        Description = new LocalText(
+            "앨범창에서 고른 영상을 오른쪽 클릭하고 [내용 파악 도와주는 자동 썸네일 만들기]를 누르면 묻지 않고 이만큼 만들어요. 2장 이상이면 서로 다른 장면에서 골라요.",
+            "Right-click chosen videos in the album window and choose [Auto-create thumbnails to preview content]: this many are made without asking. With 2 or more, they come from different scenes."),
+        Min = 1, Max = 4, Default = 1, Step = 1,
+    };
+
+    public const string AutoShapeVideo = "video", AutoShapeOne = "one";
+
+    /// <summary>The shape an automatic thumbnail is cut in: the number of cells (1–3) nearest the video's own shape, or always one cell.</summary>
+    public static readonly ChoiceSetting AutoCoverShape = new() {
+        Key = "autoCoverShape",
+        Title = new LocalText("자동 썸네일은 어떤 모양으로 자를까요?", "What shape should automatic thumbnails be cut in?"),
+        Description = new LocalText(
+            "영상 모양에 맞추면 바둑판 칸 1~3개 가운데 영상과 가장 비슷한 모양으로 잘라서 장면이 덜 잘려요. 세로 영상은 칸 하나예요.",
+            "Fitted to the video, it is cut in the shape of 1 to 3 grid cells nearest the video's own, so less of the scene is cut off. A tall video takes one cell."),
+        Default = AutoShapeVideo,
+        Choices = [
+            new(AutoShapeVideo, new LocalText("영상 모양에 맞추기", "Fit the video's shape"), Lags.None),
+            new(AutoShapeOne, new LocalText("칸 하나로 자르기", "Cut to one cell"), Lags.None),
+        ],
     };
 
     // ----- the "no cover yet" collection looking through the whole computer -----
@@ -2534,12 +2563,6 @@ public static class AppSettings {
         Description = new LocalText("얼굴 위쪽으로 얼굴 높이의 몇 배만큼 여백을 둘지 정해요.", "Headroom above the face as a multiple of face height."),
         Min = 0.1, Max = 2, Default = 0.6, Step = 0.05, Digits = 2,
     };
-    public static readonly DecimalSetting MathAutoBodyBottom = new() {
-        Key = "mathAutoBodyBottom", Lag = Lags.None, Heavier = Heavier.Neither,
-        Title = new LocalText("상반신 아래 배수", "Upper-body bottom multiplier"),
-        Description = new LocalText("얼굴 위 끝에서 아래로 얼굴 높이의 몇 배까지 구도에 담을지 정해요(기본 4 = 얼굴 1 + 상반신 3).", "Total vertical span below face top as a multiple of face height (default 4 = 1 face + 3 body)."),
-        Min = 1.5, Max = 8, Default = 4, Step = 0.25, Digits = 2,
-    };
     public static readonly NumberSetting MathAutoRangeStart = new() {
         Key = "mathAutoRangeStart", Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("탐색 시작 %", "Search range start %"),
@@ -2553,6 +2576,96 @@ public static class AppSettings {
         Description = new LocalText("엔딩을 피하기 위해 영상 전체 길이의 몇 % 지점까지 후보 장면을 찾을지 정해요.", "End percentage of video duration for candidate scene sampling (avoids outros)."),
         Min = 60, Max = 100, Default = 90, Step = 5,
         Unit = Texts.Percent,
+    };
+    public static readonly NumberSetting MathAutoKeyWidth = new() {
+        Key = "mathAutoKeyWidth", Lag = Lags.None, Heavier = Heavier.Bigger,
+        Title = new LocalText("작은 그림 가로", "Small picture width"),
+        Description = new LocalText("장면을 나누고 빈 장면을 뺄 때 영상에서 받는 작은 그림의 가로 크기예요. 중요한 곳 따라 자르기도 이 크기에서 계산해요.", "The width of the small pictures read from a video to split it into scenes and leave out blank ones. Where to cut is worked out at this size too."),
+        Min = 64, Max = 320, Default = 160, Step = 16,
+        Unit = new LocalText("px", "px"),
+    };
+    public static readonly NumberSetting MathAutoKeyMin = new() {
+        Key = "mathAutoKeyMin", Lag = Lags.None, Heavier = Heavier.Bigger,
+        Title = new LocalText("작은 그림 최소 장 수", "Fewest small pictures"),
+        Description = new LocalText("키프레임이 이보다 적은 영상은 고르게 뽑은 장면으로 이만큼 채워요.", "A video with fewer keyframes than this is filled up to it with evenly spread scenes."),
+        Min = 8, Max = 60, Default = 24, Step = 2,
+        Unit = new LocalText("장", " pictures"),
+    };
+    public static readonly NumberSetting MathAutoKeyMax = new() {
+        Key = "mathAutoKeyMax", Lag = Lags.None, Heavier = Heavier.Bigger,
+        Title = new LocalText("작은 그림 최대 장 수", "Most small pictures"),
+        Description = new LocalText("키프레임이 이보다 많은 긴 영상은 고르게 솎아서 이만큼까지만 받아요.", "A long video with more keyframes than this is thinned evenly to this many."),
+        Min = 60, Max = 1000, Default = 300, Step = 20,
+        Unit = new LocalText("장", " pictures"),
+    };
+    public static readonly DecimalSetting MathAutoSceneCut = new() {
+        Key = "mathAutoSceneCut", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("장면이 바뀐 것으로 볼 색 차이", "Color difference that starts a new scene"),
+        Description = new LocalText("앞뒤 그림의 색 분포 차이 d(0 같음 – 1 완전히 다름)가 이보다 크면 새 장면으로 봐요. 낮추면 장면을 더 잘게 나눠요.", "When the color distributions of two pictures in a row differ by more than this (d: 0 the same – 1 nothing alike), a new scene starts. Lower splits into more scenes."),
+        Min = 0.1, Max = 0.8, Default = 0.35, Step = 0.05, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoSceneAlpha = new() {
+        Key = "mathAutoSceneAlpha", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("장면 몫 지수 α", "Scene share exponent α"),
+        Description = new LocalText("점수에 곱하는 장면 몫 w^α의 α예요. 0이면 장면 길이를 안 보고, 클수록 오래 나오는 장면을 더 골라요.", "The α of the scene share w^α the score is multiplied by. 0 ignores how long a scene is; higher prefers scenes that last longer."),
+        Min = 0, Max = 2, Default = 0.5, Step = 0.1, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoMmrLambda = new() {
+        Key = "mathAutoMmrLambda", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("서로 다른 장면 λ", "Different scenes λ"),
+        Description = new LocalText("2장 이상 만들 때 이미 고른 장면과 비슷한 장면에서 빼는 점수의 크기예요. 0이면 비슷해도 점수만 봐요.", "With two or more, how much is taken off a scene that looks like one chosen already. 0 looks at the score only."),
+        Min = 0, Max = 1.5, Default = 0.5, Step = 0.05, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoBlankEntropy = new() {
+        Key = "mathAutoBlankEntropy", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("빈 장면 기준 H", "Blank scene limit H"),
+        Description = new LocalText("장면 색의 고르기 H(0 한 가지 색 – 6 64가지 색이 고르게)가 이보다 작으면 검은 화면·흰 화면 같은 빈 장면으로 보고 빼요.", "A scene whose color spread H (0 one color – 6 all 64 colors evenly) is below this is taken as blank, such as a black or white screen, and left out."),
+        Min = 0, Max = 5, Default = 2, Step = 0.25, Digits = 2,
+    };
+    public static readonly NumberSetting MathAutoScenesScored = new() {
+        Key = "mathAutoScenesScored", Lag = Lags.None, Heavier = Heavier.Bigger,
+        Title = new LocalText("자세히 볼 장면 수", "Scenes looked at closely"),
+        Description = new LocalText("오래 나오는 장면부터 이만큼 골라 얼굴·선명도·밝기 점수를 매겨요(만들 장 수보다 하나 이상 많게).", "This many scenes, the longest first, get a face, sharpness and brightness score (at least one more than the thumbnails to make)."),
+        Min = 2, Max = 16, Default = 6, Step = 1,
+        Unit = new LocalText("개", " scenes"),
+    };
+    public static readonly NumberSetting MathAutoFramesPerScene = new() {
+        Key = "mathAutoFramesPerScene", Lag = Lags.None, Heavier = Heavier.Bigger,
+        Title = new LocalText("장면마다 다시 받을 장 수", "Pictures per scene"),
+        Description = new LocalText("자세히 볼 장면마다 이만큼을 영상 크기로 다시 받아 점수를 매겨요.", "For each scene looked at closely, this many pictures are read again at the video's size and scored."),
+        Min = 1, Max = 4, Default = 2, Step = 1,
+        Unit = new LocalText("장", " pictures"),
+    };
+    public static readonly DecimalSetting MathAutoLeadBonus = new() {
+        Key = "mathAutoLeadBonus", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("주인공 점수", "Main person bonus"),
+        Description = new LocalText("가장 자주 나오는 사람(얼굴 기록에서 이름을 붙인 사람이 있으면 그 사람)이 든 장면에 더하는 점수예요.", "Added to a scene with the person seen most often (a person you named in the face records first)."),
+        Min = 0, Max = 0.5, Default = 0.15, Step = 0.05, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoSalFace = new() {
+        Key = "mathAutoSalFace", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자르기: 얼굴 비중", "Cutting: face weight"),
+        Description = new LocalText("어디를 남길지 정하는 중요도에서 얼굴이 차지하는 비중이에요.", "The share of faces in the importance that decides where to cut."),
+        Min = 0, Max = 1, Default = 0.5, Step = 0.05, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoSalMotion = new() {
+        Key = "mathAutoSalMotion", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자르기: 움직임 비중", "Cutting: motion weight"),
+        Description = new LocalText("어디를 남길지 정하는 중요도에서 움직이는 곳이 차지하는 비중이에요.", "The share of what moves in the importance that decides where to cut."),
+        Min = 0, Max = 1, Default = 0.3, Step = 0.05, Digits = 2,
+    };
+    public static readonly DecimalSetting MathAutoSalEdge = new() {
+        Key = "mathAutoSalEdge", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자르기: 윤곽 비중", "Cutting: outline weight"),
+        Description = new LocalText("어디를 남길지 정하는 중요도에서 윤곽(밝기가 크게 바뀌는 곳)이 차지하는 비중이에요.", "The share of outlines (where the brightness changes sharply) in the importance that decides where to cut."),
+        Min = 0, Max = 1, Default = 0.2, Step = 0.05, Digits = 2,
+    };
+    public static readonly NumberSetting MathAutoMotionGapMs = new() {
+        Key = "mathAutoMotionGapMs", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("움직임 비교 간격", "Motion compared over"),
+        Description = new LocalText("고른 장면과 이만큼 뒤의 장면을 견주어 움직이는 곳을 찾아요.", "The chosen scene is compared with the one this long after it to find what moves."),
+        Min = 40, Max = 1000, Default = 200, Step = 20,
+        Unit = new LocalText("ms", "ms"),
     };
 
     // ⑯ 썸네일 캐시 교체 — GDSF
@@ -2746,9 +2859,10 @@ public static class AppSettings {
 
     /// <summary>Every setting, in the order the options show them (chapter by chapter).</summary>
     public static readonly IReadOnlyList<SettingDef> All = [
-        DropAcross, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes, MakeWhen, MakeCpu, MakeRestAbove, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds,
+        DropAcross, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds,
+        MakeWhen, MakeCpu, MakeRestAbove, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes,
         UncoveredRange, UncoveredRemovable, UncoveredNetwork, UncoveredHidden, UncoveredSkipSystem, UncoveredMinSizeKb, UncoveredDrives, UncoveredWorkers, UncoveredRecheckMinutes,
-        CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel,
+        CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel, AutoCoverCount, AutoCoverShape,
         NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, DiscardOriginal, NewFileOriginal, MadeColumn, DragOut, MadeMarks,
         MadeShown, MadeInEverything, MadeInCovered, MadeInUncovered, MadeInScope, MadeInFolder, MadeInSimilar, OldCoverTiles,
         PictureStep, SceneStep,
@@ -2771,7 +2885,8 @@ public static class AppSettings {
         MathSeekPreviewsKept, MathPreviewDistRatio, MathPreviewRecencyWeight,
         MathSimilarStrict, MathSimilarNormal, MathSimilarLoose, MathSimilarFlatStd,
         MathFaceMinScore, MathFaceOverlap, MathFaceMinPx, MathFaceLikeness,
-        MathAutoWeightFace, MathAutoWeightSharp, MathAutoWeightBright, MathAutoHeadMargin, MathAutoBodyBottom, MathAutoRangeStart, MathAutoRangeEnd,
+        MathAutoWeightFace, MathAutoWeightSharp, MathAutoWeightBright, MathAutoHeadMargin, MathAutoRangeStart, MathAutoRangeEnd,
+        MathAutoKeyWidth, MathAutoKeyMin, MathAutoKeyMax, MathAutoSceneCut, MathAutoSceneAlpha, MathAutoMmrLambda, MathAutoBlankEntropy, MathAutoScenesScored, MathAutoFramesPerScene, MathAutoLeadBonus, MathAutoSalFace, MathAutoSalMotion, MathAutoSalEdge, MathAutoMotionGapMs,
         MathGdsfAlpha, MathGdsfBeta,
         MathTileRamMinMb, MathTileRamMaxMb, MathTileRamPlayYield,
         MathGpuFocusWeight, MathGpuAudioBoost,
@@ -2788,10 +2903,11 @@ public static class AppSettings {
     /// <summary>The same settings under the names of the chapters they are in (each setting is in the chapter it belongs
     /// to: the large view's keys and wheel in "Large view", how a tile moves in "Making a cover").</summary>
     public static readonly IReadOnlyList<(LocalText Heading, IReadOnlyList<SettingDef> Settings)> Sections = [
-        (new LocalText("파일 둘러보기", "Browsing files"), [DropAcross, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes, MakeWhen, MakeCpu, MakeRestAbove, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds]),
+        (new LocalText("파일 둘러보기", "Browsing files"), [DropAcross, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds]),
+        (new LocalText("대기열", "Queue"), [MakeWhen, MakeCpu, MakeRestAbove, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes]),
         (new LocalText("썸네일 X 모음", "No-thumbnail collection"),
             [UncoveredRange, UncoveredRemovable, UncoveredNetwork, UncoveredHidden, UncoveredSkipSystem, UncoveredMinSizeKb, UncoveredDrives, UncoveredWorkers, UncoveredRecheckMinutes]),
-        (new LocalText("썸네일 및 새 파일 만들기", "Making thumbnails & new files"), [CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel]),
+        (new LocalText("썸네일 및 새 파일 만들기", "Making thumbnails & new files"), [CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel, AutoCoverCount, AutoCoverShape]),
         (new LocalText("새로 만든 파일 저장하기", "Saving new files"), [NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, DiscardOriginal, NewFileOriginal, MadeColumn, DragOut, MadeMarks, MadeShown, MadeInEverything, MadeInCovered, MadeInUncovered, MadeInScope, MadeInFolder, MadeInSimilar, OldCoverTiles]),
         (new LocalText("영상에서 장면 고르기", "Scenes from videos"), [PictureStep, SceneStep]),
         (new LocalText("건너뛰기", "Skipping"), [SkipCount, .. SkipTimes]),
@@ -2813,7 +2929,8 @@ public static class AppSettings {
             MathSeekPreviewsKept, MathPreviewDistRatio, MathPreviewRecencyWeight,
             MathSimilarStrict, MathSimilarNormal, MathSimilarLoose, MathSimilarFlatStd,
             MathFaceMinScore, MathFaceOverlap, MathFaceMinPx, MathFaceLikeness,
-            MathAutoWeightFace, MathAutoWeightSharp, MathAutoWeightBright, MathAutoHeadMargin, MathAutoBodyBottom, MathAutoRangeStart, MathAutoRangeEnd,
+            MathAutoWeightFace, MathAutoWeightSharp, MathAutoWeightBright, MathAutoHeadMargin, MathAutoRangeStart, MathAutoRangeEnd,
+            MathAutoKeyWidth, MathAutoKeyMin, MathAutoKeyMax, MathAutoSceneCut, MathAutoSceneAlpha, MathAutoMmrLambda, MathAutoBlankEntropy, MathAutoScenesScored, MathAutoFramesPerScene, MathAutoLeadBonus, MathAutoSalFace, MathAutoSalMotion, MathAutoSalEdge, MathAutoMotionGapMs,
             MathGdsfAlpha, MathGdsfBeta,
             MathTileRamMinMb, MathTileRamMaxMb, MathTileRamPlayYield,
             MathGpuFocusWeight, MathGpuAudioBoost,

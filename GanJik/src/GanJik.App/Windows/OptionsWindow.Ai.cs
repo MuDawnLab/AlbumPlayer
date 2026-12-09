@@ -72,7 +72,7 @@ public sealed partial class OptionsWindow {
 
         // 2. Quick direct-ask card (only visible when General AI is connected)
         chat.Add(new Part(ConditionalAskAiCard, () => [
-            AskAiTexts.Ask.Now, AiConnectTexts.DirectTitle.Now, AiConnectTexts.DirectAsk.Now,
+            AskAiTexts.Ask.Now, AskAiTexts.AboutConnected.Now, AiConnectTexts.DirectTitle.Now, AiConnectTexts.DirectAsk.Now,
         ]));
 
         // 3. Dedicated AI for subtitle translation (staged 1 -> 2 -> 3)
@@ -107,13 +107,6 @@ public sealed partial class OptionsWindow {
             "Real-ESRGAN", "LaMa", "ONNX", "fal.ai", "Replicate", "upscale", "inpaint", "업스케일", "화질 높이기", "글자 지우기", "물체 지우기",
         ]));
     }
-
-    static (string Id, bool Recommended)[] SttPresetsFor(string provider) => provider switch {
-        AppSettings.SttDeepgram => [("nova-3", true), ("nova-2", false)],
-        AppSettings.SttGroq => [("whisper-large-v3-turbo", true), ("whisper-large-v3", false)],
-        AppSettings.SttOpenAi => [("whisper-1", true)],
-        _ => [],
-    };
 
     static Button MakeChipButton(string label, Action onClick, bool prominent = false) {
         var btn = new Button {
@@ -952,6 +945,9 @@ public sealed partial class OptionsWindow {
             string chosen = id;
             var chip = MakeChipButton(label.Now, () => {
                 if (AppState.Settings.Get(AppSettings.SttProvider) != chosen) {
+                    // One setting holds the model for whichever provider is chosen: a new provider starts from its own
+                    // default, not from a name of the one before (Groq's whisper-large-v3 is not a Deepgram model).
+                    if (AppState.Settings.Get(AppSettings.SttModel).Length > 0) AppState.Change(AppSettings.SttModel, "");
                     AppState.Change(AppSettings.SttProvider, chosen);
                     AiConnectionNotice.Raise();
                 }
@@ -1068,14 +1064,20 @@ public sealed partial class OptionsWindow {
             }
         }
 
+        // One list (the provider's own, read with the key), [Refresh] and [Type it], as for the chat AI. A kept name the list
+        // has not got is changed to the provider's default when the list comes.
         var modelPicker = BuildModelPicker(
             AppSettings.SttModel,
             () => AppState.Settings.Get(AppSettings.SttProvider),
             AppSettings.DefaultSttModelFor,
-            SttPresetsFor,
+            _ => [],
             FlushKeyAndEndpoint,
             ct => SttClient.ListModelsAsync(SttClient.CurrentConfig(AppState.Settings, AppState.Paths), ct),
-            showDefaultButton: true);
+            isReadyForModels: () => SttClient.CurrentConfig(AppState.Settings, AppState.Paths).IsReady,
+            noKeyHint: AiConnectTexts.ModelsAutoLoadHint,
+            showDefaultButton: false,
+            comboFirst: true,
+            replaceUnknownModel: true);
 
         var saveBtn = Press(AiConnectTexts.SaveKey.Now, () => {
             string path = CurrentSttKeyPath();
@@ -1159,11 +1161,7 @@ public sealed partial class OptionsWindow {
             if (!box.IsVisible) return;
             bool provChanged = !string.IsNullOrEmpty(lastProv) && lastProv != prov;
             lastProv = prov;
-            if (provChanged) {
-                keyBox.Text = "";
-                if (!string.IsNullOrEmpty(AppState.Settings.Get(AppSettings.SttModel)))
-                    AppState.Change(AppSettings.SttModel, "");
-            }
+            if (provChanged) keyBox.Text = "";
             endpointPanel.IsVisible = prov == AppSettings.SttCustom;
             keyBox.PlaceholderText = prov switch {
                 AppSettings.SttCustom => AiConnectTexts.ApiKeyOptionalHint.Now,
@@ -1217,7 +1215,8 @@ public sealed partial class OptionsWindow {
         bool showDefaultButton = false,
         bool autoSelectFirstIfEmpty = false,
         LocalText? loadButtonLabel = null,
-        bool comboFirst = false) {
+        bool comboFirst = false,
+        bool replaceUnknownModel = false) {
         var root = new StackPanel { Spacing = 8 };
 
         var chipsPanel = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -1408,8 +1407,14 @@ public sealed partial class OptionsWindow {
                     fetchFailed = false;
                     fetchedModels.Clear();
                     fetchedModels.AddRange(res.Models);
+                    bool Listed(string id) => fetchedModels.Any(m => string.Equals(m, id, StringComparison.OrdinalIgnoreCase));
                     string savedModel = (modelBox.Text ?? "").Trim();
-                    if (savedModel.Length > 0 && !fetchedModels.Any(m => string.Equals(m, savedModel, StringComparison.OrdinalIgnoreCase))) {
+                    string defModel = defaultModelFor?.Invoke(requestedProv) ?? "";
+                    string effective = savedModel.Length > 0 ? savedModel : defModel;
+                    // (A custom server's list may not name what it runs, and a fixed list offered in place of the provider's
+                    // own says nothing of what it has: a typed name stays in both.)
+                    bool replace = replaceUnknownModel && res.Note.Length == 0 && requestedProv != AppSettings.AiCustom && effective.Length > 0 && !Listed(effective);
+                    if (!replace && savedModel.Length > 0 && !Listed(savedModel)) {
                         fetchedModels.Insert(0, savedModel);
                     }
                     quietCombo = true;
@@ -1417,10 +1422,16 @@ public sealed partial class OptionsWindow {
                         modelCombo.ItemsSource = fetchedModels.ToArray();
                     } finally { quietCombo = false; }
                     modelCombo.IsVisible = true;
-                    fetchStatus.Text = TextRules.KeepWords((comboFirst ? AiConnectTexts.ModelsLoadedCompact : AiConnectTexts.ModelsLoaded).Format(res.Models.Count));
-                    fetchStatus.Classes.Set("accent", true);
-                    fetchStatus.Classes.Set("subtle", false);
-                    if (autoSelectFirstIfEmpty && string.IsNullOrWhiteSpace(modelBox.Text) && string.IsNullOrWhiteSpace(AppState.Settings.Get(modelSetting))) {
+                    string loaded = res.Note.Length > 0 ? res.Note : (comboFirst ? AiConnectTexts.ModelsLoadedCompact : AiConnectTexts.ModelsLoaded).Format(res.Models.Count);
+                    // The default is kept as an empty value (it follows the provider); the list's first stands in when it has not got it.
+                    string replacement = replace ? (defModel.Length > 0 && Listed(defModel) ? defModel : fetchedModels[0]) : "";
+                    if (replace) loaded += " " + AiConnectTexts.ModelReplaced.Format(effective, replacement);
+                    fetchStatus.Text = TextRules.KeepWords(loaded);
+                    fetchStatus.Classes.Set("accent", res.Note.Length == 0);
+                    fetchStatus.Classes.Set("subtle", res.Note.Length > 0);
+                    if (replace) {
+                        SelectModel(string.Equals(replacement, defModel, StringComparison.OrdinalIgnoreCase) ? "" : replacement);
+                    } else if (autoSelectFirstIfEmpty && string.IsNullOrWhiteSpace(modelBox.Text) && string.IsNullOrWhiteSpace(AppState.Settings.Get(modelSetting))) {
                         SelectModel(fetchedModels[0]);
                     } else {
                         UpdateHighlights();

@@ -52,6 +52,9 @@ public static class AiConnectTexts {
     public static readonly LocalText LoadingModels = new("사용 가능한 모델 목록을 불러오는 중…", "Loading available models…");
     public static readonly LocalText ModelsLoaded = new("모델 {0}개를 불러왔어요. 아래에서 고르거나 직접 입력하세요.", "Loaded {0} models. Pick one below or type any model name.");
     public static readonly LocalText ModelsLoadedCompact = new("모델 {0}개를 불러왔어요.", "Loaded {0} models.");
+    /// <summary>The kept model is not in the list just read: the provider's default (or the list's first) is chosen instead.</summary>
+    public static readonly LocalText ModelReplaced = new("{0} 모델은 이 제공자의 목록에 없어서 {1} 모델로 바꿨어요.", "{0} isn't in this provider's list, so it was changed to {1}.");
+    public static readonly LocalText SttDeepgramListFallback = new("Deepgram에서 모델 목록을 받지 못해 기본 모델 {0}개를 보여 줘요. {1}", "Couldn't get the model list from Deepgram, so the {0} usual models are shown. {1}");
     public static readonly LocalText ModelPickHint = new("불러온 모델에서 고르기…", "Pick from loaded models…");
     public static readonly LocalText ModelPickNeedKey = new("API 키를 저장하면 모델 목록이 자동으로 채워져요", "Save your API key to load models automatically");
     public static readonly LocalText ModelPickChatGptHint = new("로그인하면 사용 가능한 모델이 자동으로 채워져요", "Sign in to load available models automatically");
@@ -142,7 +145,7 @@ public static class AiConnectTexts {
     public static readonly LocalText DirectHint = new("예: 어두운 테마로 바꾸고 4K 렉 줄이기 켜 줘 / 여행 사진 찾아 줘", "e.g. Switch to dark theme and turn on 4K lag reduction / Search for travel");
     public static readonly LocalText DirectAsk = new("AI에게 바로 물어보기", "Ask AI directly");
     public static readonly LocalText DirectAsking = new("AI에게 물어보는 중…", "Asking AI…");
-    public static readonly LocalText DirectSafeNote = new("질문과 설정 목록·현재 값만 보내요. 사진·영상·파일 이름은 보내지 않아요.", "Sends only your question and setting names/values. No photos, videos or file names are sent.");
+    public static readonly LocalText DirectSafeNote = new("질문과 앱 사용법 안내, 설정 목록·현재 값만 보내요. 사진·영상·파일 이름은 보내지 않아요.", "Sends only your question, the app's how-to guide and setting names/values. No photos, videos or file names are sent.");
     public static readonly LocalText DirectApply = new("제안 적용하기", "Apply suggestions");
     public static readonly LocalText DirectApplied = new("제안을 적용했어요.", "Applied the suggestions.");
     public static readonly LocalText DirectSearchPreview = new("앨범창 검색어: \"{0}\"", "Album search: \"{0}\"");

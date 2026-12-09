@@ -4,6 +4,50 @@
      so users who skip versions see every change they missed.
      group: new / better / fixed. -->
 <notes>
+  <release version="1.0.4"
+    summaryKo="기록 백업·복원, 장면을 나눠 고르는 자동 썸네일, 가장 선명한 장면 찾기, 설정 '대기열' 장, 처음부터 켜지는 탐색기 메뉴, 렉 줄이기 작은 창, 앱 안 AI 질문 개선과 안정성 수정을 반영했습니다."
+    summaryEn="Adds record backup and restore, scene-aware auto-thumbnails, a sharpest-frame finder, a Queue settings page, the Explorer menu on from the start, a small lag notice, better in-app AI answers, and stability fixes.">
+    <item group="new" icon="folder"
+      titleKo="기록 백업·복원"
+      titleEn="Record backup and restore"
+      textKo="설정 › 기록에서 썸네일·태그·추가한 폴더·설정을 .zip 파일 하나로 백업할 수 있습니다. 복원할 때는 지금 기록과 합치거나 백업 시점으로 통째로 되돌릴 수 있습니다."
+      textEn="Back up thumbnails, tags, added folders and settings to a single .zip file from Settings › Records. When restoring, you can merge with your current records or roll everything back to the backup." />
+    <item group="new" icon="image"
+      titleKo="장면을 나눠 고르는 자동 썸네일"
+      titleEn="Scene-aware auto-thumbnails"
+      textKo="[내용 파악 도와주는 자동 썸네일 만들기]는 영상을 한 번에 훑어 장면을 나누고, 오래 나오는 장면과 서로 다른 장면, 자주 나오는 인물을 먼저 고릅니다. 가로로 긴 영상은 칸 1–3개 모양에 맞춰 중요한 곳을 자르고, 고른 영상은 묻지 않고 바로 만듭니다. 쓰인 식과 수치는 [계산식] 장에서 보고 바꿀 수 있습니다."
+      textEn="[Auto-create thumbnails to preview content] now reads a video in one pass, splits it into scenes, and favors long-running scenes, scenes that differ from each other, and the person who appears most. Wide videos are cropped around the important area to fit 1–3 tiles, and selected videos start right away without a prompt. The formulas and numbers can be viewed and changed in [Formulas]." />
+    <item group="new" icon="play"
+      titleKo="가장 선명한 장면 찾기 · 겹쳐 저장"
+      titleEn="Sharpest-frame finder and multi-frame stack"
+      textKo="동영상에서 가장 선명한 장면을 찾아 옮기거나, 앞뒤 여러 장면을 겹쳐 노이즈가 적은 사진 한 장으로 저장할 수 있습니다. 뷰어창 오른쪽 클릭의 [선명한 장면 뽑기 · 겹쳐 저장…]에서 엽니다."
+      textEn="Find the sharpest frame in a video and jump to it, or stack several nearby frames into one low-noise photo. Open it from the viewer's right-click menu: [Sharp frame &amp; multi-frame stack…]." />
+    <item group="better" icon="settings"
+      titleKo="설정 '대기열' 장"
+      titleEn="Queue page in Settings"
+      textKo="설정에 '대기열' 장을 두어 언제·얼마나 빨리 만들지, 파일 옮기기·복사, 하드 식히기를 한곳에 모았습니다. 언제 만들지의 처음 값은 '뷰어창에서 영상을 닫으면 만들기'입니다."
+      textEn="A new Queue page in Settings gathers when and how fast to make files, file moves and copies, and drive cooling. When to make files now defaults to [Once no video is open in the viewer]." />
+    <item group="better" icon="folder"
+      titleKo="탐색기 메뉴와 [연결 프로그램] 처음부터 켬"
+      titleEn="Explorer menu and [Open with] on from the start"
+      textKo="GitHub 판도 처음 켤 때 탐색기 오른쪽 클릭 [앨범 플레이어로 열기]와 사진·영상 [연결 프로그램] 목록에 들어갑니다. 기본 앱은 바꾸지 않으며, 탐색기 메뉴는 설정에서 끌 수 있습니다."
+      textEn="The GitHub build now adds [Open with Album Player] to File Explorer's right-click menu and joins the photo and video [Open with] list on first launch. Your default apps are not changed, and the Explorer menu can be turned off in Settings." />
+    <item group="better" icon="play"
+      titleKo="[렉 줄이기]는 오른쪽 클릭과 작은 창으로"
+      titleEn="[Reduce lag] in the right-click menu and a small notice"
+      textKo="[렉 줄이기]는 재생바 버튼 대신 오른쪽 클릭 조작 창에 두었습니다. 버벅임을 알아챘을 때만 재생바 위 구석에 작은 창이 뜨고, 파일을 열거나 옮긴 직후 잠깐 놓친 장면은 렉으로 세지 않습니다."
+      textEn="[Reduce lag] moved from the playback bar to the right-click controls. A small notice appears above the playback bar only when stutter is detected, and frames missed right after opening or moving a file no longer count as lag." />
+    <item group="better" icon="settings"
+      titleKo="앱 안 AI 질문과 음성 인식 모델"
+      titleEn="In-app AI answers and speech-recognition models"
+      textKo="AI가 연결되어 있으면 [내 AI에게 물어보기]에서 앱 안에서 바로 물을 수 있고, 사용법 질문에도 답하도록 조작법과 단축키를 함께 보냅니다. 음성 인식은 제공자를 바꾸면 그 제공자의 모델로 맞추고, Deepgram은 실제 모델 목록을 불러옵니다."
+      textEn="When an AI is connected, [Ask my AI] lets you ask right inside the app, and the app sends its controls and shortcuts so how-to questions get answered. Speech recognition switches to the new provider's model when you change providers, and Deepgram loads its actual model list." />
+    <item group="fixed" icon="settings"
+      titleKo="기록·요금·화면 안정성 수정"
+      titleEn="Records, cost and display fixes"
+      textKo="옛 기록 폴더 옮기기나 복원 되돌리기가 실패해도 기록을 잃지 않게 고쳤습니다. 외부 API로 영상을 보내기 전에는 보낼 용량과 예상 요금을 보여 주고, 취소하면 그쪽 서버에도 취소를 보냅니다. 옆으로 누운 사진은 바로 세워 불러오고, 전체 화면에서 재생바 미리보기가 썸네일 줄에 가리지 않습니다."
+      textEn="Fixed cases where moving the old records folder or undoing a restore could lose records. Before sending a video to a cloud API, the app shows the upload size and estimated cost, and canceling also cancels on the provider's server. Sideways photos now load upright, and in full screen the seek-bar preview is no longer hidden by the thumbnail strip." />
+  </release>
   <release version="1.0.3"
     summaryKo="무료 로컬 AI 사진·영상 화질 높이기·글자 지우기, ChatGPT 구독 로그인 및 AI 설정 3분리, 24개 계산식 수치 조정과 성능 계산식 9종, 화면 정리·친절한 안내 개선을 반영했습니다."
     summaryEn="Adds on-demand free local AI photo/video upscaling and text erasure, ChatGPT subscription sign-in with split AI settings, numeric tuning for all 24 formulas plus 9 performance formulas, and UI/usability improvements.">

@@ -32,6 +32,8 @@ public sealed record AiResult(bool Ok, string Text, string Error, bool Transient
 }
 
 public sealed record AiModelsResult(bool Ok, IReadOnlyList<string> Models, string Error) {
+    /// <summary>Said in place of "N models loaded" when the list is a fixed one offered because the real one could not be read.</summary>
+    public string Note { get; init; } = "";
     public static AiModelsResult Success(IReadOnlyList<string> models) => new(true, models, "");
     public static AiModelsResult Fail(string error) => new(false, Array.Empty<string>(), error);
 }

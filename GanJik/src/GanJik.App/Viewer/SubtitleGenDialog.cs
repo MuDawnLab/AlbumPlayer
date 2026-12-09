@@ -169,7 +169,9 @@ public sealed class SubtitleGenDialog : AskingWindow {
         Finish();
 
         // Initialize visual state
-        string initialModel = chosenProvider == savedProvider ? settings.Get(AppSettings.SttModel) : "";
+        // (A kept name of another provider's model is not offered: that provider's default is.)
+        string savedModel = settings.Get(AppSettings.SttModel).Trim();
+        string initialModel = chosenProvider == savedProvider && SttClient.ModelFits(chosenProvider, savedModel) ? savedModel : "";
         SelectProvider(chosenProvider, initialModel);
         SelectLanguage(chosenLanguage);
         SelectTranslate(null);

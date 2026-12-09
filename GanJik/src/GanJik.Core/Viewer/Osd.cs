@@ -24,8 +24,10 @@ public enum OsdHit {
     StyleChoice,
     /// <summary>Compact background-queue progress chip in the top-right corner (click opens QueueWindow).</summary>
     WorkChip,
-    /// <summary>Auto-shown [Reduce lag] pill in the bottom playback bar when stuttering is detected.</summary>
+    /// <summary>[Reduce lag] in the small window that comes up in the corner by the bar when a lag was judged.</summary>
     LagFix,
+    /// <summary>The X of that small window: it goes, and does not come up again for this file.</summary>
+    LagHintClose,
 }
 
 /// <summary>One button of the row under a box that is being drawn.</summary>
@@ -117,6 +119,9 @@ public sealed record OsdState {
     public IReadOnlyList<Part> Picked { get; init; } = [];
     /// <summary>What the scissors say: [Set a part] (a video), [Crop to a box] (a photo).</summary>
     public string CutLabel { get; init; } = "";
+    /// <summary>The button is a photo's [Crop to a box]: drawn as scissors where it has no room for its words. Otherwise it is
+    /// [Set a part], also used to repeat a part, drawn as a part on a line ([—]).</summary>
+    public bool CutPhoto { get; init; }
     /// <summary>The key of [Set a part] ("'"); "" for none (or on a photo).</summary>
     public string CutKey { get; init; } = "";
     /// <summary>A part is begun on a video: [Throw this part away] and [Keep only this part as a new file] are beside the
@@ -168,7 +173,12 @@ public sealed record OsdState {
     public double PreviewX { get; init; }
     /// <summary>The size of the small picture shown above the bar for that time (0: none yet).</summary>
     public SizeD PreviewPicture { get; init; }
-    /// <summary>Stuttering or dropped frames were detected and LagAutoHint is enabled: show [Reduce lag] on the playback bar.</summary>
+    /// <summary>Pixels at the left and right edges of the video covered by a column of thumbnails or made files floating over
+    /// it (full screen). The small picture above the seek bar and its tip are kept out from under them.</summary>
+    public double PreviewCoverLeft { get; init; }
+    public double PreviewCoverRight { get; init; }
+    /// <summary>A lag was judged a moment ago and LagAutoHint is on: the small window with a line, [Reduce lag] and X, in the corner
+    /// by the bar's right end (the bar itself has no button for it).</summary>
     public bool ShowLagFix { get; init; }
 }
 
@@ -191,8 +201,10 @@ public sealed class OsdLayout {
     public bool AlbumWords;
     /// <summary>What the part's buttons say: with their keys where there is room, else short.</summary>
     public string DiscardWords = "", KeepPartWords = "", PickWords = "", PickedListWords = "", JoinPickedWords = "";
-    /// <summary>What the [Reduce lag] button says in the bar ("렉 줄이기" or short "렉").</summary>
-    public string LagFixWords = "";
+    /// <summary>The small window that says the video stuttered (empty: not shown); its line ("" where the window is too narrow for
+    /// it) and what its [Reduce lag] says ("렉 줄이기" or short "렉").</summary>
+    public RectD LagHint;
+    public string LagHintWords = "", LagFixWords = "";
     /// <summary>Where each part marked to be taken out can be clicked, in the order of <see cref="OsdState.Removed"/>.</summary>
     public readonly List<RectD> RemovedBands = new();
 
@@ -326,6 +338,8 @@ public sealed class OsdRenderer {
             l.Regions.Add((OsdHit.WorkChip, l.WorkChip));
         }
 
+        if (s.ShowLagFix) LayoutLagHint(l, s, u, width, height, font);
+
         if (!s.BarVisible) return l;
         double barHeight = BarHeightFor(u), top = height - barHeight, pad = Math.Round(12 * u), gap = Math.Round(6 * u);
         l.Bar = new RectD(0, top, width, barHeight);
@@ -390,22 +404,6 @@ public sealed class OsdRenderer {
         l.Regions.Add((OsdHit.Close, Button(right, closeWidth)));
         right -= controlsWidth + gap;
         l.Regions.Add((OsdHit.Controls, Button(right, controlsWidth)));
-        // Auto lag-fix pill: high priority right beside Controls so it stays visible even on 960px half-screen windows without overlapping.
-        if (s.ShowLagFix && !s.CoverOpen) {
-            string lagLong = ViewerTexts.LagFixButton.Now, lagShort = ViewerTexts.LagFixShort.Now;
-            double dotExtra = Math.Round(12 * u);
-            double lagLongW = W(lagLong, font) + Math.Round(22 * u) + dotExtra;
-            double lagShortW = W(lagShort, font) + Math.Round(18 * u) + dotExtra;
-            if (right - lagLongW - gap >= rightLimit) {
-                right -= lagLongW + gap;
-                l.LagFixWords = lagLong;
-                l.Regions.Add((OsdHit.LagFix, Button(right, lagLongW)));
-            } else if (right - lagShortW - gap >= rightLimit) {
-                right -= lagShortW + gap;
-                l.LagFixWords = lagShort;
-                l.Regions.Add((OsdHit.LagFix, Button(right, lagShortW)));
-            }
-        }
         // ([Set as the thumbnail] is as wide as the wider of its two names, so nothing moves when the name changes.)
         string screenName = WithKey(CoverTexts.SetNow, s.SetCoverKey), boxName = WithKey(CoverTexts.SetBoxNow, s.SetCoverKey);
         var named = new[] {
@@ -551,10 +549,18 @@ public sealed class OsdRenderer {
             if (s.Motion && s.PreviewMs.HasValue && s.PreviewPicture.Width > 0) {
                 double pw = s.PreviewPicture.Width, ph = s.PreviewPicture.Height;
                 // Just the picture, above the bar, with its time inside it (the old app's SeekPreview).
-                double edge = 4 * u, px = Math.Clamp(s.PreviewX - pw / 2, edge, Math.Max(edge, width - edge - pw));
+                double px = ClearOfColumns(s, s.PreviewX - pw / 2, pw, width);
                 l.Preview = new RectD(Math.Round(px), Math.Max(0, Math.Round(top - 8 * u - ph)), pw, ph);
             }
         }
+    }
+
+    // Where a thing w wide that would start at x goes along the video's width: inside the edges, and out from under the
+    // columns floating at the sides in full screen (they are windows over the video, so what mpv draws there is hidden).
+    // Where the room between the columns is narrower than the thing, only the edges count.
+    static double ClearOfColumns(OsdState s, double x, double w, double width) {
+        double edge = 4 * s.Scale, lo = edge + Math.Max(0, s.PreviewCoverLeft), hi = width - edge - Math.Max(0, s.PreviewCoverRight) - w;
+        return hi >= lo ? Math.Clamp(x, lo, hi) : Math.Clamp(x, edge, Math.Max(edge, width - edge - w));
     }
 
     /// <summary>The words of one type's button in the list: its key, its name as the room allows, and ✓ on the one in force when the
@@ -612,6 +618,58 @@ public sealed class OsdRenderer {
         if (withHint) l.StyleHint = new RectD(x + between, rowY - buttonHeight / 2, hint, buttonHeight);
     }
 
+    // The small window that says the video stuttered: in the corner by the bar's right end, just above where the bar is whether
+    // it shows or not (so it does not move when the bar comes and goes), and out from under a column floating at the side in full
+    // screen. Left to right: the amber dot and its line, [Reduce lag], X. Where the window is narrow the line goes first, then
+    // [Reduce lag] is shortened; the X always stays.
+    void LayoutLagHint(OsdLayout l, OsdState s, double u, double width, double height, double font) {
+        const double spare = 1.1;
+        double pad = Math.Round(6 * u), gap = Math.Round(6 * u), tall = Math.Round(28 * u), edge = Math.Round(14 * u);
+        double coverLeft = Math.Max(0, s.PreviewCoverLeft), coverRight = Math.Max(0, s.PreviewCoverRight);
+        string words = ViewerTexts.LagHintWords.Now, longName = ViewerTexts.LagFixButton.Now, shortName = ViewerTexts.LagFixShort.Now;
+        double wordsWidth = Math.Round(16 * u) + Math.Ceiling(W(words, font) * spare);
+        double ButtonWidth(string name) => Math.Ceiling(W(name, font) * spare) + Math.Round(20 * u);
+        double Whole(bool withWords, string name) => pad + (withWords ? wordsWidth + gap : 0) + ButtonWidth(name) + gap + tall + pad;
+        double room = width - edge * 2 - coverLeft - coverRight;
+        bool withWords = Whole(true, longName) <= room;
+        string name = withWords || Whole(false, longName) <= room ? longName : shortName;
+        double w = Whole(withWords, name), h = tall + pad * 2;
+        if (w > width - Math.Round(8 * u)) return;
+        double x = Math.Max(Math.Round(4 * u) + coverLeft, width - edge - coverRight - w);
+        x = Math.Min(x, width - Math.Round(4 * u) - w);
+        double y = Math.Max((s.TitleVisible ? Math.Round(TitleHeight * u) : 0) + Math.Round(4 * u), height - BarHeightFor(u) - Math.Round(10 * u) - h);
+        l.LagHint = new RectD(Math.Round(x), Math.Round(y), w, h);
+        l.LagHintWords = withWords ? words : "";
+        l.LagFixWords = name;
+        // (The card's own ground: a press between its buttons does nothing.)
+        l.Regions.Add((OsdHit.Bar, l.LagHint));
+        double buttonLeft = l.LagHint.Left + pad + (withWords ? wordsWidth + gap : 0), buttonTop = l.LagHint.Top + pad;
+        l.Regions.Add((OsdHit.LagFix, new RectD(buttonLeft, buttonTop, ButtonWidth(name), tall)));
+        l.Regions.Add((OsdHit.LagHintClose, new RectD(l.LagHint.Right - pad - tall, buttonTop, tall, tall)));
+    }
+
+    // Drawn in the area layer, under the bar's layer, so a button's tip from the bar goes over it.
+    void DrawLagHint(Ass ass, OsdState s, OsdLayout l) {
+        if (l.LagHint.IsEmpty) return;
+        double u = s.Scale, font = FontSize * u, middle = l.LagHint.Top + l.LagHint.Height / 2, radius = Math.Round(6 * u);
+        var amber = new OsdColor(0xF5, 0x9E, 0x0B);
+        ass.RoundRect(l.LagHint, Math.Round(8 * u), Panel);
+        if (l.LagHintWords.Length > 0) {
+            double dotX = l.LagHint.Left + Math.Round(6 * u) + Math.Round(5 * u);
+            ass.Circle(new PointD(dotX, middle), Math.Round(3.5 * u), amber);
+            ass.Text(l.LagHintWords, new PointD(dotX + Math.Round(9 * u), middle), font, Text, anchor: 4);
+        }
+        var fix = l.Of(OsdHit.LagFix);
+        ass.RoundRect(fix, radius, s.Pressed == OsdHit.LagFix ? amber.With(0.42) : s.Hot == OsdHit.LagFix ? amber.With(0.32) : amber.With(0.22));
+        ass.Text(l.LagFixWords, new PointD(fix.Left + fix.Width / 2, middle), font, Text, anchor: 5);
+        var close = l.Of(OsdHit.LagHintClose);
+        if (s.Hot == OsdHit.LagHintClose || s.Pressed == OsdHit.LagHintClose)
+            ass.RoundRect(close, radius, OsdColor.White.With(s.Pressed == OsdHit.LagHintClose ? 0.26 : 0.15));
+        double cx = close.Left + close.Width / 2, arm = Math.Round(4.5 * u), thick = 1.6 * u;
+        ass.Line(new PointD(cx - arm, middle - arm), new PointD(cx + arm, middle + arm), thick, Text);
+        ass.Line(new PointD(cx - arm, middle + arm), new PointD(cx + arm, middle - arm), thick, Text);
+    }
+
     static string WithKey(LocalText words, string key) => words.Now + KeyNames.Behind(key);
     static string WithKey(string words, string key) => words + KeyNames.Behind(key);
     static string CutText(OsdState s) => WithKey(s.CutLabel.Length > 0 ? s.CutLabel : CutTexts.Entry.Now, s.CutKey);
@@ -625,6 +683,19 @@ public sealed class OsdRenderer {
             ass.Shape([RoundPoints(middle, ring, back: false), RoundPoints(middle, hole, back: true)], color);
             ass.Line(new PointD(middle.X - side * ring * 0.35, middle.Y - ring * 0.9), new PointD(at.X - side * 3.2 * u, at.Y - 8 * u), 1.6 * u, color);
         }
+    }
+
+    // A part of a video, drawn: a line with a bracket closing it at each end, [—], as wide and as thick as the scissors' strokes.
+    static void PartIcon(Ass ass, PointD at, double u, OsdColor color) {
+        double half = Math.Round(7 * u), high = Math.Round(6 * u), stroke = Math.Max(1, Math.Round(1.6 * u)), tick = Math.Round(3 * u);
+        double left = Math.Round(at.X - half), right = Math.Round(at.X + half) - stroke, top = Math.Round(at.Y - high), tall = high * 2;
+        foreach (var (x, inward) in new[] { (left, 1), (right, -1) }) {
+            ass.Rect(new RectD(x, top, stroke, tall), color);
+            double tickX = inward > 0 ? x : x + stroke - tick;
+            ass.Rect(new RectD(tickX, top, tick, stroke), color);
+            ass.Rect(new RectD(tickX, top + tall - stroke, tick, stroke), color);
+        }
+        ass.Rect(new RectD(left, Math.Round(at.Y - stroke / 2), right + stroke - left, stroke), color);
     }
 
     // 2x2 album grid icon, shown ONLY when the bar is too narrow for the text label (never combined with text).
@@ -687,6 +758,7 @@ public sealed class OsdRenderer {
 
     public OsdFrame Draw(OsdState s, OsdLayout l) {
         Ass area = DrawArea(s, l), corner = DrawCorner(s, l);
+        DrawLagHint(area, s, l);
         Ass? bar = s.BarVisible ? DrawBar(s, l) : null, title = s.TitleVisible ? DrawTitle(s, l) : null;
         return new(area.ToString(), bar?.ToString() ?? "", corner.ToString(), title?.ToString() ?? "") {
             Parts = () => area.Parts.Concat(bar?.Parts ?? []).Concat(corner.Parts).Concat(title?.Parts ?? []),
@@ -847,24 +919,15 @@ public sealed class OsdRenderer {
                     ass.Text(l.JoinPickedWords, new PointD(rect.Left + rect.Width / 2, rowY), font, Text, anchor: 5);
                     break;
                 }
-                case OsdHit.LagFix: {
-                    var amber = new OsdColor(0xF5, 0x9E, 0x0B);
-                    ass.RoundRect(rect, radius, s.Pressed == hit ? amber.With(0.38) : s.Hot == hit ? amber.With(0.28) : amber.With(0.18));
-                    double dotR = Math.Round(3.5 * u);
-                    double dotX = rect.Left + Math.Round(10 * u);
-                    ass.Circle(new PointD(dotX, rowY), dotR, amber);
-                    double textLeft = dotX + dotR + Math.Round(6 * u);
-                    double textCenter = textLeft + (rect.Right - Math.Round(8 * u) - textLeft) / 2;
-                    ass.Text(l.LagFixWords, new PointD(textCenter, rowY), font, Text, anchor: 5);
-                    break;
-                }
                 case OsdHit.Cut: {
                     // (Pale for a file that can't be cut; it still says why, on its tip and when pressed.)
-                    // Text only when wide enough; scissors icon only when narrow (never both together).
+                    // Text only when wide enough; an icon only when narrow (never both together): scissors for a photo's box,
+                    // a part on a line for a video's part.
                     var color = s.CutCan ? Text : Dim.With(0.45);
                     ass.RoundRect(rect, radius, s.Hot == hit || s.Pressed == hit ? Back(c, s, hit) : c.Wash(0.09));
                     if (l.CutWords) ass.Text(CutText(s), new PointD(rect.Left + rect.Width / 2, rowY), font, color, anchor: 5);
-                    else Scissors(ass, new PointD(rect.Left + rect.Width / 2, rowY), u, color);
+                    else if (s.CutPhoto) Scissors(ass, new PointD(rect.Left + rect.Width / 2, rowY), u, color);
+                    else PartIcon(ass, new PointD(rect.Left + rect.Width / 2, rowY), u, color);
                     break;
                 }
             }
@@ -896,7 +959,7 @@ public sealed class OsdRenderer {
             // above the bar while that has not come (the old app's seek.ToolTip).
             double w = W(s.Tip, SmallFont * u) + Math.Round(18 * u), h = Math.Round(26 * u);
             double top = (l.Preview.Width > 0 ? l.Preview.Top : l.Bar.Top) - h - Math.Round(8 * u);
-            double x = Math.Clamp(s.PreviewX - w / 2, 4 * u, Math.Max(4 * u, s.Size.Width - w - 4 * u));
+            double x = ClearOfColumns(s, s.PreviewX - w / 2, w, s.Size.Width);
             if (top >= 0) {
                 ass.RoundRect(new RectD(x, top, w, h), Math.Round(6 * u), c.TipBack);
                 ass.Text(s.Tip, new PointD(x + w / 2, top + h / 2), SmallFont * u, Text, anchor: 5);

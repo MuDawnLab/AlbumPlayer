@@ -131,7 +131,7 @@ public enum ViewerAsk {
     AreaSize,
     /// <summary>The small window with the list of picked parts to join, above [N parts] in the bar (207-8).</summary>
     PickedParts,
-    /// <summary>The lag-fix popup above [Reduce lag] in the bottom playback bar.</summary>
+    /// <summary>The [Reduce lag] window, above [Reduce lag] in the small window that comes up when a lag was judged.</summary>
     LagFix,
     Close, ToggleFullScreen, LeaveFullScreen, Minimize, ToggleOnTop, MinimizeFolderWindows, OpenGuide, OpenAlbum, OpenQueue, CoverWindow,
     /// <summary>"Make a cover" (step 4 opens the cover window from here).</summary>

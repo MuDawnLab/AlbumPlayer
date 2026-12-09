@@ -8,7 +8,10 @@ using GanJik.Core;
 namespace GanJik.Windows;
 
 public sealed record SttConfig(string Provider, string ApiKey, string Model, string Endpoint, string Language) {
-    public string EffectiveModel => string.IsNullOrWhiteSpace(Model) ? AppSettings.DefaultSttModelFor(Provider) : Model.Trim();
+    /// <summary>The model sent: the one chosen, or the provider's default when none is chosen or the one kept is another
+    /// provider's (one setting holds the model for whichever provider is chosen).</summary>
+    public string EffectiveModel => string.IsNullOrWhiteSpace(Model) || !SttClient.ModelFits(Provider, Model.Trim())
+        ? AppSettings.DefaultSttModelFor(Provider) : Model.Trim();
     public bool IsReady => Provider switch {
         AppSettings.SttOff => false,
         AppSettings.SttCustom => !string.IsNullOrWhiteSpace(Endpoint),
@@ -35,12 +38,29 @@ public static class SttClient {
         AppSettings.SttCustom,
     ];
 
+    // Offered when Deepgram's own list can't be read.
     static readonly string[] DeepgramModels = [
         "nova-3",
         "nova-2",
         "nova-2-general",
         "whisper-large",
     ];
+
+    /// <summary>False for a model name that clearly belongs to another of the built-in providers (Groq's and OpenAI's
+    /// Whisper names on Deepgram, Deepgram's Nova on the others). A custom server takes any name.</summary>
+    public static bool ModelFits(string provider, string model) {
+        if (model.Length == 0) return true;
+        bool nova = model.StartsWith("nova", StringComparison.OrdinalIgnoreCase);
+        bool openAiStyle = model.StartsWith("whisper-large-v3", StringComparison.OrdinalIgnoreCase)
+            || model.Equals("whisper-1", StringComparison.OrdinalIgnoreCase)
+            || model.StartsWith("distil-whisper", StringComparison.OrdinalIgnoreCase)
+            || model.Contains("transcribe", StringComparison.OrdinalIgnoreCase);
+        return provider switch {
+            AppSettings.SttDeepgram => !openAiStyle,
+            AppSettings.SttGroq or AppSettings.SttOpenAi => !nova,
+            _ => true,
+        };
+    }
 
     public static SttConfig CurrentConfig(SettingsSnapshot settings, string? keyFilePath) {
         string provider = settings.Get(AppSettings.SttProvider);
@@ -96,7 +116,7 @@ public static class SttClient {
             return AiModelsResult.Fail(AiConnectTexts.ModelsNeedKey.Now);
         }
         if (config.Provider == AppSettings.SttDeepgram) {
-            return AiModelsResult.Success(DeepgramModels);
+            return await ListDeepgramModelsAsync(config.ApiKey, ct).ConfigureAwait(false);
         }
         string url = config.Provider switch {
             AppSettings.SttGroq => "https://api.groq.com/openai/v1/models",
@@ -133,6 +153,77 @@ public static class SttClient {
             ErrorLog.Quiet(ex);
             return AiModelsResult.Fail(AiConnectTexts.ModelsError.Format(FriendlyError.Explain(ex)));
         }
+    }
+
+    // Deepgram's list of its public speech-to-text models: GET /v1/models with "Token <key>"; the answer's "stt" items
+    // carry canonical_name (the name /v1/listen takes as model=) and whether they take a recorded file (batch). When the
+    // list can't be read (offline, a refused key, an answer of another shape) the fixed names are offered instead, with a
+    // note that says so.
+    static async Task<AiModelsResult> ListDeepgramModelsAsync(string apiKey, CancellationToken ct) {
+        string why;
+        try {
+            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
+            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+            using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.deepgram.com/v1/models");
+            req.Headers.Authorization = new AuthenticationHeaderValue("Token", apiKey.Trim());
+            using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
+            string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode) {
+                var models = ExtractDeepgramModels(body);
+                if (models.Count > 0) return AiModelsResult.Success(models);
+                ErrorLog.Note("STT", $"Deepgram models: no stt item read ({Shorten(body, 200)})");
+                why = "";
+            } else {
+                ErrorLog.Note("STT", $"Deepgram models HTTP {(int)response.StatusCode}: {Shorten(body, 200)}");
+                why = FriendlyHttpError(response.StatusCode, body);
+            }
+        } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
+            return AiModelsResult.Fail(L.P("요청을 취소했어요.", "Request cancelled."));
+        } catch (TaskCanceledException) {
+            why = AiConnectTexts.ModelsTimeout.Now;
+        } catch (HttpRequestException ex) {
+            ErrorLog.Quiet(ex);
+            why = L.P("네트워크에 연결하지 못했어요. 인터넷 연결이나 서버 주소를 확인해 주세요.", "Could not connect to the network. Check your internet connection or endpoint URL.");
+        } catch (Exception ex) {
+            ErrorLog.Quiet(ex);
+            why = FriendlyError.Explain(ex);
+        }
+        return AiModelsResult.Success(DeepgramModels) with { Note = AiConnectTexts.SttDeepgramListFallback.Format(DeepgramModels.Length, why).Trim() };
+    }
+
+    static List<string> ExtractDeepgramModels(string body) {
+        var list = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try {
+            using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("stt", out var stt) || stt.ValueKind != JsonValueKind.Array)
+                return list;
+            foreach (var item in stt.EnumerateArray()) {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                // A model that only listens live (no batch) can't take the recorded audio this app sends.
+                if (item.TryGetProperty("batch", out var batch) && batch.ValueKind == JsonValueKind.False) continue;
+                string id = "";
+                if (item.TryGetProperty("canonical_name", out var canon) && canon.ValueKind == JsonValueKind.String) id = (canon.GetString() ?? "").Trim();
+                if (id.Length == 0 && item.TryGetProperty("name", out var name) && name.ValueKind == JsonValueKind.String) id = (name.GetString() ?? "").Trim();
+                if (id.Length > 0 && seen.Add(id)) list.Add(id);
+            }
+        } catch (JsonException ex) {
+            ErrorLog.Quiet(ex);
+        }
+        list.Sort(CompareDeepgramModels);
+        return list;
+    }
+
+    // The newest general models first (nova-3, then its variants, then nova-2 and its variants), the rest by name.
+    static int CompareDeepgramModels(string a, string b) {
+        static int Rank(string id) =>
+            id.Equals("nova-3", StringComparison.OrdinalIgnoreCase) ? 0
+            : id.StartsWith("nova-3", StringComparison.OrdinalIgnoreCase) ? 1
+            : id.Equals("nova-2", StringComparison.OrdinalIgnoreCase) ? 2
+            : id.StartsWith("nova-2", StringComparison.OrdinalIgnoreCase) ? 3
+            : 4;
+        int ra = Rank(a), rb = Rank(b);
+        return ra != rb ? ra.CompareTo(rb) : StringComparer.OrdinalIgnoreCase.Compare(a, b);
     }
 
     static List<string> ExtractModels(string provider, string body) {
