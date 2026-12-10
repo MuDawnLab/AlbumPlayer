@@ -1,16 +1,16 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Changing only how long a cover moves: the rest of the cover stays, the old moving part plays until the new one is
@@ -26,11 +26,14 @@ public static class ClipLengthCheck {
         if (ffmpeg == null || ffprobe == null) { Fail("no FFmpeg in .ffmpeg\\bin"); return; }
         var made = await Task.Run(() => (Big: TestMedia.Video("v5-4k30-20.mp4", 3840, 2160, 30, 20), Small: TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20)));
         if (made.Big == null || made.Small == null) { Fail("no test videos"); return; }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string media = Path.Combine(data, "media"), file = Path.Combine(media, "4K 영상.mp4"), small = Path.Combine(media, "작은 영상.mp4");
         await Task.Run(() => { Directory.CreateDirectory(media); File.Copy(made.Big, file); File.Copy(made.Small, small); });
-        AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
-        var opened = await MadeUp.Open(data, GanJik.Core.Place.Covered);
+        // (At first what is made waits until no video is open in a large view at all; this looks at the way that waits only
+        // while one plays.)
+        AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
+            .With(AppSettings.MakeWhen, AppSettings.MakeAfterPlay));
+        var opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered);
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         AppState.UseForChecks(catalog);
@@ -63,7 +66,7 @@ public static class ClipLengthCheck {
             byte[] firstBefore = await Task.Run(First);
             Check(!File.Exists(waiting), "nothing is waiting");
 
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Covered);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Covered);
             Place(window, 1138, 663);
             window.Show();
             await Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count > 0);
@@ -147,16 +150,19 @@ public static class ClipLengthCheck {
             change = catalog.ChangeClipLength(id, 10);
             await Task.Delay(3000);
             Check(!change.IsCompleted && Running() == 0 && !catalog.Guard.Any, "nothing is made and nothing held while it plays");
-            Check(catalog.Jobs.Snapshot().Any(j => j.IsOpen && j.Detail == CoverTexts.ClipWaits.Now), "the list of work says why");
+            // (Why it waits is said on the line of work.)
+            bool WaitsWhilePlaying(bool held) => catalog.Line.Snapshot().Any(e => (!held || e.Held) && catalog.Line.WhyOf(e) == MakeTexts.WhilePlaying.Now);
+            Check(WaitsWhilePlaying(false), "the list of work says why: " + MovingHere.LineSays(catalog));
             Say($"      while it waited: {watch.Between(from, LagWatch.Now)}");
             viewer.Engine!.SetPaused(true);
             Check(await Until(() => Running() > 0, 8000), "paused: it begins");
             from = LagWatch.Now;
             clock.Restart();
             viewer.Engine!.SetPaused(false);
-            Check(await Until(() => Running() == 0, 5000), $"playing again: it was stopped after {clock.ElapsedMilliseconds} ms");
+            // (What was begun stands still where it is, to go on from there once the video stops again.)
+            Check(await Until(() => WaitsWhilePlaying(true), 5000), $"playing again: it stands still after {clock.ElapsedMilliseconds} ms ({MovingHere.LineSays(catalog)})");
             await Task.Delay(1500);
-            Check(!change.IsCompleted && Running() == 0, "and waits again");
+            Check(!change.IsCompleted && WaitsWhilePlaying(true), "and waits again");
             Say($"      stopping it: {watch.Between(from, LagWatch.Now)}");
             Check(Math.Abs(catalog.Model.Cover(id)!.ClipMs - 2000) < 120 && File.Exists(clip), "what was there before is still there");
 
@@ -167,7 +173,7 @@ public static class ClipLengthCheck {
             await MadeUp.Close(catalog, opened.Library, opened.Cache);
             await Until(() => change.IsCompleted, 8000);
             Check(File.Exists(waiting), "closed before it was made: it is still on the list");
-            opened = await MadeUp.Open(data, GanJik.Core.Place.Covered);
+            opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered);
             catalog = opened.Catalog;
             AppState.UseForChecks(catalog);
             await Task.Run(() => catalog.UseToolsForChecks(ffmpeg, ffprobe));
@@ -184,7 +190,7 @@ public static class ClipLengthCheck {
 
             // The options' card: the words come only above five seconds.
             AppState.UseForChecks(AppState.Settings.With(AppSettings.ClipSeconds, 8));
-            var card = new GanJik.App.Windows.OptionsWindow { Width = 900, Height = 600 };
+            var card = new AlbumPlayer.App.Windows.OptionsWindow { Width = 900, Height = 600 };
             card.Show();
             card.Go("gif", AppSettings.ClipSeconds.Key);
             await Settle(card, 300);

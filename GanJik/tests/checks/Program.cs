@@ -1,6 +1,6 @@
-using GanJik.Checks;
+using AlbumPlayer.Checks;
 
-// GanJik.Checks <name> [more names]   (all = every check that needs no extra files)
+// AlbumPlayer.Checks <name> [more names]   (all = every check that needs no extra files)
 //   hidden   measure first #3: does the hidden-window way work on this toolkit
 //   scale    measure first #2: "text and button size" reaches menus, lists, tooltips and pop-ups exactly once
 //   frame    layer 4: the shared window frame at the real monitor scale (maximize, full screen)
@@ -29,14 +29,14 @@ using GanJik.Checks;
 //   barmoving   [Make a GIF] in the large view: its key, a thumbnail's menu (made-up files)
 //   recycletop  the controls window's first button: never under the pointer, and a shuffled folder goes on in its order (bin played by a folder)
 //   eject       taking a drive out: what the program lets go of first (Windows is played by the check, no real device is asked)
-//   covers      step 4, measure first: a thousand covers of 2,400 scrolled (numbers count in tools\check-aot.ps1 covers)
+//   covers      measure first: a thousand covers of 2,400 scrolled (numbers count in tools\check-aot.ps1 covers)
 //   tileplay    step 4, measure first: the tile player and what saving a cover costs (local sample test media)
 //   firstscene  step 4: a player just opened gives the scene asked for, not the file's first one (test files)
 //   coverpane   making a thumbnail inside the large view: the column, the row under a box, from the folder window
 //   coverflow   step 4 from end to end with the test files: cover window, scenes, bin, the / key, tags, a tile moving
 //   files       step 5: moving, copying, renaming, the real Recycle Bin, the real clipboard (put back after), Explorer's menu
 //   filesleep   step 5: beginning a drag, right click, Ctrl+C and Delete while the drive sleeps (numbers count in tools\check-aot.ps1)
-//   similar     step 6d, measure first: finding similar photos among 1,000 and 10,000 made-up pictures, and the screen meanwhile
+//   similar     measure first: finding similar photos among 1,000 and 10,000 made-up pictures, and the screen meanwhile
 //   similarflow step 6d: the collection and its compare window as used (choosing, closing, the Recycle Bin played by a folder), pictures in out
 //   hashprobe   step 6d, measure first: why finding exact copies among 10,000 made-up pictures takes 0.3 s one time and 15 s another
 //   similarbin  step 6d: the real Windows Recycle Bin from the collection and the compare window, every question answered (made-up files, taken out again)
@@ -56,7 +56,7 @@ internal static class Entry {
     [STAThread]
     static int Main(string[] args) {
         // The helper that reads pictures for "similar photos" is this program started again with --similar, as in the app.
-        if (args.Length > 0 && args[0] is GanJik.Core.StartArgs.SimilarSwitch or GanJik.Core.StartArgs.FacesSwitch) return GanJik.App.Background.ChildJobs.Run(GanJik.Core.StartArgs.Parse(args));
+        if (args.Length > 0 && args[0] is AlbumPlayer.Core.StartArgs.SimilarSwitch or AlbumPlayer.Core.StartArgs.FacesSwitch) return AlbumPlayer.App.Background.ChildJobs.Run(AlbumPlayer.Core.StartArgs.Parse(args));
         Console.OutputEncoding = System.Text.Encoding.UTF8;
         var names = args.Length == 0 || args[0] == "all" ? new[] { "hidden", "scale", "frame", "lag" } : args;
         if (args.Length > 0 && args[0] == "probe") return AotProbe.Run(args.Skip(1).ToArray());
@@ -133,6 +133,7 @@ internal static class Entry {
                     case "moving": await MovingCheck.Run(); break;
                     case "movingfiles": await MovingFilesCheck.Run(); break;
                     case "movingpictures": await MovingFeelCheck.Pictures(); break;
+                    case "movingcroplarge": await MovingFeelCheck.CropLarge(); break;
                     case "peekstress": await PeekStress.Run(); break;
                     case "movingstrip": await MovingFeelCheck.Strip(); break;
                     case "movingstriprest": await MovingFeelCheck.StripRest(); break;

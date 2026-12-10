@@ -1,15 +1,15 @@
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
-using GanJik.App;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
-using GanJik.Media.Ai;
-using GanJik.Windows.Shell;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Ai;
+using AlbumPlayer.Windows.Shell;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Measure first, step 1, number 1: which way of publishing can do everything the program needs? This same
@@ -18,7 +18,7 @@ namespace GanJik.Checks;
 /// and saving a picture, ONNX on the processor and on the graphics card, and the four places the old code
 /// reaches Windows in a way ahead-of-time compiling does not have (the share window, the folders under This PC,
 /// the Windows Search index, and our listener handed to a Windows file operation).
-///   GanJik.Checks probe [--onnx &lt;folder with onnxruntime.dll, DirectML.dll, model.onnx&gt;]
+///   AlbumPlayer.Checks probe [--onnx &lt;folder with onnxruntime.dll, DirectML.dll, model.onnx&gt;]
 /// Only made-up files are used; the one file it deletes is one it made.
 /// </summary>
 public static class AotProbe {
@@ -50,7 +50,7 @@ public static class AotProbe {
         nint handle = Handle(window);
         Check(handle != 0, "a real window with compiled XAML, fonts and styles");
 
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik.Probe", Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Probe", Guid.NewGuid().ToString("N"));
         string picture = Path.Combine(folder, "made up.jpg");
 
         await Step("Skia: make, save and read back a picture", async () => {

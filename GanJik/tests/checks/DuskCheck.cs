@@ -1,19 +1,19 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Visual regression checks for UI layout and theme fixes: real hidden windows,
@@ -59,14 +59,14 @@ public static partial class DuskCheck {
         });
     }
 
-    // ---------------------------------------------------------------- 102: what a menu line does, beside the menu
+    // ---------------------------------------------------------------- what a menu line does, beside the menu
 
     public static async Task About() {
         Say("== what a thumbnail's menu lines do, said beside the menu (102) ==");
         var made = await Task.Run(() => TestMedia.Video("clip-small-20.mp4", 1280, 720, 30, 20));
         if (made == null) { Fail("no test video"); return; }
         foreach (string language in new[] { AppSettings.LanguageKorean, AppSettings.LanguageEnglish }) {
-            if (await NightCheck.Open(GanJik.Core.Place.Covered, language) is not { } room) return;
+            if (await NightCheck.Open(AlbumPlayer.Core.Place.Covered, language) is not { } room) return;
             var catalog = room.Catalog;
             try {
                 string video = Path.Combine(room.Media, "영상.mp4");
@@ -93,7 +93,7 @@ public static partial class DuskCheck {
                     view.Close();
                     await Until(() => !ViewerWindows.Open_.Contains(view), 5000);
                     // A tile of the album, in the middle of the window.
-                    var folder = new FolderWindow(catalog, GanJik.Core.Place.Covered);
+                    var folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Covered);
                     Place(folder, width, height);
                     folder.Show();
                     await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Count >= 2, 20000);
@@ -140,7 +140,7 @@ public static partial class DuskCheck {
             menu.SelectedItem = line;
             if (MenuFrame.AboutForChecks is not { } about || !ReferenceEquals(about.Line, line)) continue;
             said++;
-            if (atOnce) { byMouse++; took.Add(ms); }
+            if (atOnce) { byMouse++; took.Add(ms); } else Say($"      {tag}: the words of '{line.Header}' were not up when the mouse came onto it");
             if (line.HasSubMenu) {
                 // Its own lines open (as they do under the mouse after a moment, or with the right arrow).
                 await Frames(root, 2);
@@ -192,14 +192,14 @@ public static partial class DuskCheck {
         Check(MenuFrame.AboutForChecks == null, $"{tag}: the menu closed, the words are gone");
     }
 
-    // ---------------------------------------------------------------- 101: choosing a folder for a window that is gone
+    // ---------------------------------------------------------------- choosing a folder for a window that is gone
 
     public static async Task PickerClosed() {
         Say("== choosing a folder: the window that asked was closed, or what is done with the folder fails (101) ==");
         if (await NightCheck.Open() is not { } room) return;
         try {
             // (In the checks Windows' own window is never opened: the program's own stands in, which is the path that ended the program.)
-            var owner = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var owner = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(owner, 1138, 663);
             owner.Show();
             await Settle(owner, 200);
@@ -210,7 +210,7 @@ public static partial class DuskCheck {
             await Task.Delay(500);
             Check(FailuresForChecks == failedBefore, "asked by a window that is closed: nothing opens and nothing fails");
             // A live window, and what is done with the folder throws: the program goes on, and no second window comes.
-            var live = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var live = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(live, 1138, 663);
             live.Show();
             await Settle(live, 200);
@@ -227,7 +227,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 101: the subtitles' size pressed quickly
+    // ---------------------------------------------------------------- the subtitles' size pressed quickly
 
     public static async Task QuickSub() {
         Say("== the subtitles' size: quick presses, and [Reset] can still be taken back (101) ==");
@@ -264,7 +264,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 101: Ctrl+Z given up, and a name that could not be given back
+    // ---------------------------------------------------------------- Ctrl+Z given up, and a name that could not be given back
 
     public static async Task UndoAgain() {
         Say("== Ctrl+Z: its question closed with Esc gives it all up, and a rename that can't be undone leaves the tile where its file is (101) ==");
@@ -277,7 +277,9 @@ public static partial class DuskCheck {
                 File.Copy(TestMedia.Photo("dusk-cat.jpg", 900, 1200, 31), cat);
                 File.Copy(TestMedia.Photo("dusk-dog.jpg", 900, 1200, 32), dog);
             });
-            var folder = new FolderWindow(catalog, GanJik.Core.Place.Folder(room.Media));
+            // (The tip a first run gives a few seconds after the window comes up would stand over what is said here.)
+            AppState.Remember("marqueeTip", "1");
+            var folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             FolderWindows.Track(folder);
             Place(folder, 1138, 663);
             folder.Show();
@@ -328,7 +330,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 105: Delete with folders chosen in the folders' area
+    // ---------------------------------------------------------------- Delete with folders chosen in the folders' area
 
     public static async Task FolderDelete() {
         Say("== Delete with folders chosen in the folders' area (105): Windows is played by the check, made-up folders ==");
@@ -355,7 +357,7 @@ public static partial class DuskCheck {
                 File.Copy(TestMedia.Photo("dusk-dog.jpg", 900, 1200, 32), Path.Combine(room.Media, "강아지.jpg"));
             });
             string At(string name) => Path.Combine(room.Media, name);
-            var folder = new FolderWindow(catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             FolderWindows.Track(folder);
             Place(folder, 1138, 663);
             folder.Show();
@@ -403,7 +405,7 @@ public static partial class DuskCheck {
             folder.Close();
 
             // A drive itself among the chosen: nothing at all (their menu has no [Delete] either).
-            var pc = new FolderWindow(catalog, GanJik.Core.Place.ThisPc);
+            var pc = new FolderWindow(catalog, AlbumPlayer.Core.Place.ThisPc);
             Place(pc, 1138, 663);
             pc.Show();
             await Until(() => pc.Pane.Shown.Count > 0, 8000);
@@ -421,13 +423,13 @@ public static partial class DuskCheck {
         }
     }
 
-    // ---------------------------------------------------------------- 69, 278: a notice's clock
+    // ---------------------------------------------------------------- a notice's clock
 
     public static async Task NoticeClock() {
         Say("== a notice's clock: its whole time again after the mouse, and it waits behind a question (69, 278) ==");
         if (await NightCheck.Open() is not { } room) return;
         try {
-            var folder = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(folder, 1138, 663);
             folder.Show();
             await Settle(folder, 300);
@@ -464,7 +466,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 1, 30: full screen, minimized, and up again
+    // ---------------------------------------------------------------- full screen, minimized, and up again
 
     public static async Task FullMin() {
         Say("== full screen, minimized and brought up again: still full screen? ==");
@@ -474,7 +476,7 @@ public static partial class DuskCheck {
         try {
             string file = Path.Combine(room.Media, "영상.mp4");
             await Task.Run(() => File.Copy(video, file));
-            async Task Look(GanJik.App.Shell.AppWindow window, string what, Func<Task<bool>>? keys = null) {
+            async Task Look(AlbumPlayer.App.Shell.AppWindow window, string what, Func<Task<bool>>? keys = null) {
                 var since = System.Diagnostics.Stopwatch.StartNew();
                 window.PropertyChanged += (_, e) => { if (e.Property == Window.WindowStateProperty) Say($"      {what}: {since.ElapsedMilliseconds} ms  {e.OldValue} -> {e.NewValue}"); };
                 window.ToggleFullScreen();
@@ -499,7 +501,7 @@ public static partial class DuskCheck {
                 await Task.Delay(600);
                 Check(!window.IsFullScreen, what + ": and out of full screen again");
             }
-            var folder = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(folder, 1138, 663);
             folder.Show();
             await Settle(folder, 300);
@@ -517,7 +519,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 11: the controls window's [End] and the repeat
+    // ---------------------------------------------------------------- the controls window's [End] and the repeat
 
     public static async Task PartEnd() {
         Say("== the part's end marked from the controls window: it repeats from then on ==");
@@ -569,20 +571,20 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 315: how Korean letters are drawn at each monitor's scale
+    // ---------------------------------------------------------------- how Korean letters are drawn at each monitor's scale
 
     public static async Task TextLook() {
         Say("== the letters at each monitor's scale, to be looked at ==");
         if (await NightCheck.Open() is not { } room) return;
         try {
             await Task.Run(() => { foreach (string name in new[] { "가족 여행 사진", "강아지 산책 영상", "졸업식 동영상 모음" }) Directory.CreateDirectory(Path.Combine(room.Media, name)); });
-            var probe = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var probe = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             probe.Show();
             var screens = probe.Screens.All.ToList();
             probe.Close();
             foreach (var screen in screens) {
                 Say($"      a monitor at {screen.Scaling * 100:F0}%: {screen.Bounds.Width}x{screen.Bounds.Height}");
-                var folder = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+                var folder = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
                 folder.WindowStartupLocation = WindowStartupLocation.Manual;
                 folder.Position = new PixelPoint(screen.WorkingArea.X + 8, screen.WorkingArea.Y + 8);
                 folder.Width = 1000; folder.Height = 600;
@@ -596,7 +598,7 @@ public static partial class DuskCheck {
         } finally { await NightCheck.Close(room); }
     }
 
-    // ---------------------------------------------------------------- 111: the large view over a full-screen folder window
+    // ---------------------------------------------------------------- the large view over a full-screen folder window
 
     public static async Task CoverFull() {
         Say("== the large view over a full-screen folder window: maximized, full screen and back ==");
@@ -606,7 +608,7 @@ public static partial class DuskCheck {
         try {
             string file = Path.Combine(room.Media, "영상.mp4");
             await Task.Run(() => File.Copy(video, file));
-            var folder = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(folder, 1138, 663);
             folder.Show();
             await Settle(folder, 300);

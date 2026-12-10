@@ -1,13 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using GanJik.App;
-using GanJik.App.Making;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // The strip and the two ends: every press, double press, drag and wheel turn of the old window's (table B), and the
 // keys and the times (table C).
@@ -108,7 +108,8 @@ public static partial class MovingFeelCheck {
         await hand.Down(strip, P(X(m.End)));
         await hand.Drag(strip, P(X(m.End) - 30));
         Check(double.IsNaN(strip.PlayAtForChecks), "B9 it is hidden while a handle is held");
-        Check(w.GuideForChecks.StartsWith("구간을 정하고 있어요"), "E4 and the card says the part is being set: " + w.GuideForChecks);
+        // While the video itself plays in the middle, no card stands over it.
+        Check(w.LiveVideoForChecks ? !w.GuideShownForChecks : w.GuideForChecks.StartsWith("구간을 정하고 있어요"), "E4 and the card says the part is being set, or none covers the video playing in the middle: " + (w.LiveVideoForChecks ? "the video plays" : w.GuideForChecks));
         await hand.Up(strip, P(X(m.End) - 30));
         await Hand.Apart();
 
@@ -189,9 +190,10 @@ public static partial class MovingFeelCheck {
         Check(m.Span < span, "N9 Ctrl and the wheel up: less of it: " + Ends(m));
         using (hand.With(KeyModifiers.Control)) await hand.Wheel(strip, P(X(20000)), -1);
         using (hand.With(KeyModifiers.Control)) await hand.Click(strip, P(X(19800)));
-        Check(w.StateForChecks.Held && Same(w.StateForChecks.At, 19800, 60), "N10 Ctrl and a press: that scene is looked at, paused");
+        // With the video itself playing in the middle, it goes there and pauses (the player says so a moment later).
+        Check(await Until(() => w.StateForChecks.Held && Same(w.StateForChecks.At, 19800, 60), 8000), $"N10 Ctrl and a press: that scene is looked at, paused ({N(w.StateForChecks.At)})");
         using (hand.With(KeyModifiers.Control)) await hand.Click(strip, P(X(21500)));
-        Check(await Until(() => !double.IsNaN(w.LookedForChecks) && Same(w.LookedForChecks, 21500, 60), 8000), $"N10 also outside the part ({N(w.LookedForChecks)}, at {N(w.StateForChecks.At)})");
+        Check(await Until(() => w.LiveVideoForChecks ? w.StateForChecks.Held && Same(w.StateForChecks.At, 21500, 60) : !double.IsNaN(w.LookedForChecks) && Same(w.LookedForChecks, 21500, 60), 8000), $"N10 also outside the part ({N(w.LookedForChecks)}, at {N(w.StateForChecks.At)})");
         Check(Same(m.Start, 19400) && Same(m.End, 20800), "N10 the part stays");
 
         // B22: the line over the strip
@@ -254,13 +256,13 @@ public static partial class MovingFeelCheck {
         Check(w.HelpForChecks == "영상을 보면서 정해 둔 구간으로 시작해요.", "B21 and it is said");
         await Close(w);
 
-        // N13: a minute at the most
+        // N13: a part has no longest length
         w = await Window("long.mp4", 300000, more: s => s with { Part = new Part(300000, 357000) });
         m = w.ModelForChecks;
         hand = new Hand(w);
         Check(Same(m.Span, 71250, 2), "a 57 s part: " + Ends(m));
         await hand.Pull(w.StripForChecks, P(m.X(m.End)), P(m.X(m.End + 6500)));
-        Check(Same(m.End - m.Start, 60000, 2), "N13 a part is a minute at the most: " + Ends(m));
+        Check(m.End - m.Start > 62000, "N13 a part goes on past a minute: " + Ends(m));
         await Until(() => w.StripForChecks.MissingForChecks == 0 && w.StateForChecks.DraftOn, 20000);
         Check(w.KeptForChecks.Draft <= 400, $"E2 a long part keeps no more than 400 scenes ({w.KeptForChecks.Draft}), read further apart");
         Say("      " + w.GuideForChecks.Split('|')[1]);
@@ -424,8 +426,8 @@ public static partial class MovingFeelCheck {
 
         // C7: F1, Enter in a box, Esc
         await hand.Key(0x70);
-        Check(await Until(() => GanJik.App.Windows.OptionsWindow.OpenForChecks != null, 4000), "C7 F1 opens the guide");
-        GanJik.App.Windows.OptionsWindow.OpenForChecks?.Close();
+        Check(await Until(() => AlbumPlayer.App.Windows.OptionsWindow.OpenForChecks != null, 4000), "C7 F1 opens the guide");
+        AlbumPlayer.App.Windows.OptionsWindow.OpenForChecks?.Close();
         await Task.Delay(60);
         var plays = w.NumbersForChecks.Plays;
         plays.Box.Focus();
@@ -459,7 +461,7 @@ public static partial class MovingFeelCheck {
 
     static string Clean(object? words) => (words as string ?? "").Replace("︎", "").Replace("⁠", "");
     // What a button that writes its key behind its words says: "원래대로(Z)".
-    static string Said(Button button) => Clean(button.Content is TextBlock text ? GanJik.App.Shell.KeyWords.Of(text) : button.Content);
+    static string Said(Button button) => Clean(button.Content is TextBlock text ? AlbumPlayer.App.Shell.KeyWords.Of(text) : button.Content);
 
     // A press on something that may have to be scrolled to first.
     static async Task Press(Hand hand, Control control, Point? at = null) {

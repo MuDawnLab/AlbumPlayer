@@ -1,9 +1,9 @@
 # 앨범 플레이어 (Album Player)
 
 Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플레이어입니다.
-구형 기기, 다수의 외장하드 등의 환경에서도 쾌적하게 쓸 수 있습니다.
+구형 기기, 다수의 외장하드 등의 특수한 환경에서도 쾌적하게 사용할 수 있습니다.
 
-기본적으로는 오프라인으로 동작하며, 원할 때만 무료 로컬 AI 모델(화질 높이기·글자 지우기)을 내려받거나 ChatGPT 구독·API 키를 연결해 자막 생성·번역·편집 같은 기능을 편하게 사용할 수 있습니다.
+기본적으로 오프라인으로 동작하며, 원할 때만 무료 로컬 AI 모델을 내려받거나 ChatGPT 구독·API 키를 연결해 편집, 자막 생성, 번역 등을 할 수 있습니다.
 
 아래 링크에서 설치 파일 또는 무설치 ZIP을 받아 바로 사용할 수 있습니다. 또는 이 저장소의 소스 코드([PolyForm Shield License 1.0.0](LICENSE))로 직접 빌드할 수도 있습니다.
 
@@ -180,9 +180,9 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Mode r2r
 # Album Player
 
 A gallery and player for organizing, playing, and editing photos and videos on Windows.
-Built to run comfortably on older hardware and setups with multiple external hard drives.
+It runs comfortably even in special setups such as older hardware or many external hard drives.
 
-It runs offline by default. Only when you want to, you can download free local AI models (for upscaling and erasing text) or connect a ChatGPT subscription or API key for subtitle generation, translation, and editing.
+It runs offline by default. Only when you want to, you can download free local AI models or connect a ChatGPT subscription or API key for editing, subtitle generation, translation, and more.
 
 You can download the installer or portable ZIP below and use it right away, or build directly from the source code in this repository ([PolyForm Shield License 1.0.0](LICENSE)).
 

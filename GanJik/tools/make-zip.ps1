@@ -1,21 +1,21 @@
-﻿# Makes the fixed-name release ZIP (AlbumPlayer-Windows.zip) for GitHub Releases from GanJik\app\
+﻿# Makes the fixed-name release ZIP (AlbumPlayer-Windows.zip) for GitHub Releases from App\app\
 # plus LICENSE, THIRD-PARTY-NOTICES.md, and START-HERE.txt at the ZIP root.
 #
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-zip.ps1
-#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-zip.ps1 -OutputPath "..\깃허브 준비\release\AlbumPlayer-Windows.zip" -AllowDirty
+#   powershell -NoProfile -ExecutionPolicy Bypass -File tools\make-zip.ps1 -OutputPath "..\Release\GitHub\release\AlbumPlayer-Windows.zip" -AllowDirty
 param(
     [string]$OutputPath,
     [switch]$AllowDirty
 )
 $ErrorActionPreference = "Stop"
-$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)  # ...\사진\GanJik
+$root = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)  # ...\AlbumPlayer\App
 $projectRoot = Split-Path -Parent $root                                       # ...\사진
-$githubDir = Join-Path $projectRoot "깃허브 준비"
+$githubDir = Join-Path $projectRoot "Release\GitHub"
 $app = Join-Path $root "app"
 
-$infoText = Get-Content -LiteralPath (Join-Path $root "src\GanJik.Core\AppInfo.cs") -Raw -Encoding UTF8
+$infoText = Get-Content -LiteralPath (Join-Path $root "src\AlbumPlayer.Core\AppInfo.cs") -Raw -Encoding UTF8
 $match = [regex]::Match($infoText, 'const string Version = "([0-9]+(?:\.[0-9]+){1,3})"')
-if (-not $match.Success) { throw "No version in src\GanJik.Core\AppInfo.cs" }
+if (-not $match.Success) { throw "No version in src\AlbumPlayer.Core\AppInfo.cs" }
 $version = $match.Groups[1].Value
 
 if (-not $AllowDirty) {

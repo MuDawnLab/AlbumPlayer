@@ -1,15 +1,15 @@
 using System.Runtime.InteropServices;
 using System.Text;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Ai;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Ai;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 public static partial class FaceCheck {
     /// <summary>

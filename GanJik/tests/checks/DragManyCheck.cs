@@ -2,17 +2,17 @@ using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Runtime.InteropServices.Marshalling;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
-using GanJik.Windows.Shell;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
+using AlbumPlayer.Windows.Shell;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Two thousand thumbnails dragged at once: the drag begins in the very call (nothing is copied before it), the copies for
@@ -83,7 +83,7 @@ public static class DragManyCheck {
     public static async Task Run() {
         Say("== two thousand thumbnails dragged at once ==");
         const int Count = 2000;
-        if (await NightCheck.Open(GanJik.Core.Place.Covered) is not { } room) return;
+        if (await NightCheck.Open(AlbumPlayer.Core.Place.Covered) is not { } room) return;
         var catalog = room.Catalog;
         try {
             MadeCheck.OnlyOwnDrive(catalog, room.Data);
@@ -119,8 +119,8 @@ public static class DragManyCheck {
                     File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-30).AddSeconds(n++));
                 }
             });
-            await Task.Run(() => catalog.LoadFirst(GanJik.Core.Place.Covered));
-            var folder = FolderWindows.Open(GanJik.Core.Place.Covered)!;
+            await Task.Run(() => catalog.LoadFirst(AlbumPlayer.Core.Place.Covered));
+            var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Covered)!;
             Place(folder, 1280, 672);
             await MadeUp.Until(() => folder.Tiles.Tiles.Count == Count, 20000);
             Check(folder.Tiles.Tiles.Count == Count, $"{folder.Tiles.Tiles.Count} thumbnails, {pictures.Average(p => new FileInfo(p).Length) / 1024:F0} KB each");
@@ -140,14 +140,14 @@ public static class DragManyCheck {
             // Over the program's own folder: the originals, and nothing is copied for it.
             var own = new OleDrag.FileData(coming);
             var dragging = typeof(FolderWindow).GetProperty("DraggingNow", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-            folder.Go(GanJik.Core.Place.Folder(media));
+            folder.Go(AlbumPlayer.Core.Place.Folder(media));
             await MadeUp.Until(() => folder.View.Place.Path == media && !folder.View.Busy, 8000);
             await Settle(folder, 300);
             dragging.SetValue(null, (IReadOnlyList<string>)[Path.Combine(room.Data, "elsewhere", "영상 0000.mp4")]);
             int entered = OverOwn(Handle(folder), own, folder.Position.X + (int)(folder.Bounds.Width * folder.RenderScaling * 0.7), folder.Position.Y + (int)(folder.Bounds.Height * folder.RenderScaling * 0.6), out uint effect);
             dragging.SetValue(null, null);
             Check(entered == 0 && !coming.Begun && effect == OleDrag.Link, $"over a folder of the program itself: it would take the originals (effect {effect}), and still nothing is copied");
-            folder.Go(GanJik.Core.Place.Covered);
+            folder.Go(AlbumPlayer.Core.Place.Covered);
             await MadeUp.Until(() => folder.Tiles.Tiles.Count == Count, 20000);
             folder.Tiles.SelectForChecks(Enumerable.Range(0, Count).ToArray());
             await Settle(folder, 300);

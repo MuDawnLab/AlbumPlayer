@@ -2,10 +2,10 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
-using GanJik.App.Shell;
-using GanJik.Core;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.Core;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// A plain window of the shared frame (title bar, maximize, full screen, size scale, notices) with a page of

@@ -1,8 +1,8 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Measure first, step 6d: why finding exact copies among the 10,000 made-up pictures took 0.3 s one time and 15.6 s
@@ -14,7 +14,7 @@ public static class HashProbe {
     public static async Task Run() {
         Say("== exact copies: where the time goes (disk cache or virus scanner) ==");
         string kept = await Task.Run(() => SimilarChecks.Folder(10000));
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "hash-probe-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "hash-probe-" + Guid.NewGuid().ToString("N")[..8]);
         try {
             await Task.Run(() => {
                 // Opening alone first: the virus scanner looks at a file when it is opened, the disk only when it is read.

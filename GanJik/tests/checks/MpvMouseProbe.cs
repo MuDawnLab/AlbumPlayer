@@ -7,13 +7,13 @@ using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // Step 3, measure first: the mouse path over the video (design 7.1) and pop-ups above the video (7.4).
 // A hidden window can't show either, so this one runs only with visible windows (GANJIK_CHECK_SHOW=1). It moves

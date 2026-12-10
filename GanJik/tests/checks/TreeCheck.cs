@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Folder;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Folder;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>The folder tree with five made-up drives (one unplugged) and a long list of folders, to look at. No drive of
 /// this PC is looked at.</summary>
@@ -19,7 +19,7 @@ public static class TreeCheck {
 
     public static async Task Run() {
         Say("== the folder tree with made-up drives ==");
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "tree-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "tree-" + Guid.NewGuid().ToString("N")[..8]);
         SettingsSnapshot Start(bool korean, int percent = 100) => SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.UiScale, percent)
             .With(AppSettings.Language, korean ? AppSettings.LanguageKorean : AppSettings.LanguageEnglish);
         AppState.UseForChecks(Start(true));
@@ -41,7 +41,7 @@ public static class TreeCheck {
             plugged.RemoveAll(d => d.Letter == "T");
             await catalog.CheckChangedForChecks(was, Sign());
             async Task<FolderWindow> Show(int w, int h) {
-                var window = new FolderWindow(catalog, GanJik.Core.Place.Everything);
+                var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Everything);
                 Place(window, w, h);
                 window.Show();
                 await Settle(window, 400);

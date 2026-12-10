@@ -1,11 +1,11 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // Step 3, measure first: opening the speaker is what makes the first scene of a video with sound late on this PC
 // (about a second in the driver). These are the ways around it, measured.

@@ -1,4 +1,4 @@
-# Runs GanJik's tests. No window is ever shown and only made-up files are used.
+# Runs Album Player's tests. No window is ever shown and only made-up files are used.
 #   powershell -NoProfile -ExecutionPolicy Bypass -File test.ps1            # layer 1 and 2: rules, numbers, records
 #   powershell -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Layout    # layer 3: every window laid out without a window
 #   powershell -NoProfile -ExecutionPolicy Bypass -File test.ps1 -Windows   # layer 4 and 5: hidden real windows, lag
@@ -40,13 +40,13 @@ try {
     $logicArgs = @("-noLogo")
     if ($Filter) { $logicArgs += @("-method", $Filter) }
     if (-not $Layout -and -not $Windows -or $All) {
-        $failed += Build-And-Run "tests\GanJik.Tests\GanJik.Tests.csproj" "GanJik.Tests.exe" $logicArgs
+        $failed += Build-And-Run "tests\AlbumPlayer.Tests\AlbumPlayer.Tests.csproj" "AlbumPlayer.Tests.exe" $logicArgs
     }
     if ($Layout -or $All) {
-        $failed += Build-And-Run "tests\GanJik.UiTests\GanJik.UiTests.csproj" "GanJik.UiTests.exe" @("-noLogo")
+        $failed += Build-And-Run "tests\AlbumPlayer.UiTests\AlbumPlayer.UiTests.csproj" "AlbumPlayer.UiTests.exe" @("-noLogo")
     }
     if ($Windows -or $All) {
-        $failed += Build-And-Run "tests\checks\GanJik.Checks.csproj" "GanJik.Checks.exe" @("all")
+        $failed += Build-And-Run "tests\checks\AlbumPlayer.Checks.csproj" "AlbumPlayer.Checks.exe" @("all")
     }
 } finally { Pop-Location }
 exit $failed

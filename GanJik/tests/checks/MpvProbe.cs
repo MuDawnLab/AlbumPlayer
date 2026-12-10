@@ -5,16 +5,16 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Step 3, measure first (design 15 ③): the questions that decide how the large view is built, asked of the real
@@ -153,7 +153,7 @@ public static partial class MpvProbe {
     static string ShaderCache() => Path.Combine(TestMedia.Root(), "out", "shader-cache");
 
     static string TempFolder() {
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "mpv-" + Environment.ProcessId);
+        string folder = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "mpv-" + Environment.ProcessId);
         Directory.CreateDirectory(folder);
         return folder;
     }
@@ -170,8 +170,8 @@ public static partial class MpvProbe {
     public static async Task Run() {
         Say("== mpv probe: stalls, photos, turning (step 3, measure first) ==");
         var videos = await Task.Run(TestMedia.Videos);
-        if (videos.Count < 5) { Fail("the made-up H.264 videos could not be made (is FFmpeg in GanJik\\.ffmpeg\\bin?)"); return; }
-        if (!await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("libmpv-2.dll was not found (GanJik\\.mpv)"); return; }
+        if (videos.Count < 5) { Fail("the made-up H.264 videos could not be made (is FFmpeg in App\\.ffmpeg\\bin?)"); return; }
+        if (!await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("libmpv-2.dll was not found (App\\.mpv)"); return; }
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
         using var watch = new LagWatch(work => Dispatcher.UIThread.Post(work, DispatcherPriority.Input));
 

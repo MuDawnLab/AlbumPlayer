@@ -11,7 +11,7 @@ $target = Join-Path $ganjikRoot "out\checks-aot"
 if (-not $SkipPublish) {
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $log = & $dotnet publish (Join-Path $ganjikRoot "tests\checks\GanJik.Checks.csproj") -c Release -r win-x64 --self-contained "-p:GanJikPublish=aot" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
+    $log = & $dotnet publish (Join-Path $ganjikRoot "tests\checks\AlbumPlayer.Checks.csproj") -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=aot" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
     if ($LASTEXITCODE -ne 0) {
         $log | Select-String -Pattern "error" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(340, $_.Line.Length)) } | Sort-Object -Unique | Select-Object -First 30
         Write-Host "publish FAILED"
@@ -19,7 +19,7 @@ if (-not $SkipPublish) {
     }
     Write-Host ("published ahead-of-time in {0:N0} s" -f $clock.Elapsed.TotalSeconds)
 }
-$exe = Join-Path $target "GanJik.Checks.exe"
+$exe = Join-Path $target "AlbumPlayer.Checks.exe"
 if (-not (Test-Path -LiteralPath $exe)) { Write-Host "not published: $exe"; exit 1 }
 $list = @($Names | Where-Object { $_ })
 if ($list.Count -eq 0) { $list = @("all") }

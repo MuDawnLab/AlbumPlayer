@@ -1,19 +1,19 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Covers;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// A thumbnail's picture at the original's own size, kept beside it when the settings ask for it, and [Copy the moving
@@ -111,7 +111,9 @@ public static class FullCheck {
             Check(small != null && SameBytes(small, paths.CoverFile(plain.Id, plain.Revision)) && small != copy, "a thumbnail without one is copied as it always was: " + Path.GetFileName(small));
             string? shown = await Task.Run(() => catalog.CoverPictureToShow(Now(moved), video)), shownPlain = await Task.Run(() => catalog.CoverPictureToShow(Now(plain), video));
             Check(shown == movedFull && shownPlain == paths.CoverFile(plain.Id, plain.Revision), "the large view shows the picture at the original's size for the one, the thumbnail for the other");
-            // The few seconds that move are made once nothing plays.
+            // The few seconds that move are made once nothing plays. (At first they wait until the video is closed; that way
+            // they would not come while this one stays open, paused.)
+            AppState.Change(AppSettings.MakeWhen, AppSettings.MakeAfterPlay);
             engine.Command("play");
             await Until(() => view.Status.Paused, 3000);
             if (Check(await Until(() => Now(moved).HasClip && Now(plain).HasClip, 90000), "the few seconds that move are made")) {
@@ -285,7 +287,7 @@ public static class FullCheck {
             Check(had && !Directory.Exists(paths.CoverFolder(third.Id)) && Directory.Exists(paths.CoverFolder(second.Id)) && File.Exists(photo), "the bin emptied: that thumbnail's folder is gone with its picture at the original's size; the others and the original are there");
 
             // ----- the album's menu
-            var folder = new FolderWindow(catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(folder, 1138, 663);
             folder.Show();
             await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Count >= 3, 20000);
@@ -380,7 +382,7 @@ public static class FullCheck {
         string? folder = TestMedia.RealFolder();
         string? ffmpeg = TestMedia.Ffmpeg();
         if (folder == null || ffmpeg == null) { Say("      (no test files folder: the sizes were not measured)"); return; }
-        string temp = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "full-sizes-" + Guid.NewGuid().ToString("N")[..8]);
+        string temp = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "full-sizes-" + Guid.NewGuid().ToString("N")[..8]);
         Directory.CreateDirectory(temp);
         try {
             var (count, smallBytes, fullBytes) = await Task.Run(() => {

@@ -3,18 +3,18 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Making;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The window that makes moving pictures under a real mouse and keyboard (as Windows' own messages): every press, double
@@ -26,7 +26,7 @@ public static partial class MovingFeelCheck {
     static Catalog catalog = null!;
 
     static async Task Open(string language, Func<SettingsSnapshot, SettingsSnapshot>? more = null) {
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "movingfiles");
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "movingfiles");
         media = Path.Combine(root, "media");
         data = Path.Combine(root, "data-" + Guid.NewGuid().ToString("N"));
         ffmpeg = TestMedia.Ffmpeg()!;

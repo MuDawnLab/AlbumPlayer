@@ -1,9 +1,9 @@
 using System.Diagnostics;
 using System.Text;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 public static partial class FaceCheck {
     // Made-up faces: people with a face of their own (and some nearly like another's), each seen many times, more or less alike.
@@ -49,7 +49,7 @@ public static partial class FaceCheck {
     public static async Task Groups() {
         Say("== the groups of faces, against the old app's own code ==");
         if (!File.Exists(Maker)) { Fail("no OldMaker.exe: run tests\\oldapp\\build.ps1 first"); return; }
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "facegroups-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "facegroups-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try {
             await Task.Run(() => {

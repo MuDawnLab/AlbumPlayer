@@ -5,13 +5,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Measure first, step 1, number 2: "text and button size" is a layout transform around each window. Pop-ups,

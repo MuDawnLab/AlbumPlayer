@@ -1,16 +1,16 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// [Move the original to the Recycle Bin], the first button of the controls window: wherever the window is asked
@@ -23,7 +23,7 @@ public static class RecycleTopCheck {
     public static async Task Run() {
         Say("== the Recycle Bin button on top of the controls window ==");
         var videos = await Task.Run(TestMedia.Videos);
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "recycletop-" + Guid.NewGuid().ToString("N")[..10]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "recycletop-" + Guid.NewGuid().ToString("N")[..10]);
         string data = Path.Combine(root, "data"), media = Path.Combine(root, "섞을 것"), bin = Path.Combine(root, "휴지통 흉내");
         await Task.Run(() => {
             Directory.CreateDirectory(media);
@@ -44,7 +44,7 @@ public static class RecycleTopCheck {
         FolderWindow? folder = null;
         try {
             catalog.RecycleForChecks = path => File.Move(path, Path.Combine(bin, Path.GetFileName(path)));
-            folder = new FolderWindow(catalog, GanJik.Core.Place.Folder(media));
+            folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(media));
             folder.Show();
             await Settle(folder, 400);
             await Until(() => folder.View.Result.Tiles.Count == 8);
@@ -60,6 +60,8 @@ public static class RecycleTopCheck {
             await Task.Delay(500);
 
             // ----- where it comes up: corners, edges and a grid of places of every monitor -----
+            // (Above it is only the top line: [Make a GIF], [Throw this part away] and [This part only, as a new file].)
+            string[] topRow = ["movingWindow", "removePart", "cutPart"];
             int places = 0, under = 0, wrongTop = 0;
             string firstBad = "";
             foreach (var screen in viewer.Screens.All) {
@@ -76,13 +78,13 @@ public static class RecycleTopCheck {
                         places++;
                         if (at.X >= a.X - 6 && at.X <= b.X + 6 && at.Y >= a.Y - 6 && at.Y <= b.Y + 6) { under++; firstBad = $"{at} in {a}..{b}"; }
                         double top = button.TranslatePoint(new Point(0, 0), controls)!.Value.Y;
-                        if (controls.ButtonsForChecks.Any(o => o.Control != button && o.Button.Command != "movingWindow" && o.Control.IsEffectivelyVisible && o.Control.TranslatePoint(new Point(0, 0), controls)!.Value.Y < top + button.Bounds.Height)) wrongTop++;
+                        if (controls.ButtonsForChecks.Any(o => o.Control != button && !topRow.Contains(o.Button.Command) && o.Control.IsEffectivelyVisible && o.Control.TranslatePoint(new Point(0, 0), controls)!.Value.Y < top + button.Bounds.Height)) wrongTop++;
                         controls.Close();
                         await Task.Delay(20);
                     }
             }
             Check(places > 0 && under == 0, $"at {places} places of {viewer.Screens.All.Count} monitor(s) the button was under the pointer {under} times {firstBad}");
-            Check(wrongTop == 0, "it is above every other button but [Make a GIF], alone in its line");
+            Check(wrongTop == 0, "it is above every other button but the top line's ([Make a GIF] and the two of the part), alone in its line");
 
             // ----- pressed again and again in the shuffled folder, videos and photos -----
             for (int i = 0; i < 4; i++) {
@@ -91,7 +93,7 @@ public static class RecycleTopCheck {
                 viewer.OpenControlsForChecks(new PixelPoint(viewer.Position.X + 200, viewer.Position.Y + 150));
                 var controls = viewer.ControlsForChecks!;
                 await Settle(controls, 300);
-                var first = controls.ButtonsForChecks[1];   // ([Make a GIF] is above it)
+                var first = controls.ButtonsForChecks.First(b => b.Button.Command == "recycle");   // (the top line is above it)
                 if (i == 0 || Path.GetExtension(now) != Path.GetExtension(order[0])) await Snap(controls, "recycletop-" + (viewer.Status.Motion ? "video" : "photo"));
                 first.Control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 bool gone = await Until(() => !File.Exists(now) && File.Exists(Path.Combine(bin, Path.GetFileName(now))));

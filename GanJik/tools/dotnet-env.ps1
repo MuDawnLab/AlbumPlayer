@@ -1,5 +1,5 @@
 # Shared by build.ps1 and test.ps1: points at the .NET 10 SDK in the lab folder and keeps everything it writes
-# inside GanJik\ (packages in .nuget, its own settings in .dotnet-home). No telemetry.
+# inside App\ (packages in .nuget, its own settings in .dotnet-home). No telemetry.
 # The lab folder has a Korean name; it is found by looking for the SDK, so this file stays plain ASCII
 # (Windows PowerShell reads a script without a byte-order mark in the system code page).
 $ganjikRoot = Split-Path -Parent (Split-Path -Parent $MyInvocation.MyCommand.Path)

@@ -1,9 +1,9 @@
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // A 4K video on a screen that is not 4K: how can it be drawn with less work for the graphics card, and what does
 // the picture lose? Measured on the real player with a local 4K sample file (or GANJIK_SCENE_FILE),
@@ -19,7 +19,7 @@ public static partial class MpvProbe {
         if (!await Task.Run(() => File.Exists(file)) || !await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("no such file, or no libmpv"); return; }
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight));
         // The brightness-and-contrast shader as the large view loads it while the picture is shown smaller than stored.
-        var look = new AdjustValues(GanJik.Core.Light.Encode(18, LightStyle.Soft), 8, 0, 0, 0);
+        var look = new AdjustValues(AlbumPlayer.Core.Light.Encode(18, LightStyle.Soft), 8, 0, 0, 0);
         string lateShader = await Task.Run(() => {
             string late = Path.Combine(TempFolder(), Shaders.LookLateFile);
             File.WriteAllText(late, Shaders.Texts[Shaders.LookLateFile].Replace("\r\n", "\n"));

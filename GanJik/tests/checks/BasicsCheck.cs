@@ -1,18 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Covers;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>What is used every day, once through: one file opened alone, its folder's list following, the turn keeping
 /// the zoom, a box on a video and on a photo, the saving keys, the cover window's adjustments. Pictures in out.</summary>
@@ -22,7 +22,7 @@ public static class BasicsCheck {
     public static async Task Run() {
         Say("== every-day things ==");
         var videos = await Task.Run(TestMedia.Videos);
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string media = Path.Combine(data, "media"), saves = Path.Combine(data, "saves");
         await Task.Run(() => {
             Directory.CreateDirectory(media);
@@ -69,7 +69,9 @@ public static class BasicsCheck {
         engine.Command("areaEdit");
         engine.HoldBarForChecks(true);
         await Task.Delay(300);
-        Check(engine.PlaceOf(OsdHit.Bar).IsEmpty, "the bar stays away while a box is drawn");
+        // (In a window the bar has the strip under the picture to itself and covers nothing: it stays while a box is drawn.
+        // Over the full screen it goes, as the bar's own rules say.)
+        Check(!engine.PlaceOf(OsdHit.Bar).IsEmpty, "in a window the bar stays under the picture while a box is drawn");
         engine.HoldBarForChecks(false);
         Check(await Until(() => window.Status is { AreaEditing: true, Area: not null }), $"a box on the video, shape {window.Status.Area?.Aspect(window.Status.UprightAspect):F3}");
         await Shot(engine, "basics-box");
@@ -100,12 +102,15 @@ public static class BasicsCheck {
         engine.Seek(2500); await Task.Delay(500); engine.Command("partCycle");
         Check(await Until(() => window.Status.PartEndMs != null), $"part {window.Status.PartStartMs} to {window.Status.PartEndMs}");
         foreach (string format in new[] { "gif", "webp", "mp4" }) {
-            AppState.UseForChecks(settings.With(AppSettings.MovingFormat, format));
+            // (What is made waits at first until no video is open in a large view: here it goes once the video is paused.)
+            AppState.UseForChecks(settings.With(AppSettings.MovingFormat, format).With(AppSettings.MakeWhen, AppSettings.MakeAfterPlay));
             engine.Command("saveGif");
+            await Task.Delay(300);
+            engine.SetPaused(true);
             Check(await Until(() => Saved("*." + format) > 0, 60000), format + " of the part");
             await Task.Delay(400);
         }
-        AppState.UseForChecks(settings);
+        AppState.UseForChecks(settings.With(AppSettings.MovingFormat, "gif").With(AppSettings.MakeWhen, AppSettings.MakeAfterPlay));
         engine.Command("double"); await Task.Delay(200); engine.Command("saveGif");
         Check(await Until(() => Saved("*.gif") > 1, 60000), "a gif at double speed: " + string.Join(", ", Directory.EnumerateFiles(saves).Select(f => Path.GetFileName(f) + " " + new FileInfo(f).Length)));
         engine.Command("speedReset");
@@ -148,7 +153,7 @@ public static class BasicsCheck {
         await Settle(options, 300);
         await Snap(options, "basics-shortcuts");
         options.Close();
-        var folder = FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+        var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
         Place(folder, 1138, 663);
         await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Count > 2);
         await Settle(folder, 800);
@@ -160,7 +165,7 @@ public static class BasicsCheck {
         folder.Close();
         await Task.Delay(300);
         string other = Path.Combine(media, "a 세로.mp4");
-        GanJikApp.OpenAlone(catalog, other);
+        AlbumPlayerApp.OpenAlone(catalog, other);
         Check(await Until(() => window.Status.Item?.Path == other && window.Status is { Showing: true, Motion: true }) && ViewerWindows.Open_.Count == 1 && FolderWindows.Open_.Count == 0, "another video opens in the one window that is up");
         Check(await Until(() => window.Status.Count >= 3 && window.Status.Index == 0), $"its folder follows there too: {window.Status.Index + 1} / {window.Status.Count}");
         // [앱 내 썸네일 설정]: draw, done, and the album shows with this file first.
@@ -182,7 +187,7 @@ public static class BasicsCheck {
         Check(FolderWindows.Open_.Count == 0 && window.IsVisible && !window.PaneForChecks.IsOn, "and no album comes up any more");
         await Shot(engine, "second-window-saved");
         // An album that is open on another page stays there, with its search.
-        var album = FolderWindows.Open(GanJik.Core.Place.ThisPc)!;
+        var album = FolderWindows.Open(AlbumPlayer.Core.Place.ThisPc)!;
         Place(album, 1138, 663);
         await Settle(album, 500);
         bool fullBefore = window.IsFullScreen;
@@ -202,7 +207,7 @@ public static class BasicsCheck {
             await Shot(engine, "second-" + (name.EndsWith("mp4", StringComparison.Ordinal) ? "video" : "photo"));
         }
         // Opened by hand, the folder has them first.
-        album.Go(GanJik.Core.Place.Folder(media));
+        album.Go(AlbumPlayer.Core.Place.Folder(media));
         Check(await Until(() => album.Tiles.Tiles.Count >= 3 && album.Tiles.Tiles[0] is { Name: "c 사진.jpg", Cover: not null }), "in the folder the last one is first: " + string.Join(", ", album.Tiles.Tiles.Select(t => t.Name)));
         album.Close();
         window.Close();

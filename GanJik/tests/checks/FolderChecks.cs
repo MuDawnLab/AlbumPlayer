@@ -2,22 +2,22 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
-using GanJik.Windows.Shell;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
+using AlbumPlayer.Windows.Shell;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>Made-up pictures and folders for the folder window's checks. Nothing of the person's is ever opened.</summary>
 public static class MadeUp {
     /// <summary>Where the made-up files live between runs (they take a while to make, so they are made once).</summary>
-    public static string Root => Path.Combine(Path.GetTempPath(), "GanJik.Checks", "made-up-2");
+    public static string Root => Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "made-up-2");
 
     // Shapes a real folder has: tall phone photos, 4:3 and 3:2 camera photos, 16:9 screenshots, a few panoramas and squares.
     static readonly (int W, int H)[] Shapes = [(900, 1600), (1200, 1600), (1600, 1200), (1500, 1000), (1920, 1080), (1000, 1000), (2400, 800), (1080, 1350), (720, 1280), (1600, 900)];
@@ -149,10 +149,10 @@ public static class MadeUp {
 public static class SleepingDriveCheck {
     public static async Task Run() {
         Say("== sleeping drive: an added folder opens from what is remembered ==");
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string photos = await Task.Run(() => MadeUp.PhotoFolder("강아지 사진", 240));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
-        var place = GanJik.Core.Place.Folder(photos);
+        var place = AlbumPlayer.Core.Place.Folder(photos);
         try {
             // ----- the first visit, with the drive awake: the folder is added and its tiles are made and kept -----
             var first = await MadeUp.Open(data);
@@ -184,7 +184,7 @@ public static class SleepingDriveCheck {
             var again = await MadeUp.Open(data, place);
             string letter = Path.GetPathRoot(photos)![..1];
             again.Catalog.DriveLetters = () => [letter];
-            again.Catalog.ReadDrives = answered => Task.Run(() => { if (GanJik.Windows.Volumes.Read(letter) is { } drive) answered(drive); });
+            again.Catalog.ReadDrives = answered => Task.Run(() => { if (AlbumPlayer.Windows.Volumes.Read(letter) is { } drive) answered(drive); });
             using var watch = new LagWatch(work => Dispatcher.UIThread.Post(work, DispatcherPriority.Input));
             await Task.Delay(300);
             double from = LagWatch.Now;
@@ -216,7 +216,7 @@ public static class SleepingDriveCheck {
             var draws = new List<double>();
             int inView = 0;
             for (int round = 0; round < 12; round++) {
-                second.Go(GanJik.Core.Place.ThisPc);
+                second.Go(AlbumPlayer.Core.Place.ThisPc);
                 await Settle(second, 120);
                 again.Catalog.Tiles.DropAll();
                 await Task.Delay(150);
@@ -262,7 +262,7 @@ public static class SleepingDriveCheck {
 public static class BigFolderCheck {
     public static async Task Run() {
         Say("== a hundred thousand files: searching and dragging the width ==");
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
             .With(AppSettings.TileNames, AppSettings.NamesOne));
         const string path = @"Q:\made up\big";
@@ -304,7 +304,7 @@ public static class BigFolderCheck {
             double from = LagWatch.Now;
             var pauseBefore = GC.GetTotalPauseDuration();
             int gen2Before = GC.CollectionCount(2);
-            var window = new FolderWindow(opened.Catalog, GanJik.Core.Place.Folder(path));
+            var window = new FolderWindow(opened.Catalog, AlbumPlayer.Core.Place.Folder(path));
             double made = clock2.Elapsed.TotalMilliseconds;
             Place(window, 1138, 663);
             window.Show();

@@ -4,6 +4,30 @@
      so users who skip versions see every change they missed.
      group: new / better / fixed. -->
 <notes>
+  <release version="1.0.5"
+    summaryKo="파일을 옮길 때 앱이 꺼지던 문제와 의견 보내기에서 한글이 깨지던 문제를 고치고, 글자를 크게 했을 때 잘리던 글자를 바로잡았습니다."
+    summaryEn="Fixes a crash while moving files and garbled non-English feedback, and stops labels from being cut off at large text sizes.">
+    <item group="fixed" icon="folder"
+      titleKo="파일을 옮길 때 앱이 꺼지던 문제"
+      titleEn="Crash while moving files"
+      textKo="대기열에 일이 있을 때 대기열 창을 열어 두고 파일을 더 옮기면 앱이 꺼질 수 있던 문제를 고쳤습니다."
+      textEn="Fixed a crash that could happen when the queue window was open while the queue had work and you moved more files." />
+    <item group="fixed" icon="settings"
+      titleKo="의견 보내기에서 글자가 깨지던 문제"
+      titleEn="Garbled feedback text"
+      textKo="의견 보내기에서 한글, 일본어, 중국어처럼 영어가 아닌 글자로 쓴 의견이 깨진 글자로 도착하던 문제를 고쳤습니다. 이제 쓴 그대로 도착합니다."
+      textEn="Fixed feedback written in Korean, Japanese, Chinese, or other non-English characters arriving garbled. It now arrives exactly as written." />
+    <item group="fixed" icon="settings"
+      titleKo="글자를 크게 했을 때 잘리던 글자"
+      titleEn="Cut-off labels at large text sizes"
+      textKo="설정의 [글자·버튼 크기]를 150–200%로 키우면 설정 창의 단추 글자가 잘리던 것을 두 줄로 보여 줍니다. 긴 선택지 목록은 &quot;…&quot;로 줄이고 마우스를 올리면 전체 이름을 보여 주며, 좁은 창에서 움짤 창 [자르기]를 열면 그림이 보이지 않던 문제도 고쳤습니다."
+      textEn="With [Text and button size] set to 150–200%, button labels in the Settings window that used to be cut off now wrap onto two lines. Long option lists end in &quot;…&quot; with the full name shown on hover, and opening [Crop] in the GIF window in a narrow window no longer hides the picture." />
+    <item group="better" icon="settings"
+      titleKo="그 밖에"
+      titleEn="Other changes"
+      textKo="메뉴의 흐린 줄에 마우스를 올리면 지금 누를 수 없는 까닭을 보여 줍니다. 같은 썸네일을 두 번 끌어 건네도 '이름 (2)' 복사본이 더 생기지 않고, 닫은 앨범창이 몇 초 동안 메모리를 붙잡던 문제를 고쳤습니다. 사진의 [화질 높이기 (업스케일)]·[글자·물체 지우기] 창은 창을 먼저 띄우고 사진을 뒤에서 읽어 들이며, 앱 안 AI 도우미가 사진·영상 AI 편집 설정 3가지도 읽고 바꿀 수 있습니다."
+      textEn="Hovering over a grayed-out menu item now shows why it can't be used right now. Dragging the same thumbnail out twice no longer makes another &quot;name (2)&quot; copy, and a closed album window no longer holds on to memory for a few seconds. For photos, the [Upscale photo] and [Erase text or objects] windows now open first and load the photo in the background, and the in-app AI assistant can also read and change the three photo and video AI editing settings." />
+  </release>
   <release version="1.0.4"
     summaryKo="기록 백업·복원, 장면을 나눠 고르는 자동 썸네일, 가장 선명한 장면 찾기, 설정 '대기열' 장, 처음부터 켜지는 탐색기 메뉴, 렉 줄이기 작은 창, 앱 안 AI 질문 개선과 안정성 수정을 반영했습니다."
     summaryEn="Adds record backup and restore, scene-aware auto-thumbnails, a sharpest-frame finder, a Queue settings page, the Explorer menu on from the start, a small lag notice, better in-app AI answers, and stability fixes.">

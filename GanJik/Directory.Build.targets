@@ -1,7 +1,7 @@
 <Project>
   <!-- The debugging symbols of the native libraries that come in packages (Skia's alone are 80 MB) are not part of
        the program: left out of every published copy. Our own stay, so a problem written to errors.txt has its lines. -->
-  <Target Name="GanJikDropPackagedNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
+  <Target Name="AlbumPlayerDropPackagedNativeSymbols" AfterTargets="ComputeResolvedFilesToPublishList">
     <ItemGroup>
       <ResolvedFileToPublish Remove="@(ResolvedFileToPublish)"
                              Condition="'%(ResolvedFileToPublish.Extension)'=='.pdb' And '%(ResolvedFileToPublish.NuGetPackageId)'!=''" />

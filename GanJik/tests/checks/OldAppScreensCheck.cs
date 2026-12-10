@@ -2,15 +2,15 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>What is shown about bringing things over from the old app: the line, the cards, the window that comes once, the keys,
 /// and that somebody without the old app sees none of it. (Made-up records in a folder of the check's own.)</summary>
@@ -64,7 +64,7 @@ public static class OldAppScreensCheck {
             Check(Where(room.Data, "--data", room.Data, "--oldapp", old)!().SequenceEqual([old]) && Where(room.Data, "--data", room.Data, "--oldapp", room.Media)!().Count == 0 && Where(real, "--oldapp", old)!.Method.Name == "RealRoots",
                 "with --data it looks where it is told; and only the program itself knows the real place");
             // ----- somebody without the old app -----
-            var window = FolderWindows.Open(GanJik.Core.Place.Everything)!;
+            var window = FolderWindows.Open(AlbumPlayer.Core.Place.Everything)!;
             Place(window, 1280, 672);
             await Task.Run(catalog.StartOldApp);
             await Settle(window, 400);
@@ -88,7 +88,7 @@ public static class OldAppScreensCheck {
             Check(window.OldOfferForChecks is { IsVisible: false }, "the line is gone");
             Check(await Until(() => OldAppWindow.OpenForChecks != null, 120000) && !catalog.OldAppRunning, "when all of it is in, the window about it comes by itself");
             if (OldAppWindow.OpenForChecks is not { } guide) return;
-            Check(guide.ShowActivated == GanJik.App.Shell.AppWindow.Up.Any(w => w.IsActive) || !guide.ShowActivated, "it takes no keyboard while the program is not in front");
+            Check(guide.ShowActivated == AlbumPlayer.App.Shell.AppWindow.Up.Any(w => w.IsActive) || !guide.ShowActivated, "it takes no keyboard while the program is not in front");
             Place(guide, 660, 672);
             await Until(() => Text(guide).Contains("24"), 5000);
             Say("      " + Text(guide));
@@ -121,22 +121,26 @@ public static class OldAppScreensCheck {
             Check(viewer.IsFullScreen != whole, "F11 is");
             await Press(viewer, Key.F11, PhysicalKey.F11);
             Check(viewer.IsFullScreen == whole, "and back");
-            await Press(viewer, Key.D6, PhysicalKey.Digit6);
-            Check(KeyNames.Of(now, "fullScreen") == "6" && viewer.IsFullScreen != whole, "and so is the key it has instead");
-            await Press(viewer, Key.D6, PhysicalKey.Digit6);
+            // Enter, / \ [ ] Backspace , . ; are the old app's: those who had them take the free number keys in turn, and full
+            // screen comes last of them (9).
+            await Press(viewer, Key.D9, PhysicalKey.Digit9);
+            Check(KeyNames.Of(now, "fullScreen") == "9" && viewer.IsFullScreen != whole, $"and so is the key it has instead ({KeyNames.Of(now, "fullScreen")}; full screen {viewer.IsFullScreen})");
+            await Press(viewer, Key.D9, PhysicalKey.Digit9);
             await Press(viewer, Key.OemOpenBrackets, PhysicalKey.BracketLeft);
             viewer.Engine!.Seek(4000);
             await Task.Delay(400);
             await Press(viewer, Key.OemCloseBrackets, PhysicalKey.BracketRight);
-            Check(viewer.Engine!.Scene()?.Part != null, "[ and ] are the part's start and end");
+            Check(viewer.Engine!.Scene()?.Part != null, $"[ and ] are the part's start and end ({viewer.Status.PartStartMs} to {viewer.Status.PartEndMs}; [ is {KeyNames.Of(AppState.Settings.ViewerKeys(), "partStart")})");
             await Press(viewer, Key.Back, PhysicalKey.Backspace);
             Check(await Until(() => viewer.Engine!.Scene()?.Part == null, 3000), "Backspace clears it");
-            // It ends while a video is up: no window comes over it; a card waits in the folder window.
+            // It ends while a video is up: no window comes over it. The notice goes by itself after a few seconds, so it is
+            // said as a line in the video's corner, as the folder window's other short notices are while a video is in front.
             AppState.Remember("oldGuide", "wait");
             viewer.Engine!.SetPaused(true);
             await Until(() => !catalog.Playing.Busy, 5000);
             await catalog.BringOldApp();
-            Check(await Until(() => window.Notices.Showing is { Stays: true, Title: var t } && t == OldAppTexts.AllCame.Now, 4000) && OldAppWindow.OpenForChecks == null, "while a video is up a card waits in the folder window, and nothing opens");
+            Check(await Until(() => viewer.Engine!.NoteForChecks == OldAppTexts.AllCame.Now, 4000) && OldAppWindow.OpenForChecks == null,
+                $"while a video is up it is said in the video's corner, and nothing opens (corner: \"{viewer.Engine!.NoteForChecks}\"; a window opened: {OldAppWindow.OpenForChecks != null})");
             await Settle(window, 500);
             await Snap(window, "old-card-waits");
             var ending = viewer.Engine!.Ended;
@@ -164,6 +168,7 @@ public static class OldAppScreensCheck {
             Check(await Until(() => !catalog.OldAppRunning && window.Notices.Showing?.Title == OldAppTexts.NothingNew.Now, 20000), "pressed again: \"" + window.Notices.Showing?.Title + "\"");
             var playing = new object();
             catalog.Playing.Set(playing, true);
+            await Until(() => Named(Card(), OldAppTexts.Again) != null, 3000);
             Click(Named(Card(), OldAppTexts.Again)!);
             await Until(() => catalog.OldAppRunning);
             await Settle(options, 400);

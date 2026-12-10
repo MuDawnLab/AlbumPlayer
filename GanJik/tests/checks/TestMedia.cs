@@ -1,10 +1,10 @@
 using System.Globalization;
-using GanJik.Media;
+using AlbumPlayer.Media;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
-/// Made-up videos and pictures for the checks, made once with the bundled FFmpeg and kept in GanJik\out\test-media
+/// Made-up videos and pictures for the checks, made once with the bundled FFmpeg and kept in App\out\test-media
 /// (not in the repository). H.264 like the videos people have, each scene numbered, so a check can tell which
 /// scene is on screen. No person's file is ever used.
 /// </summary>
@@ -12,14 +12,14 @@ public static class TestMedia {
     public static string Root() {
         for (string? folder = AppContext.BaseDirectory; folder != null; folder = Path.GetDirectoryName(folder.TrimEnd(Path.DirectorySeparatorChar)))
             if (File.Exists(Path.Combine(folder, "Directory.Packages.props"))) return folder;
-        throw new InvalidOperationException("The GanJik folder was not found above " + AppContext.BaseDirectory);
+        throw new InvalidOperationException("The App folder was not found above " + AppContext.BaseDirectory);
     }
 
     public static string Folder => Path.Combine(Root(), "out", "test-media");
 
     /// <summary>
     /// The folder of sample videos and photos kept on this PC for checks that need real files (not in the repository).
-    /// Named by the GANJIK_REAL environment variable, or else by the first line of GanJik\.real-media.txt (a file kept
+    /// Named by the GANJIK_REAL environment variable, or else by the first line of App\.real-media.txt (a file kept
     /// out of the repository, so no one's own folder is written into the source). Null when neither names a folder
     /// that is there: the checks that need it then skip.
     /// </summary>
@@ -67,9 +67,9 @@ public static class TestMedia {
         string audio = sound ? $" -f lavfi -i anullsrc=r=48000:cl=mono:d={length}" : "";
         string encode = codec == "h264_mf" ? "-c:v h264_mf -rate_control quality -quality 70 -g " + Math.Max(1, (int)Math.Round(fps)) : "-c:v " + codec;
         string temp = path + ".tmp" + Path.GetExtension(path);
-        string arguments = $"-hide_banner -loglevel error -y -f lavfi -i {GanJik.Media.Ffmpeg.Quote(picture)}{audio} {encode}{(sound ? " -c:a aac -b:a 96k" : " -an")} -movflags +faststart {GanJik.Media.Ffmpeg.Quote(temp)}";
+        string arguments = $"-hide_banner -loglevel error -y -f lavfi -i {AlbumPlayer.Media.Ffmpeg.Quote(picture)}{audio} {encode}{(sound ? " -c:a aac -b:a 96k" : " -an")} -movflags +faststart {AlbumPlayer.Media.Ffmpeg.Quote(temp)}";
         try {
-            var (exit, _, errors) = GanJik.Media.Ffmpeg.Run(ffmpeg, arguments, 180000);
+            var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(ffmpeg, arguments, 180000);
             if (exit != 0 || !File.Exists(temp)) { Harness.Say("      (could not make " + name + ": " + errors.Trim().Split('\n').LastOrDefault() + ")"); return null; }
             File.Move(temp, path, true);
             return path;
@@ -94,7 +94,7 @@ public static class TestMedia {
         if (ffmpeg == null) return null;
         Directory.CreateDirectory(Folder);
         try {
-            var (exit, _, errors) = GanJik.Media.Ffmpeg.Run(ffmpeg, "-hide_banner -loglevel error -y " + arguments + " " + GanJik.Media.Ffmpeg.Quote(path), 180000);
+            var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(ffmpeg, "-hide_banner -loglevel error -y " + arguments + " " + AlbumPlayer.Media.Ffmpeg.Quote(path), 180000);
             if (exit != 0 || !File.Exists(path)) { Harness.Say("      (could not make " + name + ": " + errors.Trim().Split('\n').LastOrDefault() + ")"); return null; }
             return path;
         } catch (Exception problem) { Harness.Say("      (could not make " + name + ": " + problem.Message + ")"); return null; }

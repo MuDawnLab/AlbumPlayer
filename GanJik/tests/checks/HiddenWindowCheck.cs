@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Styling;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Measure first, step 1, number 3: does the hidden-window way of the old app (see-through, click-through, no
@@ -22,7 +22,8 @@ public static class HiddenWindowCheck {
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
 
         var window = new ProbeWindow();
-        Place(window, 1280, 672);
+        // (Small enough for every screen it runs on: a 2560x1600 screen at 225% has a work area of 1138x663.)
+        Place(window, 1100, 600);
         window.Show();
         await Settle(window, 400);
         nint handle = Handle(window);
@@ -44,10 +45,10 @@ public static class HiddenWindowCheck {
         var (monitor, work) = WindowTools.Screen(handle);
         Say($"      monitor {monitor}, work area {work}, scale {scale * 100:F0}%, window {rect}, client {client}");
         Check(Math.Abs(window.RenderScaling - scale) < 0.001, $"the toolkit draws at the monitor's scale ({window.RenderScaling:F2})");
-        Check(Math.Abs(client.Width - 1280 * scale) <= 2 && Math.Abs(client.Height - 672 * scale) <= 2,
-            $"client area is 1280x672 at that scale ({client.Width}x{client.Height} px)");
+        Check(Math.Abs(client.Width - 1100 * scale) <= 2 && Math.Abs(client.Height - 600 * scale) <= 2,
+            $"client area is 1100x600 at that scale ({client.Width}x{client.Height} px)");
         // 30 units is 67.5 pixels at 225%: the layout rounds it to whole pixels, so it may be a fraction of a unit off.
-        Check(Math.Abs(window.TitleBar.Bounds.Height - TitleBar.BarHeight) < 0.5 && window.TitleBar.Bounds.Width >= 1279, $"laid out: title bar {window.TitleBar.Bounds}");
+        Check(Math.Abs(window.TitleBar.Bounds.Height - TitleBar.BarHeight) < 0.5 && window.TitleBar.Bounds.Width >= 1099, $"laid out: title bar {window.TitleBar.Bounds}");
 
         // 3. It keeps drawing.
         int frames = 0;

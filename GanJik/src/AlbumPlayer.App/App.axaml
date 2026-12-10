@@ -1,0 +1,644 @@
+<Application xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="AlbumPlayer.App.AlbumPlayerApp"
+             RequestedThemeVariant="Default">
+  <Application.Resources>
+    <ResourceDictionary>
+      <!-- The old app's two color sets, name for name. Light is palette A, "calm cool gray" (chosen by the person):
+           no pure white anywhere, soft dark-gray text. Pictures keep a black surrounding in both. -->
+      <ResourceDictionary.ThemeDictionaries>
+        <ResourceDictionary x:Key="Light">
+          <SolidColorBrush x:Key="Paper" Color="#FFECEEF1" />
+          <SolidColorBrush x:Key="Panel" Color="#FFF4F5F7" />
+          <SolidColorBrush x:Key="Line" Color="#FFD3D7DD" />
+          <SolidColorBrush x:Key="Text" Color="#FF333D4B" />
+          <SolidColorBrush x:Key="Subtle" Color="#FF6B7684" />
+          <SolidColorBrush x:Key="Accent" Color="#FF3182F6" />
+          <SolidColorBrush x:Key="OnAccent" Color="#FFFFFFFF" />
+          <!-- The letters found by the settings window's search. -->
+          <SolidColorBrush x:Key="Found" Color="#FF1B64DA" />
+          <SolidColorBrush x:Key="Raised" Color="#FFE6E8EC" />
+          <SolidColorBrush x:Key="StrongLine" Color="#FFC5CAD1" />
+          <SolidColorBrush x:Key="FocusLine" Color="#FF3182F6" />
+          <SolidColorBrush x:Key="ScrollThumb" Color="#FFC2C7CE" />
+          <SolidColorBrush x:Key="CardBack" Color="#F7F4F5F7" />
+          <SolidColorBrush x:Key="CardLine" Color="#1F000000" />
+          <SolidColorBrush x:Key="TileBand" Color="#FFDADDE2" />
+          <SolidColorBrush x:Key="OnVideo" Color="#B3000000" />
+          <SolidColorBrush x:Key="CloseHover" Color="#FFE5484D" />
+        </ResourceDictionary>
+        <ResourceDictionary x:Key="Dark">
+          <SolidColorBrush x:Key="Paper" Color="#FF17191C" />
+          <SolidColorBrush x:Key="Panel" Color="#FF23262A" />
+          <SolidColorBrush x:Key="Line" Color="#FF41454B" />
+          <SolidColorBrush x:Key="Text" Color="#FFECEEF1" />
+          <SolidColorBrush x:Key="Subtle" Color="#FFB6BBC2" />
+          <SolidColorBrush x:Key="Accent" Color="#FFD3D5D9" />
+          <SolidColorBrush x:Key="OnAccent" Color="#FF17191C" />
+          <SolidColorBrush x:Key="Found" Color="#FF8AB8FF" />
+          <SolidColorBrush x:Key="Raised" Color="#FF373A3F" />
+          <SolidColorBrush x:Key="StrongLine" Color="#FF565B63" />
+          <SolidColorBrush x:Key="FocusLine" Color="#FFFFFFFF" />
+          <SolidColorBrush x:Key="ScrollThumb" Color="#FF64676B" />
+          <SolidColorBrush x:Key="CardBack" Color="#F226292E" />
+          <SolidColorBrush x:Key="CardLine" Color="#26FFFFFF" />
+          <SolidColorBrush x:Key="TileBand" Color="#FF23262A" />
+          <SolidColorBrush x:Key="OnVideo" Color="#B3000000" />
+          <SolidColorBrush x:Key="CloseHover" Color="#FFE5484D" />
+        </ResourceDictionary>
+      </ResourceDictionary.ThemeDictionaries>
+      <FontFamily x:Key="AppFont">avares://AlbumPlayer/Assets/Fonts#Pretendard, Segoe UI, Malgun Gothic, Yu Gothic UI, Meiryo, Microsoft YaHei UI, Microsoft JhengHei UI</FontFamily>
+    </ResourceDictionary>
+  </Application.Resources>
+
+  <Application.Styles>
+    <FluentTheme />
+
+    <!-- A pop-up, menu, list or tooltip is drawn in its own root, where the window's size scale does not reach.
+         This official switch makes it take the scale of whatever opened it, once. -->
+    <Style Selector="Popup">
+      <Setter Property="InheritsTransform" Value="True" />
+    </Style>
+
+    <Style Selector="Window">
+      <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="TextBlock.subtle">
+      <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+    </Style>
+
+    <!-- Title bar buttons: quiet until the pointer is on them, like Windows' own. -->
+    <Style Selector="Button.titlebar">
+      <Setter Property="Width" Value="38" />
+      <Setter Property="Height" Value="23" />
+      <Setter Property="Margin" Value="0,5,2,2" />
+      <Setter Property="Padding" Value="0" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.titlebar /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="Button.titlebar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+    </Style>
+    <Style Selector="Button.titlebar:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+    </Style>
+    <Style Selector="Button.titlebar:disabled">
+      <Setter Property="Opacity" Value="0.35" />
+    </Style>
+    <Style Selector="Button.titlebar Path">
+      <Setter Property="Stroke" Value="{DynamicResource Text}" />
+      <Setter Property="StrokeThickness" Value="1" />
+      <Setter Property="Width" Value="13" />
+      <Setter Property="Height" Value="13" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <!-- The large view's bar is dark regardless of theme (TitleBar.UseDark): light icons, a lighter button
+         under the pointer as on the full-screen bar (white over it), and ✕ red there as well. -->
+    <Style Selector=".darkbar Button.titlebar Path">
+      <Setter Property="Stroke" Value="#FFE6E8EB" />
+    </Style>
+    <Style Selector=".darkbar Button.titlebar:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#29FFFFFF" />
+    </Style>
+    <Style Selector=".darkbar Button.titlebar:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#40FFFFFF" />
+    </Style>
+    <Style Selector=".darkbar Button.titlebar.close:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FFC42B1C" />
+    </Style>
+    <Style Selector=".darkbar Button.titlebar.close:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="#FFA52416" />
+    </Style>
+    <Style Selector=".darkbar Button.titlebar.close:pointerover Path">
+      <Setter Property="Stroke" Value="#FFFFFFFF" />
+    </Style>
+
+    <!-- The usual button. -->
+    <Style Selector="Button.plain">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="Padding" Value="13,5" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.plain /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.plain:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.plain:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.plain:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+    </Style>
+
+    <!-- One of a few choices: the chosen one is filled with the accent color. -->
+    <Style Selector="Button.plain.chosen /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <!-- (Words put inside such a button by hand, under a picture: readable on the accent color too.) -->
+    <Style Selector="Button.plain.chosen TextBlock">
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+
+    <!-- The one a window is there for (Make): raised, not colored in. -->
+    <Style Selector="Button.plain.primary">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="Button.plain.primary /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+    </Style>
+    <!-- A tick and a list in the program's own colors, the tick as small as the old app's. -->
+    <Style Selector="CheckBox.quiet">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="CheckBox.quiet /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="CheckBox.quiet /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Subtle}" />
+      <Setter Property="Width" Value="16" />
+      <Setter Property="Height" Value="16" />
+      <Setter Property="CornerRadius" Value="3" />
+    </Style>
+    <Style Selector="CheckBox.quiet:pointerover /template/ Border#NormalRectangle">
+      <Setter Property="BorderBrush" Value="{DynamicResource Subtle}" />
+    </Style>
+    <Style Selector="CheckBox.quiet:checked /template/ Border#NormalRectangle">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <!-- A slider as thin as the old app's: a fine line, filled up to a small dark knob. -->
+    <Style Selector="Slider.quiet /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource Text}" />
+      <Setter Property="Width" Value="11" />
+      <Setter Property="Height" Value="11" />
+      <Setter Property="CornerRadius" Value="5.5" />
+    </Style>
+    <Style Selector="Slider.quiet:pointerover /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Slider.quiet:pressed /template/ Thumb">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Slider.quiet /template/ RepeatButton#PART_DecreaseButton">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Slider.quiet:pointerover /template/ RepeatButton#PART_DecreaseButton">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Slider.quiet:pressed /template/ RepeatButton#PART_DecreaseButton">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Slider.quiet /template/ RepeatButton#PART_IncreaseButton">
+      <Setter Property="Background" Value="{DynamicResource StrongLine}" />
+    </Style>
+    <Style Selector="Slider.quiet:pointerover /template/ RepeatButton#PART_IncreaseButton">
+      <Setter Property="Background" Value="{DynamicResource StrongLine}" />
+    </Style>
+    <Style Selector="Slider.quiet:pressed /template/ RepeatButton#PART_IncreaseButton">
+      <Setter Property="Background" Value="{DynamicResource StrongLine}" />
+    </Style>
+    <Style Selector="CheckBox.quiet:disabled">
+      <Setter Property="Opacity" Value="0.5" />
+    </Style>
+    <Style Selector="ComboBox.quiet">
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ComboBox.quiet /template/ Border#Background">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+    </Style>
+    <Style Selector="ComboBox.quiet:pointerover /template/ Border#Background">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+    </Style>
+    <Style Selector="ComboBox.quiet:focus-visible /template/ Border#Background">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+    </Style>
+    <!-- (A switch that is on.) -->
+    <Style Selector="Button.plain.lined /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <!-- Choices that look like one control; the picked one is raised. -->
+    <Style Selector="Button.segment">
+      <Setter Property="Padding" Value="10,4" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontSize" Value="12" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Cursor" Value="Hand" />
+    </Style>
+    <Style Selector="Button.segment /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+    </Style>
+    <Style Selector="Button.segment:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderBrush" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.segment.chosen /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.segment:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+    </Style>
+
+    <!-- A quiet button of the top and bottom rows: a drawing or a few words, no frame until the pointer is on it. -->
+    <Style Selector="Button.flat">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="MinWidth" Value="28" />
+      <Setter Property="Padding" Value="7,3" />
+      <Setter Property="Margin" Value="0" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="Focusable" Value="False" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+      <Setter Property="HorizontalContentAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.flat /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <!-- One of the bottom row: a faint fill and a thin edge always, so that it reads as a button also when it is not the one
+         in force (the old app's FolderFilterChoice). -->
+    <Style Selector="Button.flat.edge">
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Padding" Value="7,2" />
+    </Style>
+    <Style Selector="Button.flat.edge /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="Button.flat:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.flat:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="Button.plain:disabled">
+      <Setter Property="Opacity" Value="0.4" />
+    </Style>
+    <Style Selector="Button.flat:disabled">
+      <Setter Property="Opacity" Value="0.38" />
+    </Style>
+    <Style Selector="Button.flat:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <!-- The one that is in force now (a filter, a collection, a switch that is on). -->
+    <Style Selector="Button.flat.on /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style Selector="Button.flat.on Path">
+      <Setter Property="Stroke" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style Selector="Button.flat Path">
+      <Setter Property="Stroke" Value="{DynamicResource Text}" />
+      <Setter Property="StrokeThickness" Value="1.3" />
+      <Setter Property="StrokeJoin" Value="Round" />
+      <Setter Property="StrokeLineCap" Value="Round" />
+      <Setter Property="IsHitTestVisible" Value="False" />
+    </Style>
+    <!-- A row of a list that opens from a button (sizes, formats, folders inside a folder). -->
+    <Style Selector="Button.row">
+      <Setter Property="MinHeight" Value="28" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="BorderThickness" Value="0" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.row /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.row:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.row:disabled /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Subtle}" />
+    </Style>
+    <!-- What opens from a button: our own panel look instead of the theme's. -->
+    <Style Selector="FlyoutPresenter">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="5" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ContextMenu, MenuFlyoutPresenter">
+      <Setter Property="FontFamily" Value="{DynamicResource AppFont}" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <!-- The line between groups of a menu: as quiet as the lines elsewhere. -->
+    <Style Selector="ContextMenu Separator, MenuFlyoutPresenter Separator">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+      <Setter Property="Height" Value="1" />
+      <Setter Property="Margin" Value="8,4" />
+    </Style>
+    <!-- The rows of the folder tree: close together, the row of the page on screen marked quietly. -->
+    <Style Selector="ListBox.tree ListBoxItem">
+      <Setter Property="Padding" Value="2,0" />
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Margin" Value="0" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="ListBox.tree ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+    </Style>
+    <!-- The keyboard is in the tree (Tab): the row the arrow keys are on has a line around it. -->
+    <Style Selector="ListBox.tree.keys ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BoxShadow" Value="inset 0 0 0 1.5 #FF3182F6" />
+    </Style>
+
+    <!-- Marked text and the line around a box being typed in: the program's own colors, readable in both themes,
+         whatever accent color Windows is set to. -->
+    <Style Selector="TextBox">
+      <Setter Property="SelectionBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="SelectionForegroundBrush" Value="{DynamicResource OnAccent}" />
+    </Style>
+    <Style Selector="TextBox:focus /template/ Border#PART_BorderElement">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+    </Style>
+
+    <!-- A box to type words in (search, the address). -->
+    <Style Selector="TextBox.plain">
+      <Setter Property="MinHeight" Value="26" />
+      <Setter Property="Padding" Value="8,3" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="12.5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+
+    <!-- A key written on a chip, as on the keyboard. -->
+    <Style Selector="Border.key">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="5" />
+      <Setter Property="Padding" Value="7,1" />
+      <Setter Property="MinWidth" Value="26" />
+      <Setter Property="Height" Value="22" />
+    </Style>
+
+    <!-- A card: one setting, or one block of the guide. -->
+    <Style Selector="Border.card">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="12" />
+      <Setter Property="Padding" Value="18,14,18,16" />
+    </Style>
+
+    <!-- A box to type a number in. -->
+    <Style Selector="TextBox.number">
+      <Setter Property="MinHeight" Value="30" />
+      <Setter Property="MinWidth" Value="64" />
+      <Setter Property="Padding" Value="9,4" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="13" />
+      <Setter Property="HorizontalContentAlignment" Value="Right" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+
+    <!-- Guide and options: the old app's cards, choices, chips and the list of chapters. -->
+    <Style Selector="TextBlock.accent">
+      <Setter Property="Foreground" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="TextBlock.amber">
+      <Setter Property="Foreground" Value="#FFB7791F" />
+    </Style>
+    <Style Selector="Border.side">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="0,0,1,0" />
+    </Style>
+    <Style Selector="ScrollViewer.paper">
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+    </Style>
+    <Style Selector="Border.card.guide">
+      <Setter Property="CornerRadius" Value="14" />
+      <Setter Property="Padding" Value="22,18" />
+    </Style>
+    <Style Selector="Border.card.setting">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderThickness" Value="1.5" />
+    </Style>
+    <Style Selector="Border.inset">
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,10,14,11" />
+    </Style>
+    <Style Selector="Border.round">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="CornerRadius" Value="11" />
+    </Style>
+    <Style Selector="Border.badge">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,1,7,2" />
+    </Style>
+    <Style Selector="Border.line">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="Border.chip">
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,1" />
+    </Style>
+    <Style Selector="Border.guidekey">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource StrongLine}" />
+      <Setter Property="BorderThickness" Value="1,1,1,2" />
+      <Setter Property="CornerRadius" Value="6" />
+      <Setter Property="Padding" Value="7,0,7,1" />
+      <Setter Property="MinWidth" Value="26" />
+    </Style>
+    <Style Selector="Border.asks">
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="BorderBrush" Value="#FFB7791F" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,10,14,11" />
+    </Style>
+    <Style Selector="Border.entry">
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="Padding" Value="14,10,14,11" />
+    </Style>
+    <Style Selector="Border.entry.chosen">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="13,9,13,10" />
+    </Style>
+    <Style Selector="TextBox.entry">
+      <Setter Property="MinHeight" Value="34" />
+      <Setter Property="MinWidth" Value="0" />
+      <Setter Property="Padding" Value="8,4" />
+      <Setter Property="CornerRadius" Value="8" />
+      <Setter Property="FontSize" Value="15" />
+      <Setter Property="FontWeight" Value="SemiBold" />
+      <Setter Property="TextAlignment" Value="Center" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="Background" Value="{DynamicResource Panel}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.choice">
+      <Setter Property="Padding" Value="14,10,14,11" />
+      <Setter Property="CornerRadius" Value="10" />
+      <Setter Property="BorderThickness" Value="1" />
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="HorizontalAlignment" Value="Stretch" />
+      <Setter Property="VerticalAlignment" Value="Stretch" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+      <Setter Property="VerticalContentAlignment" Value="Top" />
+    </Style>
+    <Style Selector="Button.choice.chosen">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="BorderThickness" Value="2" />
+      <Setter Property="Padding" Value="13,9,13,10" />
+    </Style>
+    <Style Selector="Button.choice.key">
+      <Setter Property="Padding" Value="10,4,10,5" />
+      <Setter Property="VerticalContentAlignment" Value="Center" />
+      <Setter Property="VerticalAlignment" Value="Center" />
+    </Style>
+    <Style Selector="Button.choice.waiting">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+    </Style>
+    <Style Selector="Button.choice /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Paper}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Line}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.choice.waiting /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="Button.choice.chosen /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource Accent}" />
+    </Style>
+    <Style Selector="Button.choice:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+    </Style>
+    <Style Selector="Button.choice:pressed /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Line}" />
+    </Style>
+    <Style Selector="Button.choice:focus-visible /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="BorderBrush" Value="{DynamicResource FocusLine}" />
+    </Style>
+    <Style Selector="ListBox.contents">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="BorderThickness" Value="0" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem">
+      <Setter Property="Padding" Value="8,6" />
+      <Setter Property="CornerRadius" Value="7" />
+      <Setter Property="FontSize" Value="13.5" />
+      <Setter Property="Cursor" Value="Hand" />
+      <Setter Property="MinHeight" Value="0" />
+      <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem:selected">
+      <Setter Property="FontWeight" Value="SemiBold" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="Transparent" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem:selected /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+    <Style Selector="ListBox.contents ListBoxItem:selected:pointerover /template/ ContentPresenter#PART_ContentPresenter">
+      <Setter Property="Background" Value="{DynamicResource Raised}" />
+      <Setter Property="Foreground" Value="{DynamicResource Text}" />
+    </Style>
+  </Application.Styles>
+</Application>

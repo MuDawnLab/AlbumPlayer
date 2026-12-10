@@ -1,13 +1,13 @@
 using Avalonia;
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Layer 4: what only a real window at the monitor's real scale can show. A maximized window must sit exactly on
@@ -57,8 +57,9 @@ public static class FrameCheck {
             if (picture != null) {
                 // The very last pixel row inside the work area is drawn with the page's colors (the old app left it
                 // black): the page background, or a card that reaches the bottom.
-                uint bottom = picture.ClientPixel((int)((shown.Left - client.Left) + 300 * render), (int)(shown.Bottom - client.Top - 2));
-                Check(Near(bottom, 0xECEEF1, 6) || Near(bottom, 0xF4F5F7, 6), $"maximized: the last row of pixels is painted ({Hex(bottom)})");
+                // (A few places along the row: a line of a card's words may cross it at one of them.)
+                uint[] bottom = [.. new[] { 300, 500, 700 }.Select(x => picture.ClientPixel((int)((shown.Left - client.Left) + x * render), (int)(shown.Bottom - client.Top - 2)))];
+                Check(bottom.Any(p => Near(p, 0xECEEF1, 6) || Near(p, 0xF4F5F7, 6)), $"maximized: the last row of pixels is painted ({string.Join(" ", bottom.Select(Hex))})");
             }
 
             // The title bar's maximize button brings it back, and its drawing follows.

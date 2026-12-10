@@ -1,0 +1,48 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- The windows, controls, colors, size scale and the order things start in. The program the person opens. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <AssemblyName>AlbumPlayer</AssemblyName>
+    <AssemblyTitle>Album Player</AssemblyTitle>
+    <RootNamespace>AlbumPlayer.App</RootNamespace>
+    <!-- Drawn by make-icon.ps1 in the Store folder. -->
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <ApplicationManifest>app.manifest</ApplicationManifest>
+    <AvaloniaUseCompiledBindingsByDefault>true</AvaloniaUseCompiledBindingsByDefault>
+    <!-- How the program is published is chosen by build.ps1: -p:AlbumPlayerPublish=r2r (ReadyToRun) or aot (Native AOT). -->
+    <PublishReadyToRun Condition="'$(AlbumPlayerPublish)'=='r2r' Or '$(AlbumPlayerPublish)'=='r2rtrim'">true</PublishReadyToRun>
+    <PublishTrimmed Condition="'$(AlbumPlayerPublish)'=='r2rtrim'">true</PublishTrimmed>
+    <PublishAot Condition="'$(AlbumPlayerPublish)'=='aot'">true</PublishAot>
+    <!-- The 80 MB of symbols for the compiled program stay in obj\ (for looking into a crash), not beside the exe. -->
+    <CopyOutputSymbolsToPublishDirectory Condition="'$(AlbumPlayerPublish)'=='aot'">false</CopyOutputSymbolsToPublishDirectory>
+    <InvariantGlobalization>false</InvariantGlobalization>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Win32" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Themes.Fluent" />
+  </ItemGroup>
+  <ItemGroup>
+    <AvaloniaResource Include="Assets\**" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- Screen code does not touch files, so the file types are not in scope here by default. -->
+    <Using Remove="System.IO" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\AlbumPlayer.Core\AlbumPlayer.Core.csproj" />
+    <ProjectReference Include="..\AlbumPlayer.Data\AlbumPlayer.Data.csproj" />
+    <ProjectReference Include="..\AlbumPlayer.Windows\AlbumPlayer.Windows.csproj" />
+    <ProjectReference Include="..\AlbumPlayer.Media\AlbumPlayer.Media.csproj" />
+    <ProjectReference Include="..\AlbumPlayer.Files\AlbumPlayer.Files.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="AlbumPlayer.UiTests" />
+    <InternalsVisibleTo Include="AlbumPlayer.Checks" />
+  </ItemGroup>
+</Project>

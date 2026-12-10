@@ -1,18 +1,18 @@
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Covers;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// End-to-end cover workflow check using local sample test media: a cover from a photo
@@ -106,14 +106,14 @@ public static class CoverFlowCheck {
         string? ffmpeg = TestMedia.Ffmpeg(), ffprobe = TestMedia.Ffprobe();
         if (ffmpeg == null || ffprobe == null) { Fail("no FFmpeg in .ffmpeg\\bin"); return; }
         if (!await Task.Run(() => Directory.Exists(folder))) { Fail("there is no such folder: " + folder); return; }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
-        string saves = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "cover-saves-" + Guid.NewGuid().ToString("N")[..8]);
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string saves = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "cover-saves-" + Guid.NewGuid().ToString("N")[..8]);
         string before = await Task.Run(() => Fingerprint(real));
         // New files never go beside the originals here: all in one folder of the check's own.
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
             .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether);
         AppState.UseForChecks(basic);
-        var opened = await MadeUp.Open(data, GanJik.Core.Place.Folder(folder));
+        var opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder));
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         ErrorLog.Use(data);
@@ -124,7 +124,7 @@ public static class CoverFlowCheck {
         var inv = CultureInfo.InvariantCulture;
         const string Video = "Puppy in the Garden.mp4", Photo = "Cat on the Couch.png", Outside = "By the Window.jpg";
         try {
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Folder(folder));
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(folder));
             Place(window, 1138, 663);
             window.Show();
             await Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count > 10, 20000);
@@ -181,8 +181,10 @@ public static class CoverFlowCheck {
             double at = cover.SceneMsForChecks;
             cover.StepForChecks(1);
             await Until(() => cover.SceneMsForChecks > at + 1 && cover.ReadyForChecks, 15000);
-            double step = AppState.Settings.Get(AppSettings.SceneStep);
-            Check(About(cover.SceneMsForChecks - at, step, 45), $"F goes on by the scene step of the settings ({at:F0} -> {cover.SceneMsForChecks:F0} ms; the step is {step:F0} ms)");
+            // D and F have a setting of their own; at first they go one picture of the video at a time.
+            double step = AppState.Settings.Get(AppSettings.PictureStep);
+            double went = cover.SceneMsForChecks - at;
+            Check(step == 0 ? went is > 10 and < 50 : About(went, step, 45), $"F goes on by D and F's step of the settings ({at:F0} -> {cover.SceneMsForChecks:F0} ms; the step is {(step == 0 ? "one picture" : step.ToString("F0") + " ms")})");
             await Task.Delay(400);
             double stepped = cover.SceneMsForChecks;
             cover.StepForChecks(-1);
@@ -346,7 +348,7 @@ public static class CoverFlowCheck {
             Check(TileOf(window, Video, second.Id) != null, "[undo] puts it back where it was");
             window.DeleteCoversForChecks([second.Id, photoCover.Id]);
             await Until(() => catalog.Model.TrashedCovers().Count == 2, 3000);
-            window.Go(GanJik.Core.Place.CoverBin);
+            window.Go(AlbumPlayer.Core.Place.CoverBin);
             await Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count == 2, 8000);
             Check(window.Tiles.Tiles.Count == 2, $"the cover bin shows the {window.Tiles.Tiles.Count} deleted covers");
             await Settle(window, 300);
@@ -359,7 +361,7 @@ public static class CoverFlowCheck {
             await Until(() => !Directory.Exists(opened.Paths.CoverFolder(second.Id)), 5000);
             Check(await Task.Run(() => !Directory.Exists(opened.Paths.CoverFolder(second.Id))), "and its files off C:");
             Check(await Task.Run(() => File.Exists(videoTile.Path)), "the original is still where it was");
-            window.Go(GanJik.Core.Place.Folder(folder));
+            window.Go(AlbumPlayer.Core.Place.Folder(folder));
             await Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count >= files, 10000);
 
             // ----- 7. the large view: opened on the cover's scene, the column of covers, the / key -----
@@ -436,7 +438,7 @@ public static class CoverFlowCheck {
             await catalog.SetTag([tagged[1]], "자는 중", false);
             Check(await Until(() => catalog.Model.Tags.CountOf("자는 중") == 1, 3000), "a tag is taken off an original that got its record only when the tag was put on");
             await Settle(tagWindow, 150);
-            Check(tagWindow.ChipsForChecks.Children.OfType<Button>().Any(b => (b.Content as string ?? "").EndsWith("·", StringComparison.Ordinal)), "a tag only some of them carry is marked so");
+            Check(tagWindow.ChipsForChecks.Children.OfType<Button>().Any(b => (b.Content as string ?? "").StartsWith("– ", StringComparison.Ordinal)), "a tag only some of them carry is marked so");
             tagWindow.Close();
             await Until(() => window.Tiles.IsSettled && TileOf(window, Video, first.Id)?.Tags.Count == 2, 5000);
             Check(TileOf(window, Video, outside.Id)?.Tags.Count == 2, "every cover of an original carries its tags");
@@ -476,7 +478,7 @@ public static class CoverFlowCheck {
             window.Tiles.BringIntoView(index);
             await Settle(window, 300);
             // (A second folder window is open beside it: it must not take the moving pictures away.)
-            var beside = new FolderWindow(catalog, GanJik.Core.Place.Folder(folder));
+            var beside = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(folder));
             Place(beside, 700, 500);
             beside.Show();
             await Until(() => beside.Tiles.IsSettled && beside.Tiles.Tiles.Count > 10, 20000);
@@ -505,7 +507,7 @@ public static class CoverFlowCheck {
             long coverCount = catalog.Model.CoverCount;
             window.Close();
             await MadeUp.Close(catalog, opened.Library, opened.Cache);
-            var reopened = await MadeUp.Open(data, GanJik.Core.Place.Folder(folder));
+            var reopened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder));
             catalog = reopened.Catalog;
             await Task.Run(() => catalog.UseToolsForChecks(ffmpeg, ffprobe));
             Check(catalog.Model.CoverCount == coverCount && coverCount == 4, $"the {coverCount} covers are in the records");
@@ -516,7 +518,7 @@ public static class CoverFlowCheck {
             string oldOne = reopened.Paths.CoverFile(photoCover.Id, 1), oldTwo = reopened.Paths.CoverFile(photoCover.Id, 2);
             await Until(() => !File.Exists(oldOne) && !File.Exists(oldTwo), 8000);
             Check(await Task.Run(() => !File.Exists(oldOne) && !File.Exists(oldTwo) && File.Exists(reopened.Paths.CoverFile(photoCover.Id, 3))), "a changed cover's old pictures do not stay on C:");
-            window = new FolderWindow(catalog, GanJik.Core.Place.Covered);
+            window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Covered);
             Place(window, 1138, 663);
             window.Show();
             await Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count == 4 && window.Tiles.PicturesInViewReady(), 20000);

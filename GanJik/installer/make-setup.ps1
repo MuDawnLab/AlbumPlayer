@@ -14,9 +14,9 @@ param(
 )
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
-$ganjikRoot = Split-Path $PSScriptRoot -Parent                          # ...\사진\GanJik
+$ganjikRoot = Split-Path $PSScriptRoot -Parent                          # ...\AlbumPlayer\App
 $projectRoot = Split-Path $ganjikRoot -Parent                           # ...\사진
-$releaseDir = Join-Path $projectRoot "깃허브 준비\release"
+$releaseDir = Join-Path $projectRoot "Release\GitHub\release"
 if (-not $Zip) { $Zip = Join-Path $releaseDir "AlbumPlayer-Windows.zip" }
 if (-not $OutputDir) { $OutputDir = $releaseDir }
 $OutputDir = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputDir)).TrimEnd([char]92)
@@ -85,7 +85,7 @@ try {
 
     # ---- compile ----
     $iss = Join-Path $PSScriptRoot "AlbumPlayer.iss"
-    $icon = Join-Path $ganjikRoot "src\GanJik.App\app.ico"
+    $icon = Join-Path $ganjikRoot "src\AlbumPlayer.App\app.ico"
     New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
     & $Iscc "/Q" "/DAppVersion=$version" "/DSourceDir=$work" "/DIconFile=$icon" "/DOutputDir=$OutputDir" $iss
     if ($LASTEXITCODE -ne 0) { throw "ISCC failed ($LASTEXITCODE)." }

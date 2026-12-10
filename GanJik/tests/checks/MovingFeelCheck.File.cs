@@ -1,20 +1,20 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using GanJik.App;
-using GanJik.App.Grid;
-using GanJik.App.Making;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Grid;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // The preview and the real file (table E), making it (F), the options (G).
 public static partial class MovingFeelCheck {
@@ -190,7 +190,7 @@ public static partial class MovingFeelCheck {
         Say("== making it, and making one smaller ==");
         await Open(AppSettings.LanguageKorean);
         // F2: said in the folder window
-        var folder = FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+        var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
         Place(folder, 1000, 660);
         Check(await Until(() => TileOf(folder, "wide.mp4") != null, 15000), "the folder is there");
         var tile = TileOf(folder, "wide.mp4")!;

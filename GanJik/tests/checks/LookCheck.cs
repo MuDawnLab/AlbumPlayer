@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Folder;
-using GanJik.App.Windows;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
-using CorePlace = GanJik.Core.Place;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Folder;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
+using CorePlace = AlbumPlayer.Core.Place;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Pictures of the folder window, to be looked at: the sizes, scales, languages and colors the person uses, with
@@ -17,7 +17,7 @@ namespace GanJik.Checks;
 public static class LookCheck {
     public static async Task Run() {
         Say("== pictures to look at ==");
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string photos = await Task.Run(() => MadeUp.PhotoFolder("강아지 사진", 240));
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
@@ -114,9 +114,9 @@ public static class LookCheck {
             // its own picture too.
             async Task Popups(FolderWindow window, string name) {
                 int i = 0;
-                foreach (nint handle in GanJik.Windows.WindowTools.ThreadWindows()) {
-                    if (handle == Handle(window) || !GanJik.Windows.WindowTools.IsShownToWindows(handle)) continue;
-                    var popup = GanJik.Windows.WindowTools.Capture(handle);
+                foreach (nint handle in AlbumPlayer.Windows.WindowTools.ThreadWindows()) {
+                    if (handle == Handle(window) || !AlbumPlayer.Windows.WindowTools.IsShownToWindows(handle)) continue;
+                    var popup = AlbumPlayer.Windows.WindowTools.Capture(handle);
                     if (popup != null && popup.Width > 40 && popup.Height > 40) await SaveAsync(popup, name + "-popup" + (i++ == 0 ? "" : i.ToString()));
                 }
             }
@@ -175,7 +175,7 @@ public static class LookCheck {
         }
     }
 
-    static Task SaveAsync(GanJik.Windows.WindowPicture picture, string name) => Task.Run(() => {
+    static Task SaveAsync(AlbumPlayer.Windows.WindowPicture picture, string name) => Task.Run(() => {
         Directory.CreateDirectory(OutFolder);
         var info = new SkiaSharp.SKImageInfo(picture.Width, picture.Height, SkiaSharp.SKColorType.Bgra8888, SkiaSharp.SKAlphaType.Opaque);
         using var bitmap = new SkiaSharp.SKBitmap(info);

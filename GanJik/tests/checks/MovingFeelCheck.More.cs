@@ -1,18 +1,18 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Making;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // What a second list of the old window's features named: each of them in the window itself.
 public static partial class MovingFeelCheck {
@@ -45,7 +45,7 @@ public static partial class MovingFeelCheck {
 
         // H1, H2: the part that is marked in a large view
         var v = await Marked(10000, 12000);
-        var folder = FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+        var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
         Place(folder, 1000, 660);
         Check(await Until(() => TileOf(folder, "ramp.mp4") != null, 15000), "the folder is there");
         var w = await Opened(folder, new MovingStart { Path = Video("ramp.mp4"), PositionMs = 13500 });

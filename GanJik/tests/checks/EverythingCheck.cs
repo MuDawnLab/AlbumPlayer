@@ -1,9 +1,9 @@
 using System.Diagnostics;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Step 2b with the real Everything: GanJik asks it which folders hold photos and videos, and reads those folders.
@@ -14,7 +14,7 @@ namespace GanJik.Checks;
 public static class EverythingCheck {
     public static async Task Run() {
         Say("== Everything: asked for the folders that hold photos (made-up files only) ==");
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "everything-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "everything-" + Guid.NewGuid().ToString("N")[..8]);
         var expected = new List<string>();
         await Task.Run(() => {
             void Photo(string folder, string name) {

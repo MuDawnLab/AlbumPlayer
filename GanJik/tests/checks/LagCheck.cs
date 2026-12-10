@@ -2,12 +2,12 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Windows;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Layer 5: how long the screen thread keeps input waiting (what a person feels as a freeze), and how evenly

@@ -1,13 +1,13 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Files;
-using GanJik.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Files;
+using AlbumPlayer.Windows;
 
-namespace GanJik.CrashRunner;
+namespace AlbumPlayer.CrashRunner;
 
-// GanJik.CrashRunner <data folder> <what> [arguments] [switches]
+// AlbumPlayer.CrashRunner <data folder> <what> [arguments] [switches]
 //   move <file> <folder> | copy <file> <folder> | movefolder <folder> <folder>
 //   rename <file> <new name> | renamefolder <folder> <new name> | recycle <file> | recover
 // Switches: --kill-at <point>   end this process on the spot when the work reaches that point

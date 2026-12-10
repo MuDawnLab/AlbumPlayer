@@ -14,7 +14,7 @@ function Publish([string]$project, [string]$mode, [string]$folder) {
     $target = Join-Path $out $folder
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $log = & $dotnet publish (Join-Path $ganjikRoot $project) -c Release -r win-x64 --self-contained "-p:GanJikPublish=$mode" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
+    $log = & $dotnet publish (Join-Path $ganjikRoot $project) -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=$mode" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
     $ok = $LASTEXITCODE -eq 0
     Write-Host ("publish {0} ({1}): {2} in {3:N0} s" -f $folder, $mode, $(if ($ok) { "ok" } else { "FAILED" }), $clock.Elapsed.TotalSeconds)
     $log | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) } | Sort-Object -Unique | Select-Object -First 25 | ForEach-Object { Write-Host ("    " + $_) }
@@ -42,24 +42,24 @@ function Median([double[]]$values) {
 
 if (-not $SkipPublish) {
     foreach ($mode in $Modes) {
-        [void](Publish "tests\checks\GanJik.Checks.csproj" $mode "probe-$mode")
-        [void](Publish "src\GanJik.App\GanJik.App.csproj" $mode "app-$mode")
+        [void](Publish "tests\checks\AlbumPlayer.Checks.csproj" $mode "probe-$mode")
+        [void](Publish "src\AlbumPlayer.App\AlbumPlayer.App.csproj" $mode "app-$mode")
     }
 }
 
 foreach ($mode in $Modes) {
     Write-Host ""
     Write-Host "===== $mode ====="
-    $probe = Join-Path $out "probe-$mode\GanJik.Checks.exe"
+    $probe = Join-Path $out "probe-$mode\AlbumPlayer.Checks.exe"
     if (Test-Path -LiteralPath $probe) {
         $r = Run-Hidden $probe @("probe")
         $r.Text | ForEach-Object { Write-Host $_ }
         Write-Host ("probe exit " + $r.Code)
     } else { Write-Host "probe: not published" }
 
-    $app = Join-Path $out "app-$mode\GanJik.exe"
+    $app = Join-Path $out "app-$mode\AlbumPlayer.exe"
     if (Test-Path -LiteralPath $app) {
-        Write-Host ("app folder: " + (Folder-Size (Join-Path $out "app-$mode")) + ", GanJik.exe " + ("{0:N1} MB" -f ((Get-Item -LiteralPath $app).Length / 1MB)))
+        Write-Host ("app folder: " + (Folder-Size (Join-Path $out "app-$mode")) + ", AlbumPlayer.exe " + ("{0:N1} MB" -f ((Get-Item -LiteralPath $app).Length / 1MB)))
         $data = Join-Path $env:TEMP ("ganjik-start-" + [guid]::NewGuid().ToString("N"))
         $first = @(); $shown = @(); $work = @(); $private = @()
         for ($i = 0; $i -lt $Runs; $i++) {

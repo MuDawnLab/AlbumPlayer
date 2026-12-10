@@ -14,7 +14,7 @@ $ErrorActionPreference = "Stop"
 $repoName = "MuDawnLab/AlbumPlayer"
 $api = "https://api.github.com"
 $projectRoot = Split-Path (Split-Path $PSScriptRoot -Parent) -Parent
-$releaseDir = Join-Path $projectRoot "깃허브 준비\release"
+$releaseDir = Join-Path $projectRoot "Release\GitHub\release"
 if (-not $Setup) { $Setup = Join-Path $releaseDir "AlbumPlayer-Setup.exe" }
 $file = Get-Item -LiteralPath $Setup
 if ($file.Name -ne "AlbumPlayer-Setup.exe") { throw "The file must be named AlbumPlayer-Setup.exe." }

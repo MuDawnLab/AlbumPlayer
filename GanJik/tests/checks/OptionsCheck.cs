@@ -8,12 +8,12 @@ using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Windows;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Settings and guide: that no setting and no shortcut is missing, that the keys, the numbers and the skips do what they
@@ -91,13 +91,22 @@ public static class OptionsCheck {
     // Every setting and every command, one by one.
     static void Counts(OptionsWindow window) {
         var shown = window.SettingsForChecks.ToList();
-        var missing = AppSettings.All.Where(d => !shown.Contains(d)).Select(d => d.Key).ToList();
-        Check(missing.Count == 0, $"every setting is there: {shown.Distinct().Count()} of {AppSettings.All.Count}" + (missing.Count > 0 ? ", missing " + string.Join(" ", missing) : ""));
+        // Every page, with what is inside its folds too.
         var tags = new HashSet<string>();
+        var texts = new HashSet<string>();
         foreach (string id in window.SectionIds) {
             window.Go(id, null);
-            foreach (var card in window.PageForChecks().Children) if (card is Border { Tag: string tag }) tags.Add(tag);
+            foreach (var control in All<Control>(window.PageForChecks())) {
+                if (control.Tag is string tag) tags.Add(tag);
+                if (control is TextBlock text) texts.Add(Says(text));
+            }
         }
+        // A formula's numbers stand under the formula with their titles, and the AI connection draws its settings step by
+        // step in its own panels: those are there when the title is on a page, or when the four panels are.
+        var ai = AppSettings.Sections.First(s => s.Settings.Contains(AppSettings.AiProvider)).Settings;
+        bool aiPanels = new SettingDef[] { AppSettings.AiProvider, AppSettings.SubAiProvider, AppSettings.SttProvider, AppSettings.ImgEditProvider }.All(d => tags.Contains(d.Key));
+        var missing = AppSettings.All.Where(d => !shown.Contains(d) && !texts.Contains(TextRules.KeepWords(d.Title.Now).Replace("⁠", "")) && !(aiPanels && ai.Contains(d))).Select(d => d.Key).ToList();
+        Check(missing.Count == 0, $"every setting is there: {AppSettings.All.Count - missing.Count} of {AppSettings.All.Count} ({shown.Distinct().Count()} as cards)" + (missing.Count > 0 ? ", missing " + string.Join(" ", missing) : ""));
         var undrawn = window.SettingIdsForChecks.Where(id => !tags.Contains(id)).ToList();
         Check(undrawn.Count == 0, "every one of them is drawn as a card" + string.Concat(undrawn.Select(u => " -" + u)));
         window.Go("advanced", null);
@@ -127,7 +136,7 @@ public static class OptionsCheck {
         }
         // A chip is never taller than the line it is in.
         foreach (var chip in All<Border>(page).Where(b => b.Classes.Contains("chip") || b.Classes.Contains("guidekey")))
-            if (chip.IsEffectivelyVisible && chip.FindAncestorOfType<TextBlock>() is { } line && chip.Bounds.Height > line.LineHeight + 0.5) Fail($"{where}: chip {chip.Bounds.Height:F1} in a line of {line.LineHeight:F0}");
+            if (chip.IsEffectivelyVisible && chip.FindAncestorOfType<TextBlock>() is { } line && chip.Bounds.Height > line.LineHeight + 0.5) Fail($"{where}: chip {chip.Bounds.Height:F1} in a line of {line.LineHeight:F0}: " + (chip.Child is TextBlock words ? Says(words) : ""));
         foreach (var keys in All<OptionsWindow.NameAndKeys>(page)) {
             var (a, b) = (keys.Children[0].Bounds, keys.Children[1].Bounds);
             if (keys.IsEffectivelyVisible && a.Deflate(0.6).Intersects(b.Deflate(0.6))) Fail($"{where}: a name runs into its keys");
@@ -139,7 +148,7 @@ public static class OptionsCheck {
     static async Task Works(OptionsWindow window) {
         void Key(PhysicalKey physical, Key key, KeyModifiers mods = KeyModifiers.None, Interactive? from = null) =>
             (from ?? window).RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, PhysicalKey = physical, KeyModifiers = mods, Source = from ?? window });
-        Border Card(string section, string tag) { window.Go(section, tag); return window.PageForChecks().Children.OfType<Border>().First(b => Equals(b.Tag, tag)); }
+        Border Card(string section, string tag) { window.Go(section, tag); return All<Border>(window.PageForChecks()).First(b => Equals(b.Tag, tag)); }
         StackPanel Row(string id) => All<StackPanel>(window.PageForChecks()).First(p => Equals(p.Tag, id));
         Button Labelled(Visual within, string label) => All<Button>(within).First(b => Equals(b.Content, label));
         Button Main(string id) => All<Button>(Row(id)).First(b => b.Classes.Contains("key"));
@@ -174,7 +183,8 @@ public static class OptionsCheck {
         AppState.Change(AppSettings.ClipSeconds, 7);
         var hover = Card("editor", "hoverPlay");
         var cards = window.PageForChecks().Children;
-        Check(cards.IndexOf(Card("editor", "clipSeconds")) == cards.IndexOf(hover) + 1 && Card("editor", "clipSeconds").IsVisible, "the time is right below, and shows");
+        // Right under it, how long a video without a thumbnail may be, then the time.
+        Check(cards.IndexOf(Card("editor", "hoverVideoSeconds")) == cards.IndexOf(hover) + 1 && cards.IndexOf(Card("editor", "clipSeconds")) == cards.IndexOf(hover) + 2 && Card("editor", "clipSeconds").IsVisible, "the time is right below, and shows");
         Click(All<Button>(hover).Where(b => b.Classes.Contains("choice")).ElementAt(1));
         Check(!Card("editor", "clipSeconds").IsVisible && AppState.Settings.Get(AppSettings.ClipSeconds) == 7, "off: the time hides and keeps 7");
         await Snap(window, "options-hover-off");
@@ -184,10 +194,10 @@ public static class OptionsCheck {
         Check(!Card("uncovered", "uncoveredRecheck").IsVisible, "added folders only: the whole computer's settings hide");
         Click(All<Button>(Card("uncovered", "uncoveredRange")).Where(b => b.Classes.Contains("choice")).ElementAt(1));
         Click(All<Button>(Card("browse", "wideTiles")).Where(b => b.Classes.Contains("choice")).ElementAt(1));
-        Check(!Card("browse", "fillGaps").IsVisible, "one cell each: the gap setting hides");
+        Check(!Card("browse", "fillGaps").IsEffectivelyVisible, "one cell each: the gap setting hides");
         Click(All<Button>(Card("browse", "wideTiles")).Where(b => b.Classes.Contains("choice")).ElementAt(0));
 
-        // The wait before the real file: only while the file is made by itself (98). Asked to go to it while it is hidden, the
+        // The wait before the real file: only while the file is made by itself. Asked to go to it while it is hidden, the
         // window goes to the setting above it.
         AppState.Change(AppSettings.MovingDelay, 1500);
         Check(!Card("gif", "movingDelay").IsVisible && AppState.Settings.Get(AppSettings.MovingDelay) == 1500, "only when Make is clicked: the wait hides and keeps 1.5 s");
@@ -202,19 +212,19 @@ public static class OptionsCheck {
         Click(All<Button>(Card("gif", "movingReal")).Where(b => b.Classes.Contains("choice")).ElementAt(1));
         Check(!Card("gif", "movingDelay").IsVisible, "and hides again");
 
-        // The one folder for new files (100): its card shows only while "all in one folder" is chosen, and keeps the folder.
+        // The one folder for new files: its card shows only while "all in one folder" is chosen, and keeps the folder.
         var place = Card("save", "newFilePlace");
         TextBox Folder() => All<TextBox>(Card("save", "newFilePlace")).First(b => b.IsReadOnly);
         Check(!Folder().IsEffectivelyVisible, "a folder inside that folder: no folder to choose");
         Click(All<Button>(place).Where(b => b.Classes.Contains("choice")).ElementAt(2));
         await Settle(window, 60);
-        string first = GanJik.App.Background.ViewerSetup.FirstNewFilesFolder();
+        string first = AlbumPlayer.App.Background.ViewerSetup.FirstNewFilesFolder();
         Check(Folder().IsEffectivelyVisible && Folder().Text == first, "all in one folder: the folder shows, the first one: " + Folder().Text);
         Check(!Labelled(place, "기본 폴더로 되돌리기").IsVisible && Labelled(place, "다른 폴더 선택…").IsEffectivelyVisible && Labelled(place, "이 폴더 열기").IsEffectivelyVisible, "with its two buttons");
         AppState.Change(AppSettings.NewFilesFolder, @"Q:\모아 두는 곳\새 파일");
         await Settle(window, 60);
-        Check(Folder().Text == @"Q:\모아 두는 곳\새 파일" && Labelled(place, "기본 폴더로 되돌리기").IsVisible && GanJik.App.Background.ViewerSetup.NewFilesFolder() == @"Q:\모아 두는 곳\새 파일", "a chosen folder shows, with the way back");
-        Check(string.Join(" | ", GanJik.App.Background.ViewerSetup.NewFilePlaces(@"C:\사진\앨범 플레이어 편집")) == @"C:\사진\앨범 플레이어 편집 | Q:\모아 두는 곳\새 파일 | " + first, "a new file is tried in the place asked for, the chosen folder, then the first folder");
+        Check(Folder().Text == @"Q:\모아 두는 곳\새 파일" && Labelled(place, "기본 폴더로 되돌리기").IsVisible && AlbumPlayer.App.Background.ViewerSetup.NewFilesFolder() == @"Q:\모아 두는 곳\새 파일", "a chosen folder shows, with the way back");
+        Check(string.Join(" | ", AlbumPlayer.App.Background.ViewerSetup.NewFilePlaces(@"C:\사진\앨범 플레이어 편집")) == @"C:\사진\앨범 플레이어 편집 | Q:\모아 두는 곳\새 파일 | " + first, "a new file is tried in the place asked for, the chosen folder, then the first folder");
         await Snap(window, "options-one-folder");
         window.Go("all", null);
         Check(All<TextBlock>(window.PageForChecks()).Any(t => Says(t).Contains("한곳에 다 모으기") && Says(t).Contains(@"Q:\모아 두는 곳\새 파일")), "the overview says the folder too");
@@ -285,13 +295,13 @@ public static class OptionsCheck {
         window.PageForChecks();
         AppState.Change(AppSettings.SkipTimes[7], 12.5);
         Click(Main("skip8back"));
-        Key(PhysicalKey.G, Avalonia.Input.Key.G);
-        Check(Map().CommandFor(KeyCode.G, KeyMods.None)?.Id == "skip8back", "a skip takes a key");
+        Key(PhysicalKey.H, Avalonia.Input.Key.H);
+        Check(Map().CommandFor(KeyCode.H, KeyMods.None)?.Id == "skip8back", "a skip takes a key");
         Border Line(string key) => All<Border>(window.PageForChecks()).First(b => Equals(b.Tag, key));
         Click(Labelled(Line("skip7"), "빼기"));
-        Check(AppState.Settings.Get(AppSettings.SkipCount) == 9 && AppState.Settings.Get(AppSettings.SkipTimes[6]) == 12.5 && Map().CommandFor(KeyCode.G, KeyMods.None)?.Id == "skip7back", "one taken away: the next moves up with its time and key");
+        Check(AppState.Settings.Get(AppSettings.SkipCount) == 9 && AppState.Settings.Get(AppSettings.SkipTimes[6]) == 12.5 && Map().CommandFor(KeyCode.H, KeyMods.None)?.Id == "skip7back", "one taken away: the next moves up with its time and key");
         Click(Labelled(Row("skip7back"), "키 빼기"));
-        Check(Map().CommandFor(KeyCode.G, KeyMods.None) == null, "its key is taken off");
+        Check(Map().CommandFor(KeyCode.H, KeyMods.None) == null, "its key is taken off");
         Click(Labelled(window.PageForChecks(), SkipTexts.Add.Now));
         Check(AppState.Settings.Get(AppSettings.SkipCount) == 10, "and one is added");
         var skipBox = All<TextBox>(Line("skip5")).Single();
@@ -304,6 +314,7 @@ public static class OptionsCheck {
         // The language: the page stays, in the other language.
         window.Go("screen", null);
         AppState.Change(AppSettings.Language, AppSettings.LanguageEnglish);
-        Check(All<TextBlock>(window.PageForChecks()).Any(t => Says(t) == "Light or dark screen?") && !All<TextBlock>(window.PageForChecks()).Any(t => Says(t).Contains("화면을 밝게")), "the language changes the page at once");
+        // (The page asks each setting as a question: the colors' line is "Light or dark album window?".)
+        Check(All<TextBlock>(window.PageForChecks()).Any(t => Says(t).Contains("Light or dark album window?")) && !All<TextBlock>(window.PageForChecks()).Any(t => Says(t).Contains("앨범창을 밝게 할까요")), "the language changes the page at once");
     }
 }

@@ -1,10 +1,10 @@
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Where subtitles are drawn when the video leaves black bars (a 16:9 video in a square window): inside the

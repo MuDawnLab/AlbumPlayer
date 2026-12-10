@@ -1,16 +1,16 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
-using GanJik.Media.Mpv;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 public static partial class FaceCheck {
     static Task<bool> Until(Func<bool> done, int ms = 30000) => MadeUp.Until(done, ms);
@@ -244,7 +244,7 @@ public static partial class FaceCheck {
             // ----- moved, renamed, its folder renamed: the faces and what was said go along -----
             string there = Path.Combine(media, "옮긴 곳");
             Directory.CreateDirectory(there);
-            var batch = (await catalog.Files!.Enqueue(new GanJik.Files.TransferRequest { Items = [new() { From = Path.Combine(media, "바이올린 1.jpg"), TargetFolder = there }, new() { From = Path.Combine(media, "바이올린 거울.webp"), TargetFolder = there }, new() { From = Path.Combine(media, "남자.jpg"), TargetFolder = there }] })).Batch!;
+            var batch = (await catalog.Files!.Enqueue(new AlbumPlayer.Files.TransferRequest { Items = [new() { From = Path.Combine(media, "바이올린 1.jpg"), TargetFolder = there }, new() { From = Path.Combine(media, "바이올린 거울.webp"), TargetFolder = there }, new() { From = Path.Combine(media, "남자.jpg"), TargetFolder = there }] })).Batch!;
             await Until(() => !batch.Active);
             await catalog.Files.RenameFile(Path.Combine(media, "정장.jpg"), "새 정장.jpg");
             await Until(() => catalog.Listings.Find(there) is { Files.Count: 3 } && catalog.Listings.Find(media)!.Files.Any(f => f.Name == "새 정장.jpg"));

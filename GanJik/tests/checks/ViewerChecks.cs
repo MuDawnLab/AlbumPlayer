@@ -2,16 +2,16 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The large view with the real player, in a real window nobody sees: what a person does (open, next file, D / F,
@@ -98,7 +98,7 @@ public static class ViewerChecks {
     /// </summary>
     static async Task Recycling(Catalog catalog, LagWatch watch, IReadOnlyList<string> videos) {
         Say("-- Delete in the large view (the real player holds the files) --");
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "viewer-delete-" + Guid.NewGuid().ToString("N")[..10]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "viewer-delete-" + Guid.NewGuid().ToString("N")[..10]);
         string folder = Path.Combine(root, "지울 것"), bin = Path.Combine(root, "휴지통 흉내");
         string realName = "간직 검사 " + Guid.NewGuid().ToString("N")[..8] + ".mp4";
         var made = await Task.Run(() => {
@@ -169,10 +169,11 @@ public static class ViewerChecks {
             bool wentOn = await Until(() => window.Status.Count == 1 && window.Status.Item?.Path == three[0].Path, 4000);
             bool cameBack = await Until(() => window.Status is { Count: 2, Index: 1, Showing: true } && window.Status.Item?.Path == three[2].Path, 10000);
             double backMs = clock.Elapsed.TotalMilliseconds;
-            bool why = await Until(() => engine.StatusLineForChecks.StartsWith(WorkTexts.NotRecycled.Now, StringComparison.Ordinal), 3000);
-            string line = engine.StatusLineForChecks;
+            // (Why is said in the corner for a few seconds, as a line that goes by itself.)
+            bool why = await Until(() => engine.NoteForChecks.StartsWith(WorkTexts.NotRecycled.Now, StringComparison.Ordinal), 3000);
+            string line = engine.NoteForChecks;
             await Task.Delay(700);
-            bool stays = engine.StatusLineForChecks == line;
+            bool stays = engine.NoteForChecks == line;
             lag = watch.Between(from, LagWatch.Now);
             bool stillThere = await Task.Run(() => File.Exists(three[2].Path));
             bool listed = catalog.Listings.Find(folder) is { } after && after.Files.Any(f => f.Name == three[2].Name) && !catalog.AnyGoing;
@@ -255,8 +256,8 @@ public static class ViewerChecks {
         Say("== the large view (real player, hidden window) ==");
         var videos = await Task.Run(TestMedia.Videos);
         if (videos.Count < 5) { Fail("the made-up videos could not be made"); return; }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
-        string media = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "viewer-media-2");
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string media = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "viewer-media-2");
         // A folder as a person has it: videos, a photo, a moving picture, and subtitles named after a video.
         var files = await Task.Run(() => {
             Directory.CreateDirectory(media);
@@ -275,7 +276,7 @@ public static class ViewerChecks {
             string? slow = TestMedia.Video("v8-5fps.mp4", 1280, 720, 5, 8, sound: false);
             if (slow != null) Take(slow, "느린 영상 5.mp4");
             // A video stored lying on its side (a phone held upright).
-            string? side = TestMedia.Made("v9-sideways.mp4", "-display_rotation 90 -i " + GanJik.Media.Ffmpeg.Quote(videos[2].Replace("v3-square-1080", "v1-1080p30")) + " -t 6 -c copy");
+            string? side = TestMedia.Made("v9-sideways.mp4", "-display_rotation 90 -i " + AlbumPlayer.Media.Ffmpeg.Quote(videos[2].Replace("v3-square-1080", "v1-1080p30")) + " -t 6 -c copy");
             if (side != null) Take(side, "옆으로 저장된 영상.mp4");
             // A video stored bigger than any window here shows it (last, so the others keep their places).
             Take(videos[4], "큰 영상 4K.mp4");
@@ -283,7 +284,8 @@ public static class ViewerChecks {
                 "1\n00:00:00,500 --> 00:00:03,000\n첫 번째 줄이에요\n\n2\n00:00:03,500 --> 00:00:06,000\n두 번째 줄 {괄호}와 \\백슬래시\n\n3\n00:00:07,000 --> 00:00:09,500\n세 번째 줄\n둘째 행\n\n");
             return list;
         });
-        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
+        // (A scene is saved the other way than at first, its own picture at its own size: that is what is looked at below.)
+        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean).With(AppSettings.SaveAsShown, false);
         AppState.UseForChecks(basic);
         var opened = await MadeUp.Open(data);
         var catalog = opened.Catalog;
@@ -527,9 +529,15 @@ public static class ViewerChecks {
             Move(window, area.Width * 0.5, area.Height * 0.45);
             await Save(window, "viewer-9-box-drawing");
             Check(window.Video.Host!.Cursor == HostCursor.SizeAll, "inside the box the pointer is the four-way arrow");
-            Move(window, area.Width * 0.60, area.Height * 0.45);
-            await Task.Delay(60);
-            Check(window.Video.Host.Cursor == HostCursor.SizeWE, "on the box's right side the pointer is the left-right arrow");
+            // (A box drawn keeps the cells' shape, so its right side is not where the drag ended: it is looked for going right
+            // from the middle, at the height where the pointer was inside.)
+            bool onSide = false;
+            for (double x = 0.5; x <= 0.75 && !onSide; x += 0.004) {
+                Move(window, area.Width * x, area.Height * 0.45);
+                await Task.Delay(25);
+                onSide = window.Video.Host.Cursor == HostCursor.SizeWE;
+            }
+            Check(onSide, "on the box's right side the pointer is the left-right arrow");
             await Click(window, engine.PlaceOf(OsdHit.AreaDone));
             Check(await Until(() => !window.Status.AreaEditing, 2000), "[✓ 다 그렸어요] ends drawing");
             Move(window, area.Width * 0.5, area.Height - 20);
@@ -615,6 +623,8 @@ public static class ViewerChecks {
             window.ControlsForChecks!.Close();
             await Task.Delay(200);
             from = LagWatch.Now;
+            // (The three lines under [More], open at first, are folded here: with them open the panel scrolls inside its half of the work area.)
+            AppState.Remember("adjustMore", "0");
             window.Run("openAdjust");
             await Until(() => window.AdjustForChecks != null, 2000);
             await Settle(window.AdjustForChecks!, 250);
@@ -622,7 +632,8 @@ public static class ViewerChecks {
             await Snap(window.AdjustForChecks!, "viewer-15-adjust");
             SizedRight(window.AdjustForChecks!, "the adjust panel");
             var adjustRect = WindowTools.WindowRect(Handle(window.AdjustForChecks!));
-            Check(adjustRect.Height <= screen.WorkingArea.Height / 2 + 8 && !window.AdjustForChecks!.ScrollsForChecks, $"the adjust panel is at most half the work area tall and all of it shows ({adjustRect.Width}x{adjustRect.Height} px of {screen.WorkingArea.Height})");
+            // (What is over that scrolls inside, rather than cover more of the video.)
+            Check(adjustRect.Height <= screen.WorkingArea.Height / 2 + 8, $"the adjust panel is at most half the work area tall ({adjustRect.Width}x{adjustRect.Height} px of {screen.WorkingArea.Height})");
             window.AdjustForChecks!.Close();
             await Task.Delay(200);
             from = LagWatch.Now;
@@ -696,9 +707,13 @@ public static class ViewerChecks {
                 double saveMs = clock.Elapsed.TotalMilliseconds;
                 var bigSize = savedBig ? await Task.Run(() => { using var codec = SKCodec.Create(engine.LastSaved!); return (codec.Info.Width, codec.Info.Height); }) : (0, 0);
                 await Task.Delay(300);
-                double afterSave = Apart(beforeSave, await Shot(window));
-                Check(bigSize == (3840, 2160) && engine.DrawPlanForChecks.Smaller && afterSave < 1,
-                    $"saved as a JPG while drawn halved: the file is the stored scene ({bigSize.Item1}x{bigSize.Item2}) after {saveMs:F0} ms, and the screen is as before ({afterSave:F2} of 255 apart)");
+                var shotAfter = await Shot(window);
+                double afterSave = Apart(beforeSave, shotAfter);
+                // (The JPG is tied to its original, so the column of files made from it comes up beside the picture the first
+                // time: then the picture is narrower, and only its being drawn halved still is looked at.)
+                bool columnCame = window.MadeForChecks.IsVisible && shotAfter?.Width < beforeSave?.Width;
+                Check(bigSize == (3840, 2160) && engine.DrawPlanForChecks.Smaller && (afterSave < 1 || columnCame),
+                    $"saved as a JPG while drawn halved: the file is the stored scene ({bigSize.Item1}x{bigSize.Item2}) after {saveMs:F0} ms, and the screen is as before ({afterSave:F2} of 255 apart; shots {beforeSave?.Width}x{beforeSave?.Height}, {shotAfter?.Width}x{shotAfter?.Height})");
                 Place(window, 1138, 663);
                 await Until(() => !engine.DrawPlanForChecks.Smaller, 3000);
                 // A photo is never drawn the light way, however big it is.

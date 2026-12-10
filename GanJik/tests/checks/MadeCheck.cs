@@ -1,14 +1,14 @@
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using GanJik.Windows.Shell;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using AlbumPlayer.Windows.Shell;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// New files that stay tied to their original, in the large view: a scene saved, [Save as new file] and a moving
@@ -67,7 +67,11 @@ public static class MadeCheck {
             await Until(() => view.Status.PositionMs > sceneAt + 1200, 6000);
             view.Run("partCycle");
             await Until(() => view.Status is { PartStartMs: not null, PartEndMs: not null }, 3000);
+            // (At first what is made waits until the video is closed: here it goes once the video is paused.)
+            AppState.Change(AppSettings.MakeWhen, AppSettings.MakeAfterPlay);
             view.Run("saveGif");
+            await Task.Delay(300);
+            view.Engine.SetPaused(true);
             Check(await Until(() => Tied() == 3, 60000), "a part saved as a moving picture with its key is tied too");
             // (The part's mark is cleared: a part that repeats would bring the video back to its start further down.)
             view.Run("partCycle");
@@ -133,11 +137,11 @@ public static class MadeCheck {
             // ----- the menu
             column.MenuForChecks(jpg);
             var menu = view.LastMadeMenuForChecks!;
-            Check(menu.Where(e => e.Label.Length > 0).Select(e => e.Label).SequenceEqual([MadeTexts.MenuCopy.Now, MadeTexts.MenuShow.Now, MadeTexts.MenuSource.Now, MadeTexts.MenuRecycle.Now, MadeTexts.MenuDetach.Now]),
+            Check(menu.Where(e => e.Label.Length > 0).Select(e => e.Label).SequenceEqual([MadeTexts.MenuCopy.Now, MadeTexts.MenuShow.Now, WorkTexts.ShareWindows.Now, MadeTexts.MenuSource.Now, MadeTexts.MenuRecycle.Now, MadeTexts.MenuDetach.Now]),
                 "the menu: " + string.Join(" / ", menu.Where(e => e.Label.Length > 0).Select(e => e.Label)));
             Check(menu.Where(e => e.Label.Length > 0).All(e => e.About is { Length: > 0 }), "every line says what it does");
             await Settle(view, 300);
-            if (GanJik.App.Shell.MenuFrame.LastForChecks is { } popup) { await SnapMenu(popup, "65-menu-ko"); popup.Close(); }
+            if (AlbumPlayer.App.Shell.MenuFrame.LastForChecks is { } popup) { await SnapMenu(popup, "65-menu-ko"); popup.Close(); }
             // Taken off, and put back with [Undo].
             menu.First(e => e.Label == MadeTexts.MenuDetach.Now).Run!();
             Check(await Until(() => column.CountForChecks == 1 && Tied() == 2, 4000) && File.Exists(files[jpg].Path!), "[Take it off this original]: out of the column, and the file is where it was");
@@ -147,15 +151,17 @@ public static class MadeCheck {
             column.OfferForChecks.Button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
             Check(await Until(() => column.CountForChecks == 2 && Tied() == 3, 4000), "[Undo]: it is tied again");
 
-            // ----- a made file renamed by another program is followed; sent to the bin it is pale; brought back it is whole again
+            // ----- a made file renamed by another program is followed; sent to the bin it leaves the column; brought back it is there again
             string renamed = Path.Combine(edits, "이름 바꾼 움짤" + Path.GetExtension(files[moving].Path!));
             await Task.Run(() => File.Move(files[moving].Path!, renamed));
             catalog.Open(edits, fresh: true);
             Check(await Until(() => column.FilesForChecks.Any(f => f.Path != null && PathText.Same(f.Path, renamed)), 8000), "renamed in File Explorer, the moving picture is still in the column, under its new name");
             column.MenuForChecks(jpg);
-            GanJik.App.Shell.MenuFrame.LastForChecks?.Close();
+            AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
             view.LastMadeMenuForChecks!.First(e => e.Label == MadeTexts.MenuRecycle.Now).Run!();
-            Check(await Until(() => column.FilesForChecks.Count(f => !f.Usable) == 1, 8000) && !File.Exists(files[jpg].Path!) && File.Exists(video), "[Send to the Recycle Bin]: only that file went; in the column it is pale");
+            // (A file in the Recycle Bin leaves the column rather than stand in it as a gray tile; brought back it comes back.)
+            Check(await Until(() => column.CountForChecks == 1 && column.FilesForChecks.All(f => f.Usable), 8000) && !File.Exists(files[jpg].Path!) && File.Exists(video),
+                $"[Send to the Recycle Bin]: only that file went, and it leaves the column (pale {column.FilesForChecks.Count(f => !f.Usable)}; {string.Join(" | ", column.FilesForChecks.Select(f => f.Name + (f.Usable ? "" : f.Away ? " away" : " gone")))}, the file is there {File.Exists(files[jpg].Path!)}, the corner \"{view.Engine!.NoteForChecks}\")");
             await Settle(view, 300);
             await Snap(view, "65-one-in-the-bin");
             await Task.Run(() => File.Move(Path.Combine(bin, Path.GetFileName(files[jpg].Path!)), files[jpg].Path!));
@@ -318,13 +324,15 @@ public static class MadeCheck {
         OnlyOwnDrive(catalog, room.Data);
         ViewerSetup.NewFilesFolderForChecks = Path.Combine(room.Data, "together");
         IReadOnlyList<string>? inApp = null;
-        GanJik.App.Windows.FolderWindow.DragForChecks = paths => inApp = paths;
+        AlbumPlayer.App.Windows.FolderWindow.DragForChecks = paths => inApp = paths;
         try {
             string video = Path.Combine(room.Media, "강아지 산책.mp4"), photo = Path.Combine(room.Media, "사진.jpg");
             await Task.Run(() => { File.Copy(media.Video, video); File.Copy(media.Photo, photo); });
             await catalog.AddFolder(room.Media);
             await Until(() => catalog.Listings.Find(room.Media) is { Files.Count: 2 });
             int Tied() => catalog.Model.Made.All.Count(m => m.Tied);
+            // (At first what is made waits until the video is closed: here it goes once the video is paused.)
+            AppState.Change(AppSettings.MakeWhen, AppSettings.MakeAfterPlay);
             // A thumbnail, a saved scene and a moving picture near the beginning; later a second thumbnail and moving picture far from it.
             var view = ViewerWindows.Open(catalog, [new ViewerItem(video, Path.GetFileName(video), FileKinds.Of(video), new FileInfo(video).Length)], 0, null)!;
             Place(view, 1280, 672);
@@ -344,13 +352,14 @@ public static class MadeCheck {
                 view.Run("partCycle");
                 await Until(() => view.Status is { PartStartMs: not null, PartEndMs: not null }, 3000);
                 view.Run("saveGif");
+                await Task.Delay(300);
+                view.Engine.SetPaused(true);
                 await Until(() => Tied() == tied + 1, 60000);
                 view.Run("partCycle");
-                view.Engine.SetPaused(true);
             }
             await MakeAt(600, jpg: true);
             Check(catalog.Model.Covers.Count() == 1 && Tied() == 2, "a thumbnail, a saved scene and a moving picture of one video");
-            var folder = GanJik.App.Windows.FolderWindows.Open(GanJik.Core.Place.Folder(room.Media))!;
+            var folder = AlbumPlayer.App.Windows.FolderWindows.Open(AlbumPlayer.Core.Place.Folder(room.Media))!;
             Place(folder, 1280, 672);
             await Until(() => folder.Tiles.Tiles.Count == 2 && folder.Tiles.Tiles.Any(t => t.Cover != null), 8000);
             await Settle(folder, 600);
@@ -375,7 +384,8 @@ public static class MadeCheck {
             var handed = await Drag(Covered());
             Check(inApp != null && inApp.SequenceEqual([video]), "a folder of the program is still handed the original: " + Names(inApp ?? []));
             Check(handed.Count == 2 && Path.GetFileName(handed[0]) == "강아지 산책.jpg" && PathText.Same(handed[1], webp), "another program: the thumbnail under the original's name, and the moving picture made from it: " + Names(handed));
-            Check(File.Exists(handed[0]) && PathText.IsUnder(handed[0], room.Paths.WorkDir) && new FileInfo(handed[0]).Length == new FileInfo(room.Paths.CoverFile(Covered().Cover!.Id, Covered().Cover!.Revision)).Length,
+            // (The picture handed over is made from the original at full size, not the thumbnail's own small file.)
+            Check(File.Exists(handed[0]) && PathText.IsUnder(handed[0], room.Paths.WorkDir) && !PathText.Same(handed[0], room.Paths.CoverFile(Covered().Cover!.Id, Covered().Cover!.Revision)),
                 "the thumbnail is a copy in the program's own working folder; its own file is not handed out");
             Check(!handed.Any(p => PathText.Same(p, video)) && !handed.Any(p => PathText.Same(p, jpgFile)), "the original is not among them, nor the saved scene");
             var bytes = OleDrag.FilesOf(new OleDrag.FileData(handed));
@@ -416,9 +426,9 @@ public static class MadeCheck {
 
             // ----- where the new files show in the album (the setting), and the words beside the count
             string editsFolder = Path.GetDirectoryName(webp)!;
-            folder.Go(GanJik.Core.Place.Folder(editsFolder));
+            folder.Go(AlbumPlayer.Core.Place.Folder(editsFolder));
             Check(await Until(() => folder.View.Place.Path == editsFolder && folder.Tiles.Tiles.Count == 2 && folder.View.HiddenMade == 0, 8000), "their own folder opened: both new files show, as any file");
-            folder.Go(GanJik.Core.Place.Uncovered);
+            folder.Go(AlbumPlayer.Core.Place.Uncovered);
             Check(await Until(() => folder.View.Place.Kind == PlaceKind.Uncovered && !folder.View.Busy && folder.View.HiddenMade == 2, 8000) && folder.Tiles.Tiles.All(t => PathText.Same(t.Path, photo)),
                 $"the no-thumbnail collection leaves the two out (first value): {folder.Tiles.Tiles.Count} tile, {folder.View.HiddenMade} left out");
             await Settle(folder, 500);
@@ -427,7 +437,7 @@ public static class MadeCheck {
             AppState.Change(AppSettings.MadeShown, AppSettings.MadeShownEverywhere);
             Check(await Until(() => folder.View.HiddenMade == 0 && folder.Tiles.Tiles.Count == 3, 8000), "[Show them everywhere]: they are in that collection too");
             AppState.Change(AppSettings.MadeShown, AppSettings.MadeShownFolders);
-            folder.Go(GanJik.Core.Place.Everything);
+            folder.Go(AlbumPlayer.Core.Place.Everything);
             Check(await Until(() => folder.View.Place.Kind == PlaceKind.Everything && !folder.View.Busy && folder.View.HiddenMade == 2, 8000) && folder.Tiles.Tiles.Select(t => t.Path).Distinct().Count() == 2,
                 "[Leave them out where folders are gathered]: Everything has the two originals only");
             AppState.Change(AppSettings.MadeShown, AppSettings.MadeShownCustom);
@@ -435,7 +445,7 @@ public static class MadeCheck {
             Check(await Until(() => folder.View.HiddenMade == 1 && folder.Tiles.Tiles.Any(t => PathText.Same(t.Path, webp)) && !folder.Tiles.Tiles.Any(t => PathText.Same(t.Path, jpgFile)), 8000),
                 "[I choose place by place], Everything: GIFs only");
             AppState.Change(AppSettings.MadeShown, AppSettings.MadeShownNotUncovered);
-            folder.Go(GanJik.Core.Place.Folder(room.Media));
+            folder.Go(AlbumPlayer.Core.Place.Folder(room.Media));
             await Until(() => folder.View.Place.Path == room.Media && folder.Tiles.Tiles.Count == 2 && folder.Tiles.Tiles.Any(t => t.Cover != null), 8000);
             await Settle(folder, 400);
 
@@ -457,11 +467,11 @@ public static class MadeCheck {
             folder.Close();
         } catch (Exception problem) { Fail(problem.ToString()); }
         finally {
-            GanJik.App.Windows.FolderWindow.DragForChecks = null;
+            AlbumPlayer.App.Windows.FolderWindow.DragForChecks = null;
             ViewerSetup.NewFilesFolderForChecks = null;
             foreach (var v in ViewerWindows.Open_.ToArray()) v.Close();
             await Until(() => ViewerWindows.Open_.Count == 0, 5000);
-            foreach (var w in GanJik.App.Windows.FolderWindows.Open_.ToArray()) w.Close();
+            foreach (var w in AlbumPlayer.App.Windows.FolderWindows.Open_.ToArray()) w.Close();
             await NightCheck.Close(room);
         }
     }

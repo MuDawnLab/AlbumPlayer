@@ -1,14 +1,14 @@
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Making;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>The window that makes moving pictures: every format and way of playing, read back.</summary>
 public static class MovingCheck {
@@ -16,7 +16,7 @@ public static class MovingCheck {
 
     public static async Task Run() {
         Say("== the window that makes moving pictures ==");
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N")), media = Path.Combine(data, "media"), saves = Path.Combine(data, "saves");
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N")), media = Path.Combine(data, "media"), saves = Path.Combine(data, "saves");
         string ffmpeg = TestMedia.Ffmpeg()!, ffprobe = TestMedia.Ffprobe()!, video = Path.Combine(media, "소리 영상.mp4"), webp = Path.Combine(media, "움짤.webp"), gif = Path.Combine(media, "m.gif");
         await Task.Run(() => {
             Directory.CreateDirectory(media);
@@ -40,6 +40,7 @@ public static class MovingCheck {
         window.ChangeForChecks(o => o with { Text = "강아지 산책", TextSize = 9 });
         await Settle(window, 2500);
         await Snap(window, "moving-window");
+        await window.HoldForMaking();
         async Task Make(string what, Func<MovingOptions, MovingOptions> change, double seconds, bool sound = false) {
             window.ChangeForChecks(change);
             window.MakeForChecks();
@@ -74,24 +75,24 @@ public static class MovingCheck {
             Check(await Until(() => w.LastMadeForChecks is { Length: > 0 }), Path.GetFileName(other) + " becomes a gif");
             w.Close();
         }
-        GanJik.Windows.Feedback.Sender = text => Task.FromResult(false);
-        var options = GanJik.App.Windows.OptionsWindow.Open(null);
+        AlbumPlayer.Windows.Feedback.Sender = text => Task.FromResult(false);
+        var options = AlbumPlayer.App.Windows.OptionsWindow.Open(null);
         Place(options, 1138, 663);
         await Settle(options, 600);
         await Snap(options, "guide");
         options.Close();
-        var licenses = new GanJik.App.Windows.LicensesWindow();
+        var licenses = new AlbumPlayer.App.Windows.LicensesWindow();
         Place(licenses, 860, 620);
         licenses.Show();
         await Settle(licenses, 500);
         await Snap(licenses, "licenses");
         licenses.Close();
-        foreach (var part in GanJik.App.Windows.LicensesWindow.Parts) {
-            string words = await Task.Run(() => { try { return GanJik.App.Windows.LicensesWindow.Read(part.File); } catch (Exception problem) { return problem.Message; } });
+        foreach (var part in AlbumPlayer.App.Windows.LicensesWindow.Parts) {
+            string words = await Task.Run(() => { try { return AlbumPlayer.App.Windows.LicensesWindow.Read(part.File); } catch (Exception problem) { return problem.Message; } });
             Check(words.Length > 60, part.Name + ": " + words.Length + " letters");
         }
         AppState.UseForChecks(catalog);
-        var folder = GanJik.App.Windows.FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+        var folder = AlbumPlayer.App.Windows.FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
         Place(folder, 1138, 663);
         await Settle(folder, 1200);
         await Snap(folder, "folder-with-box");

@@ -5,22 +5,22 @@ using Avalonia.Controls.Primitives;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Covers;
-using GanJik.App.Making;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
-using CorePlace = GanJik.Core.Place;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
+using CorePlace = AlbumPlayer.Core.Place;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The pictures of the Store's page, Korean and English, light: the brightness side by side, the player, the album,
@@ -102,7 +102,7 @@ public static class StorePictures {
         foreach (string file in files.OrderBy(f => Path.GetFileName(f), NaturalNameComparer.Instance)) {
             if (FileKinds.Of(file) != kind) continue;
             try {
-                if (GanJik.Media.MediaFactsReader.Read(file, ffmpeg, ffprobe) is { Width: > 0, Height: > 0 } facts) list.Add(new Media(file, facts.Width, facts.Height, facts.DurationMs, KeyOf(file)));
+                if (AlbumPlayer.Media.MediaFactsReader.Read(file, ffmpeg, ffprobe) is { Width: > 0, Height: > 0 } facts) list.Add(new Media(file, facts.Width, facts.Height, facts.DurationMs, KeyOf(file)));
             } catch (Exception problem) { Say("      passed over: " + Path.GetFileName(file) + " " + problem.Message); }
         }
         return list;
@@ -265,7 +265,7 @@ public static class StorePictures {
         using (var paint = new SKPaint { Color = new SKColor(255, 255, 255, 230) })
             canvas.DrawRect(new SKRect(middle - line / 2, from, middle + line / 2, from + h), paint);
         // The words as the player writes in its corner: white on a dark see-through band, in the app's own letters.
-        string fontFile = Path.Combine(TestMedia.Root(), "src", "GanJik.App", "Assets", "Fonts", "Pretendard-SemiBold.otf");
+        string fontFile = Path.Combine(TestMedia.Root(), "src", "AlbumPlayer.App", "Assets", "Fonts", "Pretendard-SemiBold.otf");
         using var face = File.Exists(fontFile) ? SKTypeface.FromFile(fontFile) : SKTypeface.Default;
         using var font = new SKFont(face, 16 * s);
         using var ink = new SKPaint { Color = SKColors.White, IsAntialias = true };
@@ -353,7 +353,7 @@ public static class StorePictures {
         await Task.Delay(400);
         // Where the tile's picture is drawn, in the window's dots, with 6 dots around it.
         var surface = grid.DrawingSurface;
-        var box = (RectD)typeof(GanJik.App.Grid.TileGrid).GetMethod("PictureBoxOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(grid, [tile])!;
+        var box = (RectD)typeof(AlbumPlayer.App.Grid.TileGrid).GetMethod("PictureBoxOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(grid, [tile])!;
         double scaling = album.RenderScaling;
         if (surface.TransformToVisual(album) is not { } toWindow) { Say("      the tile's place is not known: no moving album"); grid.HoverForChecks(-1); return; }
         var from = new Point(box.X, box.Y).Transform(toWindow);
@@ -438,8 +438,8 @@ public static class StorePictures {
                 // (Each picture keeps its own 1/25 s, the last one too. Giving the last one again, as before, made the WebP's last
                 // picture 80 ms, a small hold where it loops.)
                 File.WriteAllText(Path.Combine(folder, "list.txt"), list.ToString());
-                var (exit, _, errors) = GanJik.Media.Ffmpeg.Run(TestMedia.Ffmpeg()!, "-hide_banner -y -f concat -safe 0 -i " + GanJik.Media.Ffmpeg.Quote(Path.Combine(folder, "list.txt"))
-                    + " -fps_mode vfr -c:v libwebp_anim -q:v 75 -loop 0 -an " + GanJik.Media.Ffmpeg.Quote(made), 180000, quiet: true);
+                var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(TestMedia.Ffmpeg()!, "-hide_banner -y -f concat -safe 0 -i " + AlbumPlayer.Media.Ffmpeg.Quote(Path.Combine(folder, "list.txt"))
+                    + " -fps_mode vfr -c:v libwebp_anim -q:v 75 -loop 0 -an " + AlbumPlayer.Media.Ffmpeg.Quote(made), 180000, quiet: true);
                 if (exit != 0 || !File.Exists(made)) Fail("the moving album was not made: " + errors[^Math.Min(errors.Length, 600)..]);
                 else Say($"      8 album hover.webp {new FileInfo(made).Length / 1024} KB, {HoverWide}x{outHigh}, {count} pictures of {step / 1000:0.00} s");
                 Directory.Delete(folder, true);
@@ -458,7 +458,7 @@ public static class StorePictures {
         Say("== " + tag + " ==");
         string media = korean ? @"C:\우리집 앨범" : @"C:\Family album";
         string trips = Path.Combine(media, korean ? TripFolder.Ko : TripFolder.En);
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "store-" + Guid.NewGuid().ToString("N")[..8]);
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "store-" + Guid.NewGuid().ToString("N")[..8]);
         if (Directory.Exists(media)) { Fail("already there: " + media); return; }
         var videos = new List<Media>();
         await Task.Run(() => { Directory.CreateDirectory(media); videos = TakeAll(tests, media, korean); });
@@ -523,6 +523,7 @@ public static class StorePictures {
                 await Take(moving.Shell!, Path.Combine(tag, "5 gif"));
                 if (moving.SideForChecks.Content is Control column) column.Clip = null;
                 moving.ChangeForChecks(o => o with { Side = GifSide, SideOriginal = false });
+                await moving.HoldForMaking();
                 moving.MakeForChecks();
                 if (!await Until(() => moving.LastMadeForChecks != null, 180000) || moving.LastMadeForChecks is not { Length: > 0 } made || !File.Exists(made))
                     Fail("the WebP was not made");

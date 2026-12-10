@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
-using CorePlace = GanJik.Core.Place;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
+using CorePlace = AlbumPlayer.Core.Place;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Carried from step 1: a window maximized while a full-screen window of ours is on the same monitor. While a
@@ -25,7 +25,7 @@ public static class OverFullCheck {
             Say("      needs visible windows: run with GANJIK_CHECK_SHOW=1. Skipped.");
             return;
         }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string photos = await Task.Run(() => MadeUp.PhotoFolder("강아지 사진", 240));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
         var opened = await MadeUp.Open(data);

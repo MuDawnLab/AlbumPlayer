@@ -4,17 +4,17 @@ using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Faces;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Faces;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 public static partial class FaceCheck {
     static IEnumerable<T> All<T>(Visual root) where T : Visual => root.GetVisualDescendants().OfType<T>();
@@ -70,7 +70,7 @@ public static partial class FaceCheck {
             await Until(() => catalog.Listings.Find(media) != null && catalog.Listings.Find(inner) != null && catalog.Listings.Find(noTile) != null);
             await Tiles(catalog, media);
             await Tiles(catalog, inner);
-            var folder = FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+            var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
             Place(folder, 1280, 672);
             await Settle(folder, 400);
 
@@ -333,7 +333,7 @@ public static partial class FaceCheck {
                 p.Faces.Add(new FaceInfo { Id = i + 1, Picture = p, X = 0.2f + 0.3f * (float)random.NextDouble(), Y = 0.1f + 0.3f * (float)random.NextDouble(), W = 0.2f, H = 0.2f, Score = 0.9f, Row = faces[i].Row, Name = faces[i].Name });
                 pictures.Add(p);
             }
-            var folder = FolderWindows.Open(GanJik.Core.Place.Everything)!;
+            var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Everything)!;
             Place(folder, 1280, 672);
             await Settle(folder, 600);
             GC.Collect(2, GCCollectionMode.Forced, true, true);
@@ -417,7 +417,7 @@ public static partial class FaceCheck {
                 string photos = await Task.Run(() => MadeUp.PhotoFolder("얼굴 창과 견주기", 400, 0));
                 await catalog.AddFolder(photos);
                 await Until(() => catalog.Listings.Find(photos) is { Files.Count: >= 400 }, 30000);
-                folder.Go(GanJik.Core.Place.Folder(photos));
+                folder.Go(AlbumPlayer.Core.Place.Folder(photos));
                 await Until(() => folder.Tiles.Tiles.Count >= 400, 10000);
                 folder.Tiles.TileSize = 160;
                 await Settle(folder, 800);

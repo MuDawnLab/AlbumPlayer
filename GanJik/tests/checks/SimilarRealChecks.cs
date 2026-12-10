@@ -4,15 +4,15 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Step 6d with what was only played before:
@@ -55,7 +55,7 @@ public static class SimilarRealChecks {
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
         string source = await Task.Run(() => SimilarChecks.Folder(1000));
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "similar-bin-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "similar-bin-" + Guid.NewGuid().ToString("N")[..8]);
         string photos = Path.Combine(root, "사진");
         // 102 pictures: exact copies at 20, 40, 60, 80, 100 (of the one before), smaller copies at 21, 41, 61, 81, 101.
         await Task.Run(() => {
@@ -76,7 +76,7 @@ public static class SimilarRealChecks {
             Check(c20.Cover != null && c41.Cover != null, "covers made for the copies 20 and 41");
             await MadeUp.Until(() => catalog.Jobs.Summary().Open == 0, 30000);
 
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
             windows.Add(window);
             Place(window, 1280, 672);
             FolderWindows.Track(window);
@@ -229,9 +229,13 @@ public static class SimilarRealChecks {
         AppState.UseForChecks(basic);
         if (TestMedia.RealFolder() is not { } real) { Say("      (no sample media folder: skipped)"); return; }
         string? ffmpeg = TestMedia.Ffmpeg();
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "similar-real-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "similar-real-" + Guid.NewGuid().ToString("N")[..8]);
         string extra = Path.Combine(root, "사본");
         string heic = Path.Combine(real, "heic 테스트.heic"), big = Path.Combine(real, "High-Resolution Photo.jpg"), small = Path.Combine(real, "JPEG Sample.jpeg"), video = Path.Combine(real, "1.61 MB MP4 Sample.mp4");
+        if (new[] { heic, big, small, video }.Where(f => !File.Exists(f)).Select(Path.GetFileName).ToList() is { Count: > 0 } missing) {
+            Say("      (not in the sample media folder: " + string.Join(", ", missing) + ": skipped)");
+            return;
+        }
         string made = await Task.Run(() => {
             Directory.CreateDirectory(extra);
             var said = new List<string>();
@@ -262,7 +266,7 @@ public static class SimilarRealChecks {
         catalog.RecycleForChecks = _ => throw new IOException("nothing is sent in this check");
         var windows = new List<Window>();
         try {
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
             windows.Add(window);
             Place(window, 1280, 672);
             FolderWindows.Track(window);

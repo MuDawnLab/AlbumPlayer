@@ -1,17 +1,17 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
-/// Step 6d, measure first: finding similar photos among 1,000 and 10,000 made-up pictures (one in twenty an exact
+/// Measure first: finding similar photos among 1,000 and 10,000 made-up pictures (one in twenty an exact
 /// copy, one in twenty a recompressed smaller copy), how long it takes, and that the screen never waits meanwhile.
 /// The pictures are read by the helper copy of the program (this program started with --similar), as in the app.
 /// </summary>
@@ -65,7 +65,7 @@ public static class SimilarChecks {
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
         string source = await Task.Run(() => Folder(1000));
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "similar-flow-" + Guid.NewGuid().ToString("N")[..8]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "similar-flow-" + Guid.NewGuid().ToString("N")[..8]);
         string photos = Path.Combine(root, "사진"), bin = Path.Combine(root, "휴지통 대신");
         await Task.Run(() => {
             Directory.CreateDirectory(photos);
@@ -78,7 +78,7 @@ public static class SimilarChecks {
         catalog.RecycleForChecks = path => File.Move(path, Path.Combine(bin, Path.GetFileName(path)));
         var windows = new List<Avalonia.Controls.Window>();
         try {
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
             windows.Add(window);
             Place(window, 1280, 672);
             FolderWindows.Track(window);
@@ -207,7 +207,7 @@ public static class SimilarChecks {
 
             // At 150% "text and button size".
             AppState.UseForChecks(basic.With(AppSettings.UiScale, 150));
-            var bigger = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+            var bigger = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
             windows.Add(bigger);
             Place(bigger, 1138, 663);
             bigger.Show();
@@ -248,7 +248,7 @@ public static class SimilarChecks {
             string photos = await Task.Run(() => Folder(count));
             string? copy = null;
             if (fresh) {
-                copy = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "similar-fresh-" + Guid.NewGuid().ToString("N")[..8]);
+                copy = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "similar-fresh-" + Guid.NewGuid().ToString("N")[..8]);
                 string from = photos;
                 await Task.Run(() => {
                     foreach (string file in Directory.GetFiles(from, "*.jpg", SearchOption.AllDirectories)) {
@@ -263,12 +263,12 @@ public static class SimilarChecks {
             string where = photos;
             int atOnce = await Task.Run(() => SimilarSearch.ReadersFor(Directory.EnumerateFiles(where, "*.jpg", SearchOption.AllDirectories).Take(1).Select(f => new SimilarFile { Path = f, Folder = where, Name = Path.GetFileName(f) })));
             Say($"      {count:N0} made-up pictures ready in {clock.Elapsed.TotalSeconds:F1} s{(fresh ? " (a fresh copy)" : "")}, {atOnce} read at once");
-            string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+            string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
             var world = await MadeUp.Open(data);
             var catalog = world.Catalog;
             FolderWindow? window = null;
             try {
-                window = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+                window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
                 Place(window, 1280, 672);
                 FolderWindows.Track(window);
                 window.Show();

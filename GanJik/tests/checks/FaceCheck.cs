@@ -2,14 +2,14 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
-using GanJik.App.Background;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Ai;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Ai;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Finding people by face. The pictures are frames from local sample test media (read-
@@ -22,7 +22,7 @@ public static partial class FaceCheck {
 
     [GeneratedRegex(@"^\d{6,}_\d+_\d+_\d+fps\.mp4$")] private static partial Regex PexelsName();
 
-    /// <summary>Scenes of the Pexels videos as PNG (made once and kept in GanJik\out), a few of each.</summary>
+    /// <summary>Scenes of the Pexels videos as PNG (made once and kept in App\out), a few of each.</summary>
     internal static List<string> Scenes(int perVideo = 3) {
         string folder = Path.Combine(TestMedia.Folder, "faces");
         Directory.CreateDirectory(folder);
@@ -42,7 +42,7 @@ public static partial class FaceCheck {
 
     /// <summary>What the old app's own code finds in these pictures (its program is never started: only its sources, in a maker of the checks' own).</summary>
     internal static List<List<FoundFace>?>? OldFaces(IReadOnlyList<string> pictures) {
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "faces-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "faces-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try {
             string list = Path.Combine(folder, "list.txt"), output = Path.Combine(folder, "found.txt");
@@ -68,7 +68,7 @@ public static partial class FaceCheck {
         if (!File.Exists(Maker)) { Fail("no OldMaker.exe: run tests\\oldapp\\build.ps1 first"); return; }
         var pngs = await Task.Run(() => Scenes());
         if (pngs.Count == 0) { Fail("no pictures"); return; }
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "facenumbers-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "facenumbers-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try {
             await Task.Run(() => {

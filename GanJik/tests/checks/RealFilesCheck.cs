@@ -2,15 +2,15 @@ using System.Diagnostics;
 using System.Globalization;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media.Mpv;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The large view with real local sample test media. Every file is opened;
@@ -60,8 +60,8 @@ public static class RealFilesCheck {
     public static async Task Run() {
         Say("== the large view with the sample media files (hidden windows, no sound) ==");
         if (TestMedia.RealFolder() is not { } folder) { Say("      (no sample media folder: skipped)"); return; }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
-        string saves = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "real-saves");
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string saves = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "real-saves");
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
             .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether);
         AppState.UseForChecks(basic);
@@ -168,16 +168,21 @@ public static class RealFilesCheck {
                 double storedWide = Number(await Ask(engine, "width")), storedHigh = Number(await Ask(engine, "height"));
                 bool big = storedWide * storedHigh > area.Width * area.Height * 1.2;
                 if (big) {
-                    var planLight = engine.DrawPlanForChecks;
-                    AppState.UseForChecks(AppState.Settings.With(AppSettings.LightDrawing, false));
-                    await Until(() => !engine.DrawPlanForChecks.Plain, 2000);
+                    // While the card is busy the player also draws smaller on its own (EaseWhenBusy), whichever way is chosen:
+                    // that is held off here, so the two plans are those of this setting alone.
+                    bool easing = AppState.Settings.Get(AppSettings.EaseWhenBusy);
+                    AppState.UseForChecks(AppState.Settings.With(AppSettings.EaseWhenBusy, false).With(AppSettings.LightDrawing, false));
+                    await Until(() => engine.DrawPlanForChecks == DrawPlan.Fine, 2000);
                     await Task.Delay(1500);
                     var planFine = engine.DrawPlanForChecks;
                     Say($"      the fine way ({storedWide:F0}x{storedHigh:F0} shown in {area.Width:F0}x{area.Height:F0}): " + await Passes(engine));
                     AppState.UseForChecks(AppState.Settings.With(AppSettings.LightDrawing, true));
                     await Until(() => engine.DrawPlanForChecks.Plain, 2000);
-                    Check(planLight.Plain && planFine == DrawPlan.Fine && engine.DrawPlanForChecks == planLight,
-                        $"a video bigger than it is shown is drawn the light way{(planLight.Smaller ? $", made {planLight.Part} of its size first" : "")}, and the fine way when the setting is off");
+                    await Task.Delay(300);
+                    var planLight = engine.DrawPlanForChecks;
+                    AppState.UseForChecks(AppState.Settings.With(AppSettings.EaseWhenBusy, easing));
+                    Check(planLight.Plain && planFine == DrawPlan.Fine,
+                        $"a video bigger than it is shown is drawn the light way{(planLight.Smaller ? $", made {planLight.Part} of its size first" : "")}, and the fine way when the setting is off ({planLight} / {planFine})");
                     await Task.Delay(600);
                 }
                 Check(keptUp, $"plays at its speed: {played / 1000:F2} s of video in {wall / 1000:F2} s, {dropped:F0} scenes left out and {late:F0} late of about {(wanted > 0 ? wanted : shown) * 3:F0} ({shown:F1} a second shown); screen {playing.LongestMs:F0} ms");
@@ -214,17 +219,17 @@ public static class RealFilesCheck {
                 var line = engine.SeekLine;
                 var previews = new List<string>();
                 foreach (double part in new[] { 0.2, 0.6, 0.9 }) {
-                    engine.Mouse(new GanJik.Windows.HostMouseEvent(GanJik.Windows.HostMouse.Move, (int)(area.Width / 2), (int)(area.Height / 2)));
+                    engine.Mouse(new AlbumPlayer.Windows.HostMouseEvent(AlbumPlayer.Windows.HostMouse.Move, (int)(area.Width / 2), (int)(area.Height / 2)));
                     await Task.Delay(120);
                     clock.Restart();
-                    engine.Mouse(new GanJik.Windows.HostMouseEvent(GanJik.Windows.HostMouse.Move, (int)(line.Left + line.Width * part), (int)line.Top + 2));
+                    engine.Mouse(new AlbumPlayer.Windows.HostMouseEvent(AlbumPlayer.Windows.HostMouse.Move, (int)(line.Left + line.Width * part), (int)line.Top + 2));
                     bool came = await Until(() => engine.PreviewReadyForChecks, 6000);
                     previews.Add(came ? clock.Elapsed.TotalMilliseconds.ToString("F0", inv) : "never");
                     if (part == 0.6) await Picture(window, $"real-{i:00}-preview");
                 }
                 Check(!previews.Contains("never"), $"the seek bar's small picture comes after {string.Join(", ", previews)} ms");
                 Say($"      memory (private) with this video playing and the second player up: {Process.GetCurrentProcess().PrivateMemorySize64 / 1048576} MB");
-                engine.Mouse(new GanJik.Windows.HostMouseEvent(GanJik.Windows.HostMouse.Move, (int)(area.Width / 2), (int)(area.Height / 3)));
+                engine.Mouse(new AlbumPlayer.Windows.HostMouseEvent(AlbumPlayer.Windows.HostMouse.Move, (int)(area.Width / 2), (int)(area.Height / 3)));
 
                 // Turned, then adjusted while playing (the shaders run on every scene: this is the heavy part).
                 for (int k = 0; k < 3; k++) { engine.Command("turnRight"); await Task.Delay(120); }

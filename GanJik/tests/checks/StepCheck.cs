@@ -1,12 +1,12 @@
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// D and F in the large view (real player, a window nobody sees, made-up files): one picture at a time (the first
@@ -22,9 +22,9 @@ public static class StepCheck {
         if (videos.Count < 5) { Fail("the made-up videos could not be made"); return; }
         // Twenty pictures that last 0.05, 0.1 and 0.15 seconds in turn.
         string? gif = await Task.Run(() => TestMedia.Made("m-uneven.gif",
-            "-f lavfi -i testsrc2=size=320x240:rate=10:duration=2 -vf " + GanJik.Media.Ffmpeg.Quote("setpts='(floor(N/3)*0.3+if(eq(mod(N,3),0),0,if(eq(mod(N,3),1),0.05,0.15)))/TB'") + " -fps_mode passthrough -loop 0"));
+            "-f lavfi -i testsrc2=size=320x240:rate=10:duration=2 -vf " + AlbumPlayer.Media.Ffmpeg.Quote("setpts='(floor(N/3)*0.3+if(eq(mod(N,3),0),0,if(eq(mod(N,3),1),0.05,0.15)))/TB'") + " -fps_mode passthrough -loop 0"));
         string? silent = await Task.Run(() => TestMedia.Video("v8-5fps.mp4", 1280, 720, 5, 8, sound: false));
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
         var opened = await MadeUp.Open(data);
@@ -226,6 +226,14 @@ public static class StepCheck {
                     if (highest > 7300 && now < 1000) roundAt = clock.Elapsed.TotalMilliseconds;
                     await Task.Delay(8);
                 }
+                // What the player had then (said, to see why when it goes round early).
+                var asked = new List<string>();
+                foreach (string property in new[] { "current-ao", "aid", "audio-stream-silence", "audio-buffer", "loop-file", "keep-open", "framedrop", "video-sync" }) {
+                    var told = new TaskCompletionSource<string>();
+                    engine.AskForChecks(property, value => told.TrySetResult(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "-"));
+                    asked.Add(property + " " + (await Task.WhenAny(told.Task, Task.Delay(1000)) == told.Task ? told.Task.Result : "?"));
+                }
+                Say("      the player: " + string.Join(", ", asked));
                 // (While it plays the place is told a few times a second only: the time it takes to go round is what is measured.
                 // From 7.0 s to the end of an 8 s video is a second; without its last picture it is 0.8 s.)
                 Check(roundAt > 930 && roundAt < 1400, $"5 a second, no sound, played from 7.0 s to its end: the video went round after {roundAt:F0} ms, so the last picture had its 0.2 s (from {first:F0}; highest place told {highest:F0})");

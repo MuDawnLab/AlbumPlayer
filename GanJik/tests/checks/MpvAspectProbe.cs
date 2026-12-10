@@ -1,9 +1,9 @@
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // A video whose picture dots are not square (720x480 shown as 16:9): what does mpv show it as when
 // video-aspect-override is "no", "-1" or a number? The large view sets this option when a picture is turned and

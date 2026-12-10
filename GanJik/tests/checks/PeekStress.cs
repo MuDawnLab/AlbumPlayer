@@ -1,8 +1,8 @@
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>The small scenes of a player that was just opened are of the moment that was asked for, also on a busy computer
 /// (ramp.mp4 gets brighter with time, so a scene says which moment it is).</summary>
@@ -14,7 +14,7 @@ public static class PeekStress {
 
     public static async Task Run() {
         Say("== small scenes of a player that was just opened ==");
-        string media = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "movingfiles", "media");
+        string media = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "movingfiles", "media");
         await Task.Run(() => { MadeUp.MovingMedia(TestMedia.Ffmpeg()!, media); MpvLibrary.EnsureLoaded(); });
         string ffprobe = TestMedia.Ffprobe()!, file = Path.Combine(media, "ramp.mp4");
         int wrong = 0, none = 0, all = 0;

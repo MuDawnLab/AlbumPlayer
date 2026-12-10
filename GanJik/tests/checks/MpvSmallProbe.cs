@@ -1,17 +1,17 @@
 using System.Globalization;
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // After `mpvlight` (plain bilinear instead of the fine scaler cuts the work to a third or a quarter, but below half
 // size it skips dots): can the picture be made smaller before anything else is done with it? The shader of
-// GanJik.Core.Drawing on the brightness part of the stored picture (LUMA), so the color step, the look, the turn
+// AlbumPlayer.Core.Drawing on the brightness part of the stored picture (LUMA), so the color step, the look, the turn
 // and the last scaling all work on fewer dots. And a turned picture: the turn drawn straight at the size it shows
 // at ("fit": tried here, not taken into the program). Each is measured against the usual way, plain, with the
-// look, and turned. No sound, hidden windows. What came of it is written at GanJik.Core.Drawing.
+// look, and turned. No sound, hidden windows. What came of it is written at AlbumPlayer.Core.Drawing.
 public static partial class MpvProbe {
     public static async Task Smaller() {
         string? file = Environment.GetEnvironmentVariable("GANJIK_SCENE_FILE") is { Length: > 0 } asked ? asked
@@ -20,7 +20,7 @@ public static partial class MpvProbe {
         Say($"== made smaller first: {Path.GetFileName(file)} ==");
         if (!await Task.Run(() => File.Exists(file)) || !await Task.Run(MpvLibrary.EnsureLoaded)) { Fail("no such file, or no libmpv"); return; }
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight));
-        var look = new AdjustValues(GanJik.Core.Light.Encode(18, LightStyle.Soft), 8, 0, 0, 0);
+        var look = new AdjustValues(AlbumPlayer.Core.Light.Encode(18, LightStyle.Soft), 8, 0, 0, 0);
         string folder = TempFolder();
         string Text(string name, string text) { string path = Path.Combine(folder, name); File.WriteAllText(path, text.Replace("\r\n", "\n")); return path; }
         var (lateLook, mainLook, turnFile, smaller) = await Task.Run(() => (

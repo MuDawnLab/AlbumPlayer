@@ -1,5 +1,5 @@
 ; Album Player installer (Inno Setup 6). Build it with make-setup.ps1, which passes:
-;   /DAppVersion=1.0.0  /DSourceDir=<unzipped release files>  /DIconFile=<src\GanJik.App\app.ico>  /DOutputDir=<folder>
+;   /DAppVersion=1.0.0  /DSourceDir=<unzipped release files>  /DIconFile=<src\AlbumPlayer.App\app.ico>  /DOutputDir=<folder>
 ;
 ; - Installs for the current user only (no administrator prompt) into %LOCALAPPDATA%\Programs\AlbumPlayer,
 ;   so the app's own one-click update can keep replacing its files.

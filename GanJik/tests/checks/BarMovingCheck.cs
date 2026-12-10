@@ -1,15 +1,15 @@
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Making;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// [Make a GIF] in the large view: its key, and the line of a thumbnail's menu (the bar's button for it is gone, 129):
@@ -93,18 +93,19 @@ public static class BarMovingCheck {
                 await Settle(view, 350);
                 var lines = view.LastStripMenuForChecks ?? [];
                 Say("      the menu: " + string.Join(" | ", lines.Select(l => l.IsDivider ? "-" : l.Label)));
-                if (GanJik.App.Shell.MenuFrame.LastForChecks is { } menu) {
+                if (AlbumPlayer.App.Shell.MenuFrame.LastForChecks is { } menu) {
                     if (TopLevel.GetTopLevel(menu) is { } top) await Snap(top, "108-strip-menu");
                     menu.Close();
                 }
-                var line = lines.FirstOrDefault(l => l.Label == ViewerTexts.MovingOpen.Now);
-                if (Check(line != null, "the thumbnail's menu has [" + ViewerTexts.MovingOpen.Now + "]")) {
+                var line = lines.FirstOrDefault(l => l.Label == CoverTexts.MenuMovingFromCover.Now);
+                if (Check(line != null, "the thumbnail's menu has [" + CoverTexts.MenuMovingFromCover.Now + "]")) {
                     var cover = view.LastCoverForChecks!.Cover!;
                     line!.Run!();
                     if (Check(await Until(() => MovingPane.OpenForChecks.Count == 1, 3000), "it opens the window")) {
                         var w = MovingPane.OpenForChecks[0];
-                        Check(Math.Abs(w.StartForChecks.PositionMs - (cover.SceneMs ?? -1)) < 1 && w.StartForChecks.Crop == cover.Crop && w.StartForChecks.Turn == cover.Rotation && view.Status.Paused,
-                            $"at the thumbnail's scene ({w.StartForChecks.PositionMs:F0} ms, the video is at {view.Status.PositionMs:F0}), with its cut, and the video rests");
+                        // (The window stands in the large view and the video itself is its preview: it plays the part around the scene.)
+                        Check(Math.Abs(w.StartForChecks.PositionMs - (cover.SceneMs ?? -1)) < 1 && w.StartForChecks.Crop == cover.Crop && w.StartForChecks.Turn == cover.Rotation,
+                            $"at the thumbnail's scene ({w.StartForChecks.PositionMs:F0} ms, the video is at {view.Status.PositionMs:F0}), with its cut (paused {view.Status.Paused})");
                         Place(w, 1138, 663);
                         await Until(() => w.ReadyForChecks, 20000);
                         await Settle(w, 400);

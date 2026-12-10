@@ -1,12 +1,12 @@
 using System.Text;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The files that are made with fixed options, one line each: size, pictures, length and a fingerprint of the
@@ -16,7 +16,7 @@ namespace GanJik.Checks;
 public static class MovingFilesCheck {
     public static async Task Run() {
         Say("== the files that are made ==");
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "movingfiles"), media = Path.Combine(root, "media"), data = Path.Combine(root, "data-" + Guid.NewGuid().ToString("N"));
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "movingfiles"), media = Path.Combine(root, "media"), data = Path.Combine(root, "data-" + Guid.NewGuid().ToString("N"));
         string ffmpeg = TestMedia.Ffmpeg()!, ffprobe = TestMedia.Ffprobe()!;
         string wide = Path.Combine(media, "wide.mp4"), tall = Path.Combine(media, "tall.mp4"), turned = Path.Combine(media, "turned.mp4"), longer = Path.Combine(media, "long.mp4"), gif = Path.Combine(media, "m.gif"), webp = Path.Combine(media, "m.webp");
         await Task.Run(() => MadeUp.MovingMedia(ffmpeg, media));

@@ -1,4 +1,4 @@
-# Builds GanJik and puts the program the person opens at app\AlbumPlayer.exe.
+# Builds Album Player and puts the program the person opens at app\AlbumPlayer.exe.
 # Uses the .NET 10 SDK kept in the lab folder (no install needed, nothing written to the user profile).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1            # distribution build into app\AlbumPlayer.exe
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Personal  # personal build into app-personal\AlbumPlayer-Personal.exe
@@ -23,10 +23,10 @@ Push-Location $here
 try {
     if ($Only) {
         $extra = @()
-        if ($NoAot) { $extra += "-p:GanJikAot=false" }
+        if ($NoAot) { $extra += "-p:AlbumPlayerAot=false" }
         if ($Personal) { $extra += "-p:PersonalBuild=true" }
-        $project = Get-ChildItem -Path (Join-Path $here "src"), (Join-Path $here "tests") -Recurse -Filter "GanJik.$Only.csproj" | Select-Object -First 1
-        if (-not $project) { throw "No project named GanJik.$Only" }
+        $project = Get-ChildItem -Path (Join-Path $here "src"), (Join-Path $here "tests") -Recurse -Filter "AlbumPlayer.$Only.csproj" | Select-Object -First 1
+        if (-not $project) { throw "No project named AlbumPlayer.$Only" }
         & $dotnet build $project.FullName -c $Configuration --nologo -v:q -consoleLoggerParameters:NoSummary @extra
         exit $LASTEXITCODE
     }
@@ -34,12 +34,12 @@ try {
     $appDirName = if ($Personal) { "app-personal" } else { "app" }
     $stageName = if ($Personal) { "app-personal-new" } else { "app-new" }
     $oldPrefix = if ($Personal) { "app-personal-old-" } else { "app-old-" }
-    $publishExtra = @("-p:GanJikPublish=$Mode")
+    $publishExtra = @("-p:AlbumPlayerPublish=$Mode")
     if ($Personal) { $publishExtra += "-p:PersonalBuild=true" }
     # Published into a fresh folder first, so a failed build never leaves app\ half new and half old.
     $staging = Join-Path $here ("out\" + $stageName)
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
-    & $dotnet publish (Join-Path $here "src\GanJik.App\GanJik.App.csproj") -c $Configuration -r win-x64 --self-contained `
+    & $dotnet publish (Join-Path $here "src\AlbumPlayer.App\AlbumPlayer.App.csproj") -c $Configuration -r win-x64 --self-contained `
         @publishExtra -o $staging --nologo -v:q -consoleLoggerParameters:NoSummary
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     # The bundled FFmpeg (LGPL, shared libraries) goes into tools\ beside the program, with its license. It is
@@ -74,10 +74,10 @@ try {
         New-Item -ItemType Directory -Force -Path (Join-Path $staging "ai") | Out-Null
         Copy-Item -Path (Join-Path $ai "*") -Destination (Join-Path $staging "ai") -Force
     } else { Write-Host "note: no ONNX Runtime in .ai; the app is built without finding faces" }
-    Move-Item -LiteralPath (Join-Path $staging "GanJik.exe") -Destination (Join-Path $staging $exeName)
+    if ($exeName -ne "AlbumPlayer.exe") { Move-Item -LiteralPath (Join-Path $staging "AlbumPlayer.exe") -Destination (Join-Path $staging $exeName) }
     # Native IExplorerCommand shell menu DLL for the Store MSIX package (Windows 11 top-level right-click menu).
-    $menuSrc = Join-Path $here "src\GanJik.ShellMenu\ExplorerCommand.cpp"
-    $menuDef = Join-Path $here "src\GanJik.ShellMenu\AlbumPlayerMenu.def"
+    $menuSrc = Join-Path $here "src\AlbumPlayer.ShellMenu\ExplorerCommand.cpp"
+    $menuDef = Join-Path $here "src\AlbumPlayer.ShellMenu\AlbumPlayerMenu.def"
     $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
     if (-not $Personal -and (Test-Path -LiteralPath $menuSrc) -and (Test-Path -LiteralPath $vswhere)) {
         $vsPath = & $vswhere -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath

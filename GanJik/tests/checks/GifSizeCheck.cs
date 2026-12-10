@@ -1,14 +1,14 @@
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Making;
-using GanJik.App.Viewer;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>The biggest size of a moving picture: from the options, from the window, really kept to (made-up video, no drive of this PC is looked at).</summary>
 public static class GifSizeCheck {
@@ -16,7 +16,7 @@ public static class GifSizeCheck {
 
     public static async Task Run(bool onlyOver = false) {
         Say("== the biggest size of a moving picture ==");
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "gifsize-" + Guid.NewGuid().ToString("N")[..8]), video = Path.Combine(root, "소리 영상.mp4");
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "gifsize-" + Guid.NewGuid().ToString("N")[..8]), video = Path.Combine(root, "소리 영상.mp4");
         string ffmpeg = TestMedia.Ffmpeg()!, ffprobe = TestMedia.Ffprobe()!;
         await Task.Run(() => {
             Directory.CreateDirectory(root);
@@ -62,8 +62,10 @@ public static class GifSizeCheck {
             Check(await Until(() => w.ReadyForChecks), "the window opens");
             Check(w.LimitForChecks is { Mb: 0.4, Own: false } && w.LimitForChecks.Note == MovingTexts.LimitFromOptions.Now, "nothing typed in it yet: the options' 0.4 (" + w.LimitForChecks.Note + ")");
             w.ChangeForChecks(o => o with { Format = "gif" });
+            await w.HoldForMaking();
             w.MakeForChecks();
             await Until(() => w.LastMadeForChecks != null);
+            if (w.LastMadeForChecks == null) { Fail("nothing was made: " + MovingHere.LineSays(catalog) + $"; held {w.StateForChecks.Held}; shell {w.Shell?.GetType().Name}, paused {(w.Shell as AlbumPlayer.App.Viewer.ViewerWindow)?.Engine?.Status.Paused}, motion {(w.Shell as AlbumPlayer.App.Viewer.ViewerWindow)?.Engine?.Status.Motion}, views {AlbumPlayer.App.Viewer.ViewerWindows.Open_.Count}"); return; }
             long size = await Task.Run(() => new FileInfo(w.LastMadeForChecks!).Length);
             Check(w.OverForChecks == 0 && size <= 0.4 * 1048576, $"made: {size / 1048576.0:F3} MB");
             Options(0.6);
@@ -106,11 +108,12 @@ public static class GifSizeCheck {
             var last = Open();
             await Until(() => last.ReadyForChecks);
             last.ChangeForChecks(o => o with { Format = "gif", Speed = 0.2 });
+            await last.HoldForMaking();
             last.MakeForChecks();
             await Until(() => last.LastMadeForChecks != null);
             await Settle(last, 300);
             await Snap(last, "gifsize-over");
-            Check(last.OverForChecks > 10485, "not to be had: said in the window (" + last.OverForChecks + " bytes)");
+            Check(last.OverForChecks > 10485, "not to be had: said in the window (" + last.OverForChecks + " bytes" + (last.LastMadeForChecks == null ? "; nothing made yet: " + MovingHere.LineSays(catalog) : "") + ")");
             last.SeeForChecks();
             Check(await Until(() => last.ResultForChecks > 0), "[see the result] says it too");
             await Settle(last, 300);

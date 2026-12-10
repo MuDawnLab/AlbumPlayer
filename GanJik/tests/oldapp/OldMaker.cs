@@ -33,7 +33,7 @@ namespace LoveMyShelf {
                 if(args[0]=="groups"){Groups(args[1],args[2]);return 0;}
                 if(args[0]=="names"){Names(args[1],args[2]);return 0;}
                 string data=Path.GetFullPath(args[1]),media=Path.GetFullPath(args[2]);
-                if(data.IndexOf("GanJik",StringComparison.OrdinalIgnoreCase)<0)throw new InvalidOperationException("only a check's own folder");
+                if(data.IndexOf("AlbumPlayer.Checks",StringComparison.OrdinalIgnoreCase)<0)throw new InvalidOperationException("only a check's own folder");
                 ErrorLog.FolderForChecks=data;
                 Directory.CreateDirectory(data);
                 store=new GalleryStore(Path.Combine(data,"Folders"));
@@ -250,7 +250,7 @@ namespace LoveMyShelf {
         // A face a line: the record's folder TAB x y w h score TAB name TAB people it is not TAB its 128 numbers (base64). The original
         // of a face with a name gets its tag too, as the old app's window does.
         static void Names(string data,string list) {
-            if(data.IndexOf("GanJik",StringComparison.OrdinalIgnoreCase)<0)throw new InvalidOperationException("only a check's own folder");
+            if(data.IndexOf("AlbumPlayer.Checks",StringComparison.OrdinalIgnoreCase)<0)throw new InvalidOperationException("only a check's own folder");
             ErrorLog.FolderForChecks=data;
             store=new GalleryStore(Path.Combine(data,"Folders"));
             foreach(var record in File.ReadLines(list,Encoding.UTF8).Select(l=>l.Split('\t')).GroupBy(p=>p[0])) {

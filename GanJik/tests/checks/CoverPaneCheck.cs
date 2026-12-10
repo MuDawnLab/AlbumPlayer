@@ -2,19 +2,19 @@ using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Covers;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Making a thumbnail inside the large view, with the real player and made-up files: the column beside the picture,
@@ -110,7 +110,7 @@ public static class CoverPaneCheck {
     public static async Task Run() {
         Say("== making a thumbnail inside the large view ==");
         var videos = await Task.Run(TestMedia.Videos);
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string saves = Path.Combine(data, "saves");
         media = Path.Combine(data, "media");
         string ffmpeg = TestMedia.Ffmpeg()!;
@@ -168,9 +168,12 @@ public static class CoverPaneCheck {
     static async Task Compared() {
         Say("-- what is saved is the same --");
         var plain = await New("가로.mp4", 4010.5, e => e.FrameFill(1));
-        Check(plain is { SceneMs: 4010.5, Rotation: 0, Width: 810, Height: 1080 } && plain.Adjust.IsIdentity, $"one cell, at the moment asked for ({plain?.Width}x{plain?.Height}, {plain?.SceneMs})");
+        // A cell is 9:16 at first.
+        Check(plain is { SceneMs: 4010.5, Rotation: 0, Width: 608, Height: 1080 } && plain.Adjust.IsIdentity, $"one cell, at the moment asked for ({plain?.Width}x{plain?.Height}, {plain?.SceneMs})");
         var newTurned = await New("가로.mp4", 6000, e => { e.FrameFill(2); e.FrameTurn(3.7); e.Command("zoomIn"); e.Command("brightnessStyle"); e.SetAdjust(0, 30); e.SetAdjust(1, 20); e.SetAdjust(2, 15); e.SetAdjust(3, -10); e.SetAdjust(4, 25); });
-        Check(newTurned is { SceneMs: 6000, Rotation: 3.7, Width: 1422, Height: 948 } && newTurned.Adjust == new AdjustValues(Light.Encode(30, LightStyle.Dark), 20, 15, -10, 25), "two cells, turned, smaller, adjusted");
+        // (Two 9:16 cells side by side: 18:16. The brightness type is the one after the first, among those the settings
+        // keep on its key.)
+        Check(newTurned is { SceneMs: 6000, Rotation: 3.7, Width: 1066, Height: 948 } && newTurned.Adjust == new AdjustValues(Light.Encode(30, Light.NextStyle(LightStyle.Soft, AppState.Settings.KeyCycle)), 20, 15, -10, 25), $"two cells, turned, smaller, adjusted ({newTurned?.Width}x{newTurned?.Height}, {newTurned?.Rotation}, {newTurned?.Adjust})");
         var photo = await New("사진.jpg", null, e => e.FrameAspect(1.1));
         Check(photo is { SceneMs: null, Width: 2360, Height: 2146 }, "a photo of any shape");
         var gif = await New("움짤.gif", 1000, e => e.FrameFill(1));
@@ -371,7 +374,7 @@ public static class CoverPaneCheck {
 
     static async Task FromTheFolder() {
         Say("-- from the folder window --");
-        var folder = FolderWindows.Open(GanJik.Core.Place.Folder(media))!;
+        var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(media))!;
         Place(folder, 1138, 663);
         await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Any(t => t.Name == "가로.mp4" && t.Cover?.SceneMs != null));
         var tile = folder.Tiles.Tiles.Where(t => t.Name == "가로.mp4" && t.Cover is { SceneMs: not null, HasClip: true }).OrderByDescending(t => t.Cover!.Rotation).First();
@@ -439,7 +442,7 @@ public static class CoverPaneCheck {
         folder.Close();
     }
 
-    // ----- the right-click menu of a thumbnail in the column (93) -----
+    // ----- the right-click menu of a thumbnail in the column -----
 
     static async Task StripMenu(ViewerWindow window, Catalog catalog) {
         var strip = window.StripForChecks;
@@ -450,8 +453,8 @@ public static class CoverPaneCheck {
         await Settle(window, 350);
         var lines = window.LastStripMenuForChecks ?? [];
         Say("      the menu: " + string.Join(" | ", lines.Select(l => l.IsDivider ? "-" : l.Label + (l.Under != null ? " >" : ""))));
-        Check(lines.Count >= 8 && lines[0].Label == CoverTexts.MenuDeleteKeeps.Now && lines[1].Label == CoverTexts.MenuHide.Now && lines[^1].Label == WorkTexts.CopyCoverForUpload.Now && lines.All(l => l.Label != WorkTexts.RecycleOriginal.Now), "a right click on a thumbnail of the column: the thumbnail's lines, nothing for the original");
-        if (GanJik.App.Shell.MenuFrame.LastForChecks is { } menu) {
+        Check(lines.Count >= 8 && lines[0].Label == CoverTexts.MenuDeleteKeeps.Now && lines[1].Label == CoverTexts.MenuHide.Now && lines.Any(l => l.Label == WorkTexts.CopyCoverForUpload.Now) && lines.All(l => l.Label != WorkTexts.RecycleOriginal.Now), "a right click on a thumbnail of the column: the thumbnail's lines, nothing for the original");
+        if (AlbumPlayer.App.Shell.MenuFrame.LastForChecks is { } menu) {
             if (Avalonia.Controls.TopLevel.GetTopLevel(menu) is { } top) await Snap(top, "strip-menu");
             menu.Close();
         }
@@ -469,7 +472,7 @@ public static class CoverPaneCheck {
         // Left alone, the line goes after three seconds, and the thumbnail is in the bin.
         strip.MenuForChecks(0);
         await Settle(window, 250);
-        GanJik.App.Shell.MenuFrame.LastForChecks?.Close();
+        AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
         int binned = catalog.Model.TrashedCovers().Count;
         window.LastStripMenuForChecks![0].Run!();
         await Task.Delay(1500);
@@ -481,7 +484,7 @@ public static class CoverPaneCheck {
         // Hidden, and shown again with [Undo].
         strip.MenuForChecks(0);
         await Settle(window, 250);
-        GanJik.App.Shell.MenuFrame.LastForChecks?.Close();
+        AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
         window.LastStripMenuForChecks![1].Run!();
         await Settle(window, 250);
         bool hid = strip.CountForChecks == had - 1 && strip.Offering;

@@ -4,7 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.VisualTree;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// A hand for windows nobody sees: presses, double presses, drags, wheel turns and keys are handed to the window as the
@@ -26,7 +26,7 @@ sealed partial class Hand {
     nint Handle => Harness.Handle(window);
     KeyModifiers held;
     public Hand(TopLevel window) { this.window = window; }
-    public Hand(GanJik.App.Making.MovingPane pane) : this(pane.Shell!) { }
+    public Hand(AlbumPlayer.App.Making.MovingPane pane) : this(pane.Shell!) { }
 
     /// <summary>Keys held while the next things are done.</summary>
     public IDisposable With(KeyModifiers mods) {

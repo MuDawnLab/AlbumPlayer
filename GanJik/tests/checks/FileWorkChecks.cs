@@ -2,16 +2,16 @@ using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Files;
-using GanJik.Windows;
-using GanJik.Windows.Shell;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Files;
+using AlbumPlayer.Windows;
+using AlbumPlayer.Windows.Shell;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Step 5 in the program as it is shipped (compiled ahead of time): files really move, copy, get another name and
@@ -22,7 +22,7 @@ namespace GanJik.Checks;
 /// Recycle Bin keep nothing on screen waiting.
 /// </summary>
 public static class FileWorkChecks {
-    static string Temp(string name) => Path.Combine(Path.GetTempPath(), "GanJik.Checks", name + "-" + Guid.NewGuid().ToString("N")[..10]);
+    static string Temp(string name) => Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", name + "-" + Guid.NewGuid().ToString("N")[..10]);
 
     static string Make(string folder, string name, int bytes, int seed) {
         Directory.CreateDirectory(folder);
@@ -130,13 +130,13 @@ public static class FileWorkChecks {
 
             // File Explorer's own menu, built on its own thread, without the lines GanJik does itself.
             var leaveOut = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "delete", "rename", "cut", "copy", "paste" };
-            var menu = await GanJik.Windows.Shell.ExplorerMenu.Open([dog, cat], null, 0, false, leaveOut);
+            var menu = await AlbumPlayer.Windows.Shell.ExplorerMenu.Open([dog, cat], null, 0, false, leaveOut);
             int rows = menu?.Rows.Count ?? 0, under = menu?.Rows.Count(r => r.Under != null) ?? 0;
             bool noneOfOurs = menu != null && !menu.Rows.Any(r => leaveOut.Contains(r.Verb));
             Check(menu != null && rows >= 2 && noneOfOurs, $"File Explorer's menu for two files: {rows} lines ({under} with more under them) in {menu?.BuiltMs:F0} ms, none of the lines GanJik does itself");
             if (menu != null) Say("      " + string.Join(" | ", menu.Rows.Take(12).Select(r => r.IsDivider ? "—" : r.Label + (r.Under != null ? " ▸" + r.Under.Count : ""))));
             menu?.Close();
-            var page = await GanJik.Windows.Shell.ExplorerMenu.Open([], from, 0);
+            var page = await AlbumPlayer.Windows.Shell.ExplorerMenu.Open([], from, 0);
             Check(page != null && page.Rows.Count >= 2, $"File Explorer's menu for a folder's empty space: {page?.Rows.Count ?? 0} lines in {page?.BuiltMs:F0} ms");
             page?.Close();
 
@@ -165,7 +165,7 @@ public static class FileWorkChecks {
         FileClipboard.ForChecks = pretend;
         FolderWindow? window = null;
         try {
-            window = new FolderWindow(catalog, GanJik.Core.Place.Folder(photos));
+            window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(photos));
             Place(window, 1138, 663);
             FolderWindows.Track(window);
             window.Show();

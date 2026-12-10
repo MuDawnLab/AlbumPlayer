@@ -1,19 +1,19 @@
 using System.Diagnostics;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
-using GanJik.Media.Mpv;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
+using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
-/// Step 4, measure first: (9.5) a thousand covers of 2,400 scrolled at 3000 px a second, and (9.6) the tile
+/// Measure first: a thousand covers of 2,400 scrolled at 3000 px a second, and the tile
 /// player: a 2,400 clip moving in a big tile, and what saving a cover costs in memory.
 /// The pictures are cut from local sample test media (read-only; nothing is written to the source folder).
 /// </summary>
@@ -22,7 +22,7 @@ public static class CoverChecks {
     static readonly (int W, int H)[] Shapes = [(2400, 1350), (2400, 1350), (1350, 2400), (1800, 2400), (2400, 1800), (2400, 2400), (2400, 1350), (2400, 800)];
 
     // Covers of 2,400 on the long side, cut from the test photos in the shapes covers have. Made once and kept in
-    // GanJik\out (they take a minute to make).
+    // App\out (they take a minute to make).
     static List<string> CoverPictures() {
         string folder = Path.Combine(TestMedia.Folder, "covers-2400");
         Directory.CreateDirectory(folder);
@@ -96,7 +96,7 @@ public static class CoverChecks {
 
     public static async Task Thousand() {
         Say("== a thousand covers of 2,400, scrolled at 3000 px a second (design 9.5) ==");
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
         try {
             var pictures = await Task.Run(CoverPictures);
@@ -126,11 +126,11 @@ public static class CoverChecks {
             });
             Check(unread == 0, $"every cover reads at every size from 60 to 2,400 ({unread} did not)");
 
-            var again = await MadeUp.Open(data, GanJik.Core.Place.Covered);
+            var again = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered);
             MadeUpDrive(again.Catalog);
             await again.Catalog.AfterFirstScreen();
             using var watch = new LagWatch(work => Dispatcher.UIThread.Post(work, DispatcherPriority.Input));
-            var window = new FolderWindow(again.Catalog, GanJik.Core.Place.Covered);
+            var window = new FolderWindow(again.Catalog, AlbumPlayer.Core.Place.Covered);
             Place(window, 1138, 663);
             window.Show();
             await MadeUp.Until(() => window.Tiles.IsSettled, 20000);
@@ -268,7 +268,7 @@ public static class CoverChecks {
         Say("== the tile player: a 2,400 clip moving in a big tile, and saving a cover (design 9.6) ==");
         string? ffmpeg = TestMedia.Ffmpeg(), ffprobe = TestMedia.Ffprobe();
         if (ffmpeg == null || ffprobe == null) { Fail("no FFmpeg in .ffmpeg\\bin"); return; }
-        string data = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "data-" + Guid.NewGuid().ToString("N"));
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
         var videos = new List<(string Path, double AtMs, string What)>();
         foreach (var (name, at) in new[] { ("4K60p 테스트.mp4", 8000.0), ("Landscape Video.mkv", 20000.0), (@"download\Puppy in the Garden.mp4", 1000.0), ("GIF Sample.gif", 300.0), ("GIF Creator Test.webp", 500.0) }) {
@@ -277,7 +277,7 @@ public static class CoverChecks {
         if (await Task.Run(() => TestMedia.Video("v5-4k30.mp4", 3840, 2160, 30, 10)) is { } madeUp) videos.Add((madeUp, 2000, "made-up 4K 30"));
         try {
             ErrorLog.Use(data);
-            var opened = await MadeUp.Open(data, GanJik.Core.Place.Covered);
+            var opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered);
             var catalog = opened.Catalog;
             await Task.Run(() => catalog.UseToolsForChecks(ffmpeg, ffprobe));
             var encoder = await Task.Run(() => catalog.ClipsForChecks!.Encoders.Choose());
@@ -326,7 +326,7 @@ public static class CoverChecks {
 
             // ----- the tiles moving -----
             using var watch = new LagWatch(work => Dispatcher.UIThread.Post(work, DispatcherPriority.Input));
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Covered);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Covered);
             Place(window, 1138, 663);
             window.Show();
             await MadeUp.Until(() => window.Tiles.IsSettled && window.Tiles.Tiles.Count >= covers.Count, 20000);

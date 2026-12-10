@@ -1,12 +1,12 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Windows;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Windows;
 using SkiaSharp;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Runs a scenario on a real screen thread with real windows that nobody sees: every top-level window made on this
@@ -23,7 +23,7 @@ public static class Harness {
             Console.WriteLine("FAIL  the windows could not be hidden; no check was run");
             return 1;
         }
-        GanJik.App.Windows.FolderPickerWindow.OwnForChecks = true;   // (Windows' own window would show on the person's screen)
+        AlbumPlayer.App.Windows.FolderPickerWindow.OwnForChecks = true;   // (Windows' own window would show on the person's screen)
         IoGuard.Strict = true;
         IoGuard.MarkUiThread();
         Program.BuildAvaloniaApp().SetupWithoutStarting();

@@ -3,16 +3,16 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using GanJik.App;
-using GanJik.App.Shell;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// The title bar after full screen: its words and its four buttons are drawn, and what is pressed is the button. What
@@ -180,7 +180,7 @@ public static partial class TitleBarCheck {
             await Until(() => !ViewerWindows.Open_.Contains(view), 5000);
 
             // Over a folder window in full screen.
-            var folder = new FolderWindow(room.Catalog, GanJik.Core.Place.Folder(room.Media));
+            var folder = new FolderWindow(room.Catalog, AlbumPlayer.Core.Place.Folder(room.Media));
             Place(folder, 1138, 663);
             folder.Show();
             await Settle(folder, 400);
@@ -233,7 +233,7 @@ public static partial class TitleBarCheck {
         });
         var catalog = room.Catalog;
         catalog.RecycleForChecks = _ => throw new InvalidOperationException("nothing is to be deleted here");
-        var window = new FolderWindow(catalog, GanJik.Core.Place.Similar);
+        var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Similar);
         Place(window, 1280, 672);
         FolderWindows.Track(window);
         window.Show();

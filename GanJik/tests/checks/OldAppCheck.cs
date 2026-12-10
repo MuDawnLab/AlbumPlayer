@@ -1,16 +1,16 @@
 using System.Diagnostics;
 using System.Security.Cryptography;
 using Avalonia.Threading;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Data;
-using GanJik.Media;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Data;
+using AlbumPlayer.Media;
 using SkiaSharp;
-using static GanJik.Checks.Harness;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Bringing things over from the old app (LoveMyShelf). The records are made by the old app's own code (tests\oldapp) about
@@ -129,7 +129,7 @@ public static class OldAppCheck {
             await catalog.AddFolder(mine);
             await Until(() => catalog.Listings.Find(mine) != null);
             async Task<CoverRecord> MakeHere(string path, double ms) {
-                var peek = await Task.Run(() => GanJik.Media.Mpv.ScenePeek.Open(path, room.Ffprobe));
+                var peek = await Task.Run(() => AlbumPlayer.Media.Mpv.ScenePeek.Open(path, room.Ffprobe));
                 var frame = await CoverChecks.Scene(peek!, (int)ms);
                 peek!.Dispose();
                 var made = await catalog.SaveCover(new CoverDraft { Path = path, SceneMs = ms, Frame = frame, DurationMs = 20000, Crop = new CropFraction(0.2, 0.1, 0.45, 0.8) });
@@ -240,13 +240,13 @@ public static class OldAppCheck {
             Check(AppState.Settings.Get(AppSettings.TileShape) == AppSettings.Shape11, "the shape of the cells is the old app's");
 
             // ----- in the album those files are no tiles of their own (the folder opened itself, too)
-            var folder = FolderWindows.Open(GanJik.Core.Place.Folder(trip))!;
+            var folder = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(trip))!;
             Place(folder, 1280, 672);
             await Until(() => folder.View.Place.Path == trip && !folder.View.Busy && folder.Tiles.Tiles.Count > 0, 8000);
             await Settle(folder, 500);
             Check(!folder.Tiles.Tiles.Any(t => OldAppReader.IsCoverName(t.Name)) && folder.Tiles.Tiles.Any(t => t.Name == "photo_편집.jpg") && folder.View.HiddenMade == 1,
                 $"the cover saved beside its original is no tile in its folder; counted among those that don't show ({folder.View.HiddenMade}); the edited copy is a tile: " + string.Join(", ", folder.Tiles.Tiles.Select(t => t.Name).Distinct()));
-            folder.Go(GanJik.Core.Place.Folder(Path.Combine(media, "표지 모음")));
+            folder.Go(AlbumPlayer.Core.Place.Folder(Path.Combine(media, "표지 모음")));
             await Until(() => folder.View.Place.Path.EndsWith("표지 모음") && !folder.View.Busy && catalog.Listings.Find(folder.View.Place.Path) != null, 8000);
             await Settle(folder, 800);
             Check(folder.Tiles.Tiles.Count == 0 || folder.Tiles.Tiles.All(t => t.Name.StartsWith("other-cover") || t.Name.StartsWith("gone-cover") || t.Name.StartsWith("damaged-cover") || t.Name.StartsWith("smallaway-cover")),
@@ -303,7 +303,7 @@ public static class OldAppCheck {
 
             // ----- the drive that was not here comes: by itself
             string letter = room.Data[..1];
-            var real = await Task.Run(() => GanJik.Windows.Volumes.Read(letter)!);
+            var real = await Task.Run(() => AlbumPlayer.Windows.Volumes.Read(letter)!);
             uint waited = 305419896;
             var came = real with { Letter = letter, Serial = waited };
             bool bySelf = false;
@@ -388,7 +388,7 @@ public static class OldAppCheck {
             await Until(() => catalog.Listings.Find(photos) is { Files.Count: >= 400 } && catalog.Jobs.Summary().Open == 0, 30000);
             catalog.FindOldApp = () => [old];
             await Task.Run(catalog.StartOldApp);
-            var window = FolderWindows.Open(GanJik.Core.Place.Folder(photos))!;
+            var window = FolderWindows.Open(AlbumPlayer.Core.Place.Folder(photos))!;
             Place(window, 1280, 672);
             await Until(() => window.Tiles.Tiles.Count >= 400, 10000);
             window.Tiles.TileSize = 160;
@@ -445,7 +445,7 @@ public static class OldAppCheck {
             Check(catalog.Model.Made.Count == count, $"and their files are tied: {catalog.Model.Made.Count}");
             // The page of all of them.
             clock.Restart();
-            window.Go(GanJik.Core.Place.Covered);
+            window.Go(AlbumPlayer.Core.Place.Covered);
             await Until(() => window.Tiles.Tiles.Count == count, 20000);
             Say($"      the collection of thumbnails with {window.Tiles.Tiles.Count}: {clock.ElapsedMilliseconds} ms");
             await Settle(window, 500);
@@ -481,14 +481,25 @@ public static class OldAppCheck {
     /// <summary>The old app's brightness and color rules and this program's, side by side, on the same made-up colors.</summary>
     public static Task Colors() => Task.Run(() => {
         Say("== the old app's brightness and colors beside this program's ==");
-        string file = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "old-light.txt");
+        string file = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "old-light.txt");
         Directory.CreateDirectory(Path.GetDirectoryName(file)!);
         if (!RunMaker("light", file)) return;
         byte[] source = [];
         int tables = 0, same = 0;
+        // Milky has a cap (+100 lifts black only by SheetCap of the way to white): its level k is the old app's
+        // level k·SheetCap. It is held against that one of the old app's tables, where the old app has it.
+        var theirTables = new Dictionary<int, byte[]>();
+        var milky = new List<int>();
+        double cap = LightNumbers.First.SheetCap;
         foreach (string line in File.ReadLines(file)) {
             var p = line.Split(' ');
-            if (p[0] == "table") { tables++; if (Light.Table(int.Parse(p[1])).AsSpan().SequenceEqual(Convert.FromBase64String(p[2]))) same++; }
+            if (p[0] == "table") {
+                int value = int.Parse(p[1]);
+                theirTables[value] = Convert.FromBase64String(p[2]);
+                if (Light.Style(value) == LightStyle.Sheet) { milky.Add(value); continue; }
+                tables++;
+                if (Light.Table(value).AsSpan().SequenceEqual(theirTables[value])) same++;
+            }
             else if (p[0] == "source") source = Convert.FromBase64String(p[1]);
             else if (p[0] == "apply" && AdjustValues.TryParse(p[1], out var values)) {
                 var theirs = Convert.FromBase64String(p[2]);
@@ -498,9 +509,18 @@ public static class OldAppCheck {
                 for (int i = 0; i < ours.Length; i++) { int d = Math.Abs(ours[i] - theirs[i]); most = Math.Max(most, d); sum += d; }
                 Say($"      {p[1],-18} at most {most} of 255 apart, {sum / (double)(ours.Length * 3 / 4):F2} on average");
                 bool curves = values.Brightness != 0 && Light.Style(values.Brightness) != LightStyle.Sheet;
-                if (!curves) Check(most <= 2, p[1] + ": the same colors");
+                bool capped = values.Brightness != 0 && Light.Style(values.Brightness) == LightStyle.Sheet;
+                if (!curves && !capped) Check(most <= 2, p[1] + ": the same colors");
             }
         }
-        Check(same == tables, $"the brightness curves are the old app's: {same} of {tables} levels and styles, number for number");
+        Check(same == tables, $"the brightness curves are the old app's: {same} of {tables} levels and styles, number for number (Milky apart)");
+        int milkyHeld = 0, milkySame = 0;
+        foreach (int value in milky) {
+            double level = Light.Level(value) * cap;
+            if (level != Math.Round(level) || !theirTables.TryGetValue(Light.Encode((int)level, LightStyle.Sheet), out var theirs)) continue;
+            milkyHeld++;
+            if (Light.Table(value).AsSpan().SequenceEqual(theirs)) milkySame++;
+        }
+        Check(milkyHeld > 0 && milkySame == milkyHeld, $"Milky at k is the old app's Milky at k·{cap}: {milkySame} of {milkyHeld} levels, number for number");
     });
 }

@@ -1,9 +1,9 @@
-using GanJik.App;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // Looking through a folder of photos, moving pictures and videos, the speaker is closed at every file without
 // sound and opened again at the next one with sound, and each of those holds the next file back. Measured here:

@@ -1,8 +1,8 @@
 using System.Diagnostics;
-using GanJik.Media.Mpv;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.Media.Mpv;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // The second, windowless player draws small scenes for the seek bar in software. With one real file (4K, 60
 // scenes a second, AV1) mpv ended the whole program there ("Assertion failed ... repack.c"). This asks it for

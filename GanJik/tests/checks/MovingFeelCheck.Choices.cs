@@ -1,14 +1,14 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
-using GanJik.App;
-using GanJik.App.Making;
-using GanJik.App.Windows;
-using GanJik.Core;
-using static GanJik.Checks.Harness;
-using static GanJik.Checks.MovingHere;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using static AlbumPlayer.Checks.Harness;
+using static AlbumPlayer.Checks.MovingHere;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 // The choices beside the preview (table D) under the mouse and the keyboard.
 public static partial class MovingFeelCheck {
@@ -105,7 +105,12 @@ public static partial class MovingFeelCheck {
         // D5: the smooth loop
         var (sound, blendOn, limitOn, flipX, flipY) = w.BoxesForChecks;
         var n = w.NumbersForChecks;
+        // It is on at first; off, the preview is half a second longer, and on again as much shorter.
         int count = w.StageForChecks.Frames!.Count;
+        Check(O().Blend == 0.5 && blendOn.IsChecked == true, "D5 the smooth loop is on at first: half a second");
+        await Press(hand, blendOn);
+        Check(O().Blend == 0 && await Until(() => w.StageForChecks.Frames!.Count > count + 5, 8000), $"D5 E3 off: the preview is longer ({count} → {w.StageForChecks.Frames!.Count})");
+        count = w.StageForChecks.Frames!.Count;
         await Press(hand, blendOn);
         Check(O().Blend == 0.5 && await Until(() => w.StageForChecks.Frames!.Count < count - 5, 8000), $"D5 E3 the smooth loop: half a second, the preview is as much shorter ({count} → {w.StageForChecks.Frames!.Count})");
         await Press(hand, n.Blend.More);

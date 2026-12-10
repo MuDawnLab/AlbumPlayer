@@ -1,16 +1,16 @@
 using Avalonia;
 using Avalonia.Controls;
-using GanJik.App;
-using GanJik.App.Background;
-using GanJik.App.Folder;
-using GanJik.App.Viewer;
-using GanJik.App.Windows;
-using GanJik.Core;
-using GanJik.Media.Mpv;
-using GanJik.Windows;
-using static GanJik.Checks.Harness;
+using AlbumPlayer.App;
+using AlbumPlayer.App.Background;
+using AlbumPlayer.App.Folder;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
+using AlbumPlayer.Core;
+using AlbumPlayer.Media.Mpv;
+using AlbumPlayer.Windows;
+using static AlbumPlayer.Checks.Harness;
 
-namespace GanJik.Checks;
+namespace AlbumPlayer.Checks;
 
 /// <summary>
 /// Taking a drive out, with Windows' part played by the check: no real device is ever asked to go (the real call is
@@ -38,7 +38,7 @@ public static class EjectCheck {
         Check(real.All(d => !d.Letters.Contains("C")), "C: is not among them");
 
         var videos = await Task.Run(TestMedia.Videos);
-        string root = Path.Combine(Path.GetTempPath(), "GanJik.Checks", "eject-" + Guid.NewGuid().ToString("N")[..10]);
+        string root = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "eject-" + Guid.NewGuid().ToString("N")[..10]);
         string data = Path.Combine(root, "data"), media = Path.Combine(root, "외장하드인 척");
         var files = await Task.Run(() => {
             Directory.CreateDirectory(media);
@@ -59,7 +59,7 @@ public static class EjectCheck {
         try {
             var device = new DriveDevice { Id = "USB\\MADE&UP", Letters = [letter] };
             catalog.ReadDevices = () => [device];
-            folder = new FolderWindow(catalog, GanJik.Core.Place.Folder(media));
+            folder = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(media));
             folder.Show();
             await Settle(folder, 600);
             var items = files.Select(f => new ViewerItem(f, Path.GetFileName(f), FileKinds.Of(f), new FileInfo(f).Length)).ToList();
@@ -97,8 +97,8 @@ public static class EjectCheck {
             // ----- files are being sent: Windows is not asked -----
             string big = Path.Combine(root, "큰 파일.bin"), to = Path.Combine(root, "받을 곳");
             await Task.Run(() => { Directory.CreateDirectory(to); using var made = new FileStream(big, FileMode.Create); made.SetLength(1L << 30); });
-            var sent = await catalog.Files!.Enqueue(new GanJik.Files.TransferRequest { Items = [new GanJik.Files.TransferItem { From = big, TargetFolder = to }], Copy = true });
-            bool sending = sent.Batch is { State: GanJik.Files.BatchState.Waiting or GanJik.Files.BatchState.Running };
+            var sent = await catalog.Files!.Enqueue(new AlbumPlayer.Files.TransferRequest { Items = [new AlbumPlayer.Files.TransferItem { From = big, TargetFolder = to }], Copy = true });
+            bool sending = sent.Batch is { State: AlbumPlayer.Files.BatchState.Waiting or AlbumPlayer.Files.BatchState.Running };
             state = await catalog.Eject(device);
             Check(sending && state.Phase == EjectPhase.Failed && state.Why == DriveTexts.EjectSending.Now && asked == 0, $"while a file is being copied ({sending}) Windows is not asked: {state.Why}");
             if (sent.Batch is { } batch) catalog.Files.Cancel(batch);
@@ -152,7 +152,7 @@ public static class EjectCheck {
         catalog.EjectDevice = d => d.Id == "A" ? EjectAnswer.Done : EjectAnswer.InUse;
         foreach (var (w, h, percent) in new[] { (1280, 672, 100), (1138, 663, 100), (960, 672, 150) }) {
             AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean).With(AppSettings.UiScale, percent));
-            var window = new FolderWindow(catalog, GanJik.Core.Place.Everything);
+            var window = new FolderWindow(catalog, AlbumPlayer.Core.Place.Everything);
             Harness.Place(window, w, h);
             window.Show();
             await Settle(window, 500);

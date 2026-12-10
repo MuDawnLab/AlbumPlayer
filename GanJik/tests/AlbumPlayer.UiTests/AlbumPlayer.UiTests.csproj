@@ -1,0 +1,32 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Layer 3: every window laid out without a window (Avalonia.Headless with Skia, so text is measured for real),
+       at the sizes, text sizes, languages and colors people use. Catches what is cut, what overlaps, and a last
+       card that can't be scrolled to. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <SupportedOSPlatformVersion>10.0.19041.0</SupportedOSPlatformVersion>
+    <RootNamespace>AlbumPlayer.UiTests</RootNamespace>
+    <IsPackable>false</IsPackable>
+    <NoWarn>$(NoWarn);xUnit1051</NoWarn>
+    <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="xunit.v3.mtp-off" />
+    <PackageReference Include="Avalonia" />
+    <PackageReference Include="Avalonia.Skia" />
+    <PackageReference Include="Avalonia.HarfBuzz" />
+    <PackageReference Include="Avalonia.Headless" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\AlbumPlayer.App\AlbumPlayer.App.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <!-- No error window of Windows for these either. -->
+    <Compile Include="..\AlbumPlayer.Tests\QuietErrors.cs" Link="QuietErrors.cs" />
+  </ItemGroup>
+  <ItemGroup>
+    <Using Include="Xunit" />
+    <Using Include="AlbumPlayer.Core" />
+  </ItemGroup>
+</Project>

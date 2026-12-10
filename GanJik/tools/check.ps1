@@ -3,13 +3,13 @@
 # Output comes back as text; pictures go to tests\checks\bin\Release\...\out\.
 $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "dotnet-env.ps1")
-$project = Join-Path $ganjikRoot "tests\checks\GanJik.Checks.csproj"
+$project = Join-Path $ganjikRoot "tests\checks\AlbumPlayer.Checks.csproj"
 $built = & $dotnet build $project -c Release --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
 if ($LASTEXITCODE -ne 0) {
     $built | Select-String -Pattern "error" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(340, $_.Line.Length)) } | Sort-Object -Unique | Select-Object -First 30
     exit 1
 }
-$exe = Join-Path $ganjikRoot "tests\checks\bin\Release\net10.0-windows10.0.19041.0\GanJik.Checks.exe"
+$exe = Join-Path $ganjikRoot "tests\checks\bin\Release\net10.0-windows10.0.19041.0\AlbumPlayer.Checks.exe"
 $out = Join-Path $env:TEMP ("ganjik-check-" + [guid]::NewGuid().ToString("N") + ".txt")
 $list = @($args)
 if ($list.Count -eq 0) { $list = @("all") }
