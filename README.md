@@ -7,6 +7,8 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 
 아래 링크에서 설치 파일 또는 무설치 ZIP을 받아 바로 사용할 수 있습니다. 또는 이 저장소의 소스 코드([PolyForm Shield License 1.0.0](LICENSE))로 직접 빌드할 수도 있습니다.
 
+![앨범창에서 썸네일로 펼쳐 본 사진과 영상](docs/images/album-ko.webp)
+
 - **바로 받기 (Windows 10/11 64비트)**
   - **설치 파일**: [AlbumPlayer-Setup.exe](https://github.com/MuDawnLab/AlbumPlayer/releases/latest/download/AlbumPlayer-Setup.exe) (실행하여 설치 · 관리자 권한 불필요 · 자동 업데이트 지원)
   - **무설치 ZIP**: [AlbumPlayer-Windows.zip](https://github.com/MuDawnLab/AlbumPlayer/releases/latest/download/AlbumPlayer-Windows.zip) (압축을 모두 푼 뒤 `AlbumPlayer.exe` 실행 · 자동 업데이트 지원)
@@ -30,6 +32,8 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 ## 기능
 
 ### 관리와 썸네일
+![뷰어창에서 썸네일 만들기](docs/images/thumbnail-ko.webp)
+
 - **개수 제한 없는 썸네일**: 파일을 보관하는 이유를 한눈에 볼 수 있는 장면 썸네일을 한 파일당 원하는 만큼 만들 수 있습니다. 마우스를 올리면 그 장면부터 움직이고, 클릭하면 그 시점부터 바로 재생됩니다.
 - **보정·구도 연동**: 썸네일을 만들 때 적용한 색 보정, 회전, 확대가 원본 파일을 재생할 때도 그대로 적용되도록 할 수 있습니다.
 - **오프라인 자동 썸네일**: 영상이나 폴더를 오른쪽 클릭해 내용 파악용 자동 썸네일(1–4장)을 오프라인으로 만들 수 있습니다. 영상을 한 번에 훑어 장면을 나누고, 오래 나오는 장면과 서로 다른 장면, 자주 나오는 인물을 먼저 고릅니다. 가로로 긴 영상은 칸 1–3개 모양에 맞춰 중요한 곳을 자르고, 고른 영상은 묻지 않고 바로 만듭니다.
@@ -38,6 +42,8 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - **탐색기에서 바로 열기**: 처음 켤 때 탐색기 오른쪽 클릭 메뉴에 [앨범 플레이어로 열기]가 들어가고, 사진·영상의 [연결 프로그램] 목록에도 들어갑니다. 기본 앱은 바꾸지 않으며, 탐색기 메뉴는 설정에서 끌 수 있습니다.
 
 ### 재생과 구형 기기 최적화
+![뷰어창에서 영상 재생](docs/images/player-ko.webp)
+
 - **구형 기기 기준 설계**: 테스트 기기는 i5-8세대, 8GB 메모리, 내장 그래픽 노트북입니다. 이러한 환경에서도 동영상 여러 개를 동시에 재생하면서 쾌적하게 사용할 수 있게 만들었습니다.
 - **4K·AV1 재생과 [렉 줄이기]**: 구형 기기에서 4K나 AV1 영상이 버벅이면 재생바 위 구석에 작은 창이 뜨고, 그 창이나 오른쪽 클릭 조작 창의 [렉 줄이기] 한 번으로 완화 설정을 자동 적용할 수 있으며, 재생이 어려운 파일은 변환 사본이 대신 재생되게 할 수 있습니다.
 - **다른 작업 중 렉 완화 · 소리 싱크**: AI 코딩 등 다른 프로그램을 돌리면서 동영상을 볼 때 렉을 줄이는 설정과, 재생 중 어긋난 소리 싱크를 뷰어 안에서 바로 맞추는 기능을 제공합니다.
@@ -45,10 +51,15 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 
 ### 뷰어 안에서 바로 하는 편집과 보정
 다른 창으로 이동하지 않고 파일을 보면서 몇 초 만에 작업할 수 있습니다.
+
+![같은 장면을 밝기 0과 '어두운 곳 자세히 보기' +80으로 나란히 비교](docs/images/brightness-ko.webp)
+
 - **동영상 구간 편집**: 필요 없는 부분을 삭제하거나 원하는 구간만 골라 이어 붙일 수 있습니다.
 - **사진 자르기 · 움짤 만들기**: 사진 자르기와 동영상 구간 움짤(GIF, WebP, MP4) 만들기를 지원합니다.
 - **5가지 밝기와 색 보정**: 5가지 밝기 방식과 밝은 곳·어두운 곳, 생동감·대비·채도·선명하게를 조절하고, 보정을 적용한 새 파일로 저장할 수 있습니다.
 - **가장 선명한 장면 · 겹쳐 저장**: 동영상에서 가장 선명한 장면을 찾아 옮기거나, 앞뒤 여러 장면을 겹쳐 노이즈가 적은 사진 한 장으로 저장할 수 있습니다.
+
+<img src="docs/images/gif-ko.webp" width="72%" alt="움짤 만들기 창"> <img src="docs/images/gif-made.webp" width="25%" alt="움짤 만들기로 만든 WebP">
 
 ### 선택적 AI 기능 (무료 로컬 모델 · 외부 연결)
 기본값은 모두 꺼짐(오프라인)이며, 원할 때만 필요한 기능을 선택해 사용할 수 있습니다.
@@ -58,6 +69,8 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - **외부 화질 높이기 · 글자 지우기 API**: 클라우드 처리가 필요할 때만 fal.ai, Replicate 또는 연결해 둔 OpenAI·Gemini 키를 선택할 수 있으며, 실행 전 전송 내용과 예상 비용 안내를 먼저 보여 줍니다.
 
 ### 여러 외장하드와 검색
+![외장하드 꺼내기](docs/images/eject-ko.webp)
+
 - **통합 대기열**: 여러 드라이브에 걸친 파일 이동·복사·인코딩 작업을 하나의 대기열로 관리하며, 일시정지할 수 있습니다. 언제·얼마나 빨리 만들지와 하드 식히기는 설정의 '대기열' 장에서 한곳에 정할 수 있습니다.
 - **외장하드 편의 기능**: 실제 드라이브 위치를 확인하는 반짝거리기, 안전한 연결 끊기, 대용량 이동 시 드라이브 발열을 줄이는 속도 조절을 지원합니다.
 - **잠든 하드를 깨우지 않는 검색**: 절전 상태인 외장하드를 깨우지 않고 기록된 목록에서 검색할 수 있으며, 검색 범위(현재 폴더 · 하위 폴더 · 전체)를 선택할 수 있습니다.
@@ -173,6 +186,8 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Mode r2r
 
 포함된 오픈소스 프로그램과 글꼴 목록은 [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) 또는 앱 안 [설정 및 설명] › [버전과 새 소식] › [오픈소스 라이선스]에서 볼 수 있습니다.
 
+시연 영상·사진: [Pexels](https://www.pexels.com/) · 작가와 페이지 목록: [docs/pexels-credits.md](docs/pexels-credits.md)
+
 </details>
 
 ---
@@ -185,6 +200,8 @@ It runs comfortably even in special setups such as older hardware or many extern
 It runs offline by default. Only when you want to, you can download free local AI models or connect a ChatGPT subscription or API key for editing, subtitle generation, translation, and more.
 
 You can download the installer or portable ZIP below and use it right away, or build directly from the source code in this repository ([PolyForm Shield License 1.0.0](LICENSE)).
+
+![Photos and videos as thumbnails in the album window](docs/images/album-en.webp)
 
 - **Direct download (Windows 10/11 64-bit)**
   - **Installer**: [AlbumPlayer-Setup.exe](https://github.com/MuDawnLab/AlbumPlayer/releases/latest/download/AlbumPlayer-Setup.exe) (run to install · no admin privileges required · supports automatic updates)
@@ -207,6 +224,8 @@ The formulas used in the app can be viewed inside the app, and their values can 
 ## Features
 
 ### Organization & Thumbnails
+![Making a thumbnail in the viewer](docs/images/thumbnail-en.webp)
+
 - **Unlimited thumbnails**: Create as many scene thumbnails per file as you want so you can see at a glance why you kept it. Hover to preview motion from that scene, and click to start playback from that exact point.
 - **Linked adjustments & framing**: Color adjustments, rotation, and zoom applied when creating a thumbnail can also carry over automatically when playing the original file.
 - **Offline auto-thumbnails**: Right-click videos or a folder to generate 1–4 overview thumbnails per video completely offline. The app reads each video in one pass, splits it into scenes, and favors long-running scenes, scenes that differ from each other, and the person who appears most. Wide videos are cropped around the important area to fit 1–3 tiles, and selected videos start right away without a prompt.
@@ -215,6 +234,8 @@ The formulas used in the app can be viewed inside the app, and their values can 
 - **Open from File Explorer**: On first launch, [Open with Album Player] is added to File Explorer's right-click menu, and the app joins the [Open with] list for photos and videos. Your default apps are not changed, and the Explorer menu can be turned off in Settings.
 
 ### Playback & Older Hardware Optimization
+![Playing a video in the viewer](docs/images/player-en.webp)
+
 - **Designed around older hardware**: The test machine is an 8th-gen Intel i5 laptop with 8 GB of RAM and integrated graphics. The app is built to stay responsive on this hardware even while playing multiple videos at once.
 - **4K & AV1 playback with [Reduce lag]**: When 4K or AV1 playback stutters on older hardware, a small notice appears above the playback bar, and one click on [Reduce lag] there or in the right-click controls applies mitigation settings automatically. For hard-to-decode files, you can also play a transcoded copy in place of the original.
 - **Background workload mitigation & audio sync**: Includes settings to avoid stuttering while running other programs such as AI coding tools, plus in-viewer audio sync adjustment when sound drifts during playback.
@@ -222,10 +243,15 @@ The formulas used in the app can be viewed inside the app, and their values can 
 
 ### In-Viewer Editing & Adjustments
 Edit in a few seconds while viewing a file, without switching to another window.
+
+![The same scene at brightness 0 and with the dark areas brought out (+80), side by side](docs/images/brightness-en.webp)
+
 - **Video segment editing**: Remove unwanted parts or select multiple segments and join them into one file.
 - **Photo cropping & animated clips**: Crop photos and export video segments as animated GIF, WebP, or MP4 clips.
 - **Five brightness modes & color adjustments**: Adjust 5 brightness modes along with highlights, shadows, vibrance, contrast, saturation, and sharpness, and save a new file with the adjustments applied.
 - **Sharpest frame & multi-frame stack**: Find the sharpest frame in a video and jump to it, or stack several nearby frames into one low-noise photo.
+
+<img src="docs/images/gif-en.webp" width="72%" alt="The Make a GIF window"> <img src="docs/images/gif-made.webp" width="25%" alt="A WebP made with Make a GIF">
 
 ### Optional AI Features (Free Local Models & External Connections)
 All AI features are off by default (offline). You can enable only the parts you want to use.
@@ -235,6 +261,8 @@ All AI features are off by default (offline). You can enable only the parts you 
 - **External upscale & erase APIs**: When cloud processing is needed, you can select fal.ai, Replicate, or your saved OpenAI/Gemini key. Before running, the app shows what will be sent and an estimated cost notice.
 
 ### Multiple External Drives & Search
+![Ejecting external drives](docs/images/eject-en.webp)
+
 - **Unified queue**: Manage file moves, copies, and encoding across multiple drives in a single pausable queue. When and how fast to make files, along with drive cooling, are set in one place on the Queue page in Settings.
 - **External drive tools**: Blink an external drive to identify its physical unit, disconnect safely, and throttle large transfers to reduce drive heat.
 - **Search without waking sleeping drives**: Search recorded listings without waking drives in sleep mode, and choose the search scope (current folder · subfolders · everything).
@@ -349,5 +377,7 @@ Album Player's source code is published by MuDawnLab under the [PolyForm Shield 
 - Future paid features may be provided as separate closed-source modules.
 
 Included open-source programs and fonts are listed in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) or inside the app under [Settings &amp; Guide] › [Version and what's new] › [Open-source licenses].
+
+Demo videos and photos: [Pexels](https://www.pexels.com/) · Authors and pages: [docs/pexels-credits.md](docs/pexels-credits.md)
 
 </details>

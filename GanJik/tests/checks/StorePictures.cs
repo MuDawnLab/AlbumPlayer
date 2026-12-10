@@ -58,11 +58,50 @@ public static class StorePictures {
         ["17711111"] = ("바이올린 공방", "Violin workshop"),
         ["17720944"] = ("시장 가게", "Market stall"),
         ["17722882"] = ("우동 가게", "Udon shop"),
-        ["커플과 바다"] = ("바다와 두 사람", "Two by the sea"),
-        ["black-and-white-portrait-mens-fashion"] = ("흑백 사진", "Black and white portrait"),
-        ["정장"] = ("정장", "Suit"),
+        ["11212682"] = ("노을 해변", "Sunset beach"),
+        ["7824430"] = ("시장 구경", "Market walk"),
+        ["4299005"] = ("가족사진 찍는 날", "Family photo day"),
+        ["7143731"] = ("아이들", "The kids"),
+        ["39963258"] = ("강가의 보더 콜리", "Border collie by the river"),
+        ["35510144"] = ("햇살 속 고양이", "Cat in the sun"),
+        ["38429903"] = ("강 계곡", "River valley"),
+        ["30710329"] = ("밤거리", "City at night"),
+        ["34293818"] = ("촛불", "Candlelight"),
+        ["7425581"] = ("서핑", "Surfing"),
+        ["5961557"] = ("들판의 가족", "Family in the field"),
+        ["1940532"] = ("우리 셋", "The three of us"),
+        ["7389836"] = ("빨간 옷 아이", "Girl in red"),
+        ["35077185"] = ("풍선 든 가족", "Family with balloons"),
+        ["8926070"] = ("웃는 아이들", "Laughing kids"),
+        ["29583502"] = ("숲속 두 사람", "Two in the woods"),
+        ["41022559"] = ("바르샤바 광장", "Warsaw square"),
+        ["41317026"] = ("베라트 구시가지", "Berat old town"),
+        ["3770090"] = ("비행기 날개", "Plane wing"),
+        ["15583215"] = ("창밖 구름", "Window seat"),
+        ["18872862"] = ("좁은 골목", "Narrow alley"),
+        ["11227827"] = ("엔젤 비치", "Angel Beach"),
+        ["3757994"] = ("빵과 치즈", "Bread and cheese"),
+        ["6025821"] = ("케이크 한 조각", "Slice of cake"),
+        ["6950752"] = ("친구들 모임", "Get-together"),
+        ["33033812"] = ("체리 디저트", "Cherry dessert"),
+        ["37678306"] = ("초콜릿 프로피테롤", "Chocolate profiteroles"),
+        ["41338533"] = ("빵집 진열대", "Bakery shelf"),
+        ["7211205"] = ("소파 위 고양이", "Cat on the sofa"),
+        ["34762928"] = ("강아지 둘", "Two puppies"),
+        ["41517054"] = ("정원의 고양이", "Cat in the garden"),
+        ["30002390"] = ("벵갈 고양이", "Bengal cat"),
+        ["39199811"] = ("흑백 강아지", "Black and white puppy"),
+        ["14264901"] = ("강아지", "Puppy"),
+        ["39540165"] = ("리장 설산", "Snowy peaks in Lijiang"),
+        ["41186672"] = ("통가리로 일출", "Tongariro sunrise"),
+        ["36273873"] = ("겨울 호수", "Winter lake"),
+        ["5970336"] = ("산", "Mountains"),
+        ["41100111"] = ("베트남 바다 노을", "Sunset in Vietnam"),
+        ["14316627"] = ("파도", "Waves"),
     };
-    const int MostPhotos = 24;
+    const int MostPhotos = 40;
+    // Files in the sample folder whose source is not known are left out of the pictures (they would be shown on public pages).
+    static readonly HashSet<string> NoSource = new(["커플과 바다", "정장", "black-and-white-portrait-mens-fashion"], StringComparer.OrdinalIgnoreCase);
 
     // Picture 1: the same paused scene twice, side by side, as the player shows it at 0 and with the brightness raised.
     // Both are taken: the backlit ferry window (bright outside, nearly black inside) is "1 brightness", the forest path
@@ -72,8 +111,8 @@ public static class StorePictures {
     // ([Bright] blew out the window); 80 keeps highlights balanced across both demo clips.
     const LightStyle BrightStyle = LightStyle.Dark;
     const int Lift = 80;
-    // The player and making a thumbnail: the violin workshop (wide, long enough).
-    const string PlayerKey = "17711111";
+    // The player and making a thumbnail: the kids (wide, not 4K, long enough).
+    const string PlayerKey = "7143731";
     // Making a GIF, and the WebP for the site: the husky, 1.5 to 4.5 s (the 3 seconds that move the most of the 12, as the meeting
     // room measured), 480 high, the window's first values otherwise.
     const string GifKey = "17215069";
@@ -82,15 +121,15 @@ public static class StorePictures {
     const double GifStill = 3000;
     const int GifSide = 480;
     // These go into a folder of their own, which picture 6 shows (not the album of picture 3, which gathers everything).
-    static readonly string[] TripKeys = ["14851392", "16850078", "17099251", "커플과 바다", "17720944", "17722882"];
+    static readonly string[] TripKeys = ["14851392", "16850078", "17099251", "17720944", "17722882", "38429903", "30710329", "7425581", "11212682"];
     static readonly (string Ko, string En) TripFolder = ("여행", "Trips");
-    // One thumbnail each, at that scene and that many cells wide (two of one file side by side looked like the same picture twice).
-    // The album shows the newest first: after these come the WebP and the two photos, so they are in its first row with the husky's
-    // video, and the city square stands between the WebP and the video it was made from.
+    // One thumbnail each, at that scene and that many cells wide (two of one file side by side looked like the same picture twice):
+    // wide videos two cells, tall ones one. The album shows the newest first: after these come the WebP and the two photos, so
+    // they are in its first rows with the husky's video.
     static readonly (string Key, double SceneMs, int Cells)[] Thumbnails = [
-        ("17711111", 3000, 2), ("17720944", 2500, 2), ("17722882", 5000, 2), ("커플과 바다", 4000, 2),
-        ("15307802", 3000, 1), ("17210614", 5000, 1), (GifKey, 2500, 1), ("17099251", 4000, 1)];
-    static readonly string[] PhotoKeys = ["정장", "black-and-white-portrait-mens-fashion"];
+        ("7143731", 3000, 2), ("4299005", 3000, 2), ("7425581", 3000, 2), ("38429903", 3000, 2),
+        ("39963258", 2500, 1), ("35510144", 3000, 1), (GifKey, 2500, 1), ("11212682", 4000, 1)];
+    static readonly string[] PhotoKeys = ["5961557", "34762928"];
 
     // What is directly in the folder, in the order of the names; a file that can't be read (or is gone by now) is left out.
     static List<Media> Found(string tests, MediaKind kind) {
@@ -100,7 +139,7 @@ public static class StorePictures {
         try { files = Directory.EnumerateFiles(tests, "*", new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true }).ToList(); }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { return list; }
         foreach (string file in files.OrderBy(f => Path.GetFileName(f), NaturalNameComparer.Instance)) {
-            if (FileKinds.Of(file) != kind) continue;
+            if (FileKinds.Of(file) != kind || NoSource.Contains(KeyOf(file))) continue;
             try {
                 if (AlbumPlayer.Media.MediaFactsReader.Read(file, ffmpeg, ffprobe) is { Width: > 0, Height: > 0 } facts) list.Add(new Media(file, facts.Width, facts.Height, facts.DurationMs, KeyOf(file)));
             } catch (Exception problem) { Say("      passed over: " + Path.GetFileName(file) + " " + problem.Message); }
@@ -459,7 +498,10 @@ public static class StorePictures {
         string media = korean ? @"C:\우리집 앨범" : @"C:\Family album";
         string trips = Path.Combine(media, korean ? TripFolder.Ko : TripFolder.En);
         string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "store-" + Guid.NewGuid().ToString("N")[..8]);
-        if (Directory.Exists(media)) { Fail("already there: " + media); return; }
+        // An empty folder of that name left by a run that was stopped is used and left as it was found (only what this run put
+        // in it is taken out again); one with anything in it is never touched.
+        bool wasThere = Directory.Exists(media);
+        if (wasThere && Directory.EnumerateFileSystemEntries(media).Any()) { Fail("already there: " + media); return; }
         var videos = new List<Media>();
         await Task.Run(() => { Directory.CreateDirectory(media); videos = TakeAll(tests, media, korean); });
         foreach (var v in videos) Say($"      {Path.GetFileName(v.Path)}: {v.Width}x{v.Height}, {v.LengthMs / 1000:0.0} s");
@@ -467,7 +509,10 @@ public static class StorePictures {
         var player = Video(PlayerKey) ?? videos.FirstOrDefault(v => !v.Tall) ?? videos.FirstOrDefault();
         var gif = Video(GifKey) ?? videos.FirstOrDefault(v => v.Tall && v != player) ?? player;
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, korean ? AppSettings.LanguageKorean : AppSettings.LanguageEnglish)
-            .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether).With(AppSettings.ClipSeconds, 1);
+            .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether).With(AppSettings.ClipSeconds, 1)
+            // (The pictures show the windows as they are used, not what a busy run leaves on them: no copies to play 4K videos
+            // made meanwhile, no [Reduce lag] window when a scene is missed while they are made, no first-use tips over the work.)
+            .With(AppSettings.PlayCopy, AppSettings.FourKNone).With(AppSettings.LagAutoHint, false).With(AppSettings.FirstTips, false);
         AppState.UseForChecks(basic);
         var plugged = new List<MountedVolume> {
             Drive("C", 1, korean ? "사진" : "Photos", 931.5, 402), Drive("Q", 2, korean ? "여행" : "Travel", 1863, 812), Drive("R", 3, korean ? "백업" : "Backup", 3726, 1290) };
@@ -629,7 +674,7 @@ public static class StorePictures {
             AppState.UseForChecks((AppPaths?)null);
             AppState.UseForChecks(SettingsSnapshot.Empty);
             MadeUp.Remove(data);
-            await Task.Run(() => { try { Directory.Delete(media, true); } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Fail("left behind: " + media + " " + problem.Message); } });
+            await Task.Run(() => { try { if (!wasThere) Directory.Delete(media, true); else foreach (string inside in Directory.EnumerateFileSystemEntries(media).ToList()) { if (Directory.Exists(inside)) Directory.Delete(inside, true); else File.Delete(inside); } } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Fail("left behind: " + media + " " + problem.Message); } });
         }
     }
 }
