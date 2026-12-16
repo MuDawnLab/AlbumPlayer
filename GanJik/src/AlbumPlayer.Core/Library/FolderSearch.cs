@@ -169,7 +169,14 @@ public static class FolderSearch {
             string normStem = Normalize(stem);
             int totalCompact = 0;
             for (int i = 0; i < n; i++) totalCompact += span[i].Compact.Length;
-            if (normStem.Length == totalCompact && normStem.Length > 0) sMatch = 100;
+            if (normStem.Length == totalCompact && normStem.Length > 0) {
+                int offset = 0;
+                foreach (var term in span) {
+                    if (term.Compact.Length == 0 || !normStem.AsSpan(offset).StartsWith(term.Compact, StringComparison.Ordinal)) { offset = -1; break; }
+                    offset += term.Compact.Length;
+                }
+                if (offset == normStem.Length) sMatch = 100;
+            }
         }
         double sTag = tagSum / n;
 
@@ -285,9 +292,8 @@ public static class FolderSearch {
         var result = new List<string>(connected.Count);
         foreach (string path in connected) {
             bool inside = false;
-            foreach (string other in connected) {
-                if (!PathText.Same(path, other) && PathText.IsUnder(path, other)) { inside = true; break; }
-            }
+            for (string? parent = PathText.Parent(path); parent != null; parent = PathText.Parent(parent))
+                if (seen.Contains(parent)) { inside = true; break; }
             if (!inside) result.Add(path);
         }
         return result;

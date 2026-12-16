@@ -26,18 +26,18 @@ public static class EditTexts {
     public static readonly LocalText Begun = new("뺀 곳 없이 새 파일로 만들고 있어요", "Making a new file without the parts taken out");
 
     // ----- a box of the picture (a video) -----
-    public static readonly LocalText Box = new("이 네모만 새 파일로", "Keep only this box as a new file");
+    public static readonly LocalText Box = new("복사본으로 저장", "Save a copy");
     /// <summary>What the button does, by ‘새 파일로 남긴 뒤 원본은?’ (<paramref name="toBin"/>: the original goes to the Recycle Bin at once).</summary>
     public static LocalText BoxTip(bool toBin) => toBin ? BoxTipBin : BoxTipKeep;
     static readonly LocalText BoxTipKeep = new(
-        "네모 안만 남긴 새 동영상을 만들어요. 구간을 정해 두었으면 그 구간만 만들어요. 원본은 그대로예요. 화면을 다시 만들어서 시간이 걸려요.",
+        "선택한 부분만 남긴 새 동영상을 만들어요. 구간을 정해 두었으면 그 구간만 만들어요. 원본은 그대로예요. 화면을 다시 만들어서 시간이 걸려요.",
         "Makes a new video of what is inside the box, only of the part when one is set. The original stays as it is. The picture is made again, so it takes a while.");
     static readonly LocalText BoxTipBin = new(
-        "네모 안만 남긴 새 동영상을 만들고, 원본은 휴지통으로 보내요. 새 파일이 원본 자리에 원본 이름으로 가요. Ctrl+Z로 되돌릴 수 있어요. 구간을 정해 두었으면 그 구간만 만들어요. 화면을 다시 만들어서 시간이 걸려요.",
+        "선택한 부분만 남긴 새 동영상을 만들고, 원본은 휴지통으로 보내요. 새 파일이 원본 자리에 원본 이름으로 가요. Ctrl+Z로 되돌릴 수 있어요. 구간을 정해 두었으면 그 구간만 만들어요. 화면을 다시 만들어서 시간이 걸려요.",
         "Makes a new video of what is inside the box and sends the original to the Recycle Bin. The new file takes the original’s place and name. Ctrl+Z puts it back. Only the part is made when one is set. The picture is made again, so it takes a while.");
-    public static readonly LocalText BoxBegun = new("네모 안만 새 파일로 만들고 있어요", "Making a new file of what is inside the box");
+    public static readonly LocalText BoxBegun = new("선택한 부분만 새 파일로 만들고 있어요", "Making a new file of what is inside the box");
     /// <summary>The key's name in the list of keys: a photo's original is cut in place, a video's box goes into a new file.</summary>
-    public static readonly LocalText BoxCommand = new("원본을 이 네모로 자르기 (동영상은 이 네모만 새 파일로)", "Crop the original to this box (a video: keep only this box as a new file)");
+    public static readonly LocalText BoxCommand = new("원본 자르기", "Crop original");
 
     // ----- while it is made, and after -----
     public static readonly LocalText Working = new("새 파일 만드는 중…", "Making a new file…");
@@ -46,7 +46,7 @@ public static class EditTexts {
     public static readonly LocalText Doing = new("새 파일 만드는 중", "Making a new file");
 
     public static readonly LocalText Made = new("뺀 곳 없이 새 파일로 만들었어요 · {0} ({1})", "Made a new file without the parts taken out · {0} ({1})");
-    public static readonly LocalText MadeBox = new("네모 안만 새 파일로 만들었어요 · {0} ({1})", "Made a new file of what is inside the box · {0} ({1})");
+    public static readonly LocalText MadeBox = new("선택한 부분만 새 파일로 만들었어요 · {0} ({1})", "Made a new file of what is inside the box · {0} ({1})");
     public static readonly LocalText Elsewhere = new(" · 그 폴더에 쓸 수 없어서 새 파일 모으는 폴더에 저장했어요", " · that folder can't be written to, so it went to the folder for new files");
     public static readonly LocalText Stayed = new(" · 화질 그대로라 뺀 곳 가운데 {0}초가 남았어요", " · {0} s of what was taken out stays (quality as is)");
     public static readonly LocalText DoExact = new("정확히 다시 만들기", "Make it exactly");
@@ -104,6 +104,37 @@ public static class EditTexts {
     public static LocalText JoinPickedTip(int count, bool withCurrent, bool toBin) => withCurrent
         ? LocalText.Bound(toBin ? JoinPickedTipCurBin : JoinPickedTipCurKeep, count, count + 1)
         : LocalText.Bound(toBin ? JoinPickedTipBin : JoinPickedTipKeep, count);
+
+    // [Save one by one]: each picked part (and the part set now, when it has both ends) as a new video file of its own, named after the
+    // original with the part's number. The original is never touched.
+    public static readonly LocalText SplitPicked = new("하나씩 따로 저장", "Save one by one");
+    static readonly LocalText SplitPickedTipOnly = new(
+        "담은 구간 {0}개를 하나씩 따로 새 동영상 파일로 저장해요. 이름은 원래 이름 뒤에 _구간1, _구간2처럼 순서대로 번호가 붙어요. 원본은 그대로예요.",
+        "Saves each of the {0} added part(s) as a new video file of its own, named after the original with _part1, _part2 and so on in order. The original stays as it is.");
+    static readonly LocalText SplitPickedTipCur = new(
+        "담은 구간 {0}개와 지금 잡아 둔 구간까지 모두 {1}개를 하나씩 따로 새 동영상 파일로 저장해요. 이름은 원래 이름 뒤에 _구간1, _구간2처럼 순서대로 번호가 붙어요. 원본은 그대로예요.",
+        "Saves each of the {0} added part(s) plus the current part ({1} in all) as a new video file of its own, named after the original with _part1, _part2 and so on in order. The original stays as it is.");
+    public static LocalText SplitPickedTip(int count, bool withCurrent) => withCurrent
+        ? LocalText.Bound(SplitPickedTipCur, count, count + 1) : LocalText.Bound(SplitPickedTipOnly, count);
+    /// <summary>What a part saved one by one is named after: the original's name, this, and its number.</summary>
+    public static readonly LocalText SplitSuffix = new("_구간", "_part");
+    public static readonly LocalText SplitBegun = new("담은 구간 {0}개를 하나씩 저장하고 있어요", "Saving {0} parts one by one");
+    public static readonly LocalText SplitMade = new("담은 구간 {0}개를 하나씩 새 파일로 저장했어요 · {1}", "Saved {0} parts one by one as new files · {1}");
+    public static readonly LocalText SplitSomeLeft = new(" · {0}개는 저장하지 못했어요", " · {0} could not be saved");
+    // The switches for new videos where they are made (the same as in the settings, 'Saving new files').
+    public static readonly LocalText SoundEven = new("소리 고르게", "Even sound");
+    public static readonly LocalText SoundEvenTip = new(
+        "너무 작거나 크기가 들쭉날쭉한 소리를 고르게 맞춰요. 맞출 크기는 설정 > 새로 만든 파일 저장하기에서 숫자로 바꿀 수 있어요. 다른 새 동영상에도 똑같이 쓰여요.",
+        "Evens out sound that is too quiet or up and down. The loudness it aims for can be typed in Settings > Saving new files. It is used for other new videos too.");
+    public static readonly LocalText SoundQuiet = new("잡음 줄이기", "Less noise");
+    public static readonly LocalText SoundQuietTip = new(
+        "바람 소리, 에어컨 소리처럼 계속 깔리는 잡음을 줄여요. 목소리가 조금 먹먹하게 들릴 수 있어요. 세기는 설정 > 새로 만든 파일 저장하기에서 숫자로 바꿀 수 있어요. 다른 새 동영상에도 똑같이 쓰여요.",
+        "Lowers steady noise such as wind or an air conditioner. Voices may sound a little muffled. The strength can be typed in Settings > Saving new files. It is used for other new videos too.");
+    public static readonly LocalText Burn = new("자막 넣기", "Burn subtitles");
+    public static readonly LocalText BurnTip = new(
+        "뷰어에 보이는 자막을 화면에 그려 넣어요. 자막을 켤 수 없는 휴대폰이나 메신저로 보낼 때 쓸 수 있어요. 화면을 모두 다시 만들어서 더 오래 걸리고 MP4로 저장해요.",
+        "Draws the subtitles shown in the viewer into the picture, for phones and messengers that can't turn subtitles on. Every picture is made again, so it takes longer and is saved as MP4.");
+    public static readonly LocalText SplitFailed = new("담은 구간을 하나도 저장하지 못했어요", "None of the parts could be saved");
 
     public static readonly LocalText PickedAdded = new(
         "구간 {0}개째 담았어요 · {1} ~ {2} · 다음 구간을 고르거나 [이어서 새 파일로]를 눌러요",

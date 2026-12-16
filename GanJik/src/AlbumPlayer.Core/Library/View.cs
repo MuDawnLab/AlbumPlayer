@@ -6,7 +6,13 @@ public enum CoverFilter { All, Covered, Uncovered }
 /// <summary>Where an album window search looks when a search term is typed.</summary>
 public enum SearchScope { CurrentFolder, AddedAll, WholePc }
 
-public enum SortKind { Name, Modified, CoverOrder, Size, Type, Relevance }
+public enum SortKind { Name, Modified, CoverOrder, Size, Type, Relevance, SubtitleOrder, RecentlyViewed }
+
+/// <summary>Creation times of a video's subtitle files. Zero means an undated track.</summary>
+public readonly record struct SubtitleDates(long First, long Last) {
+    public SubtitleDates Include(long created) => created <= 0 ? this :
+        new(First == 0 ? created : Math.Min(First, created), Math.Max(Last, created));
+}
 
 /// <summary>
 /// How the person wants what is on screen shown: which tiles, which formats, what the name must contain, in what
@@ -14,6 +20,12 @@ public enum SortKind { Name, Modified, CoverOrder, Size, Type, Relevance }
 /// </summary>
 public sealed record ViewQuery {
     public CoverFilter Filter { get; init; }
+    public bool SubtitlesOnly { get; init; }
+    public IReadOnlyDictionary<string, SubtitleDates>? Subtitles { get; init; }
+    public bool NeedsSubtitles => SubtitlesOnly || (Sort == SortKind.SubtitleOrder && ShuffleSeed == null && !AsGiven);
+    /// <summary>When each file was last opened in a large view (UTC ticks), by path; used by <see cref="SortKind.RecentlyViewed"/>.
+    /// Taken when the page is loaded or sorted again, so viewing a file does not move the tiles on screen.</summary>
+    public IReadOnlyDictionary<string, long>? Viewed { get; init; }
     /// <summary>What the file name must contain; "" for no search.</summary>
     public string Search { get; init; } = "";
     /// <summary>Where a non-empty search looks: the current place, all added folders, or the whole PC.</summary>
@@ -45,7 +57,7 @@ public sealed record ViewQuery {
     public static readonly ViewQuery Plain = new();
 
     /// <summary>A new criterion starts in its natural direction: newest first for dates, highest first for relevance, otherwise A → Z, smallest first.</summary>
-    public static bool NaturalDirection(SortKind sort) => sort is SortKind.Modified or SortKind.CoverOrder or SortKind.Relevance;
+    public static bool NaturalDirection(SortKind sort) => sort is SortKind.Modified or SortKind.CoverOrder or SortKind.Relevance or SortKind.SubtitleOrder or SortKind.RecentlyViewed;
 }
 
 /// <summary>What a query gave: the tiles in order, and the counts the bottom row and [Format] show.</summary>
@@ -87,6 +99,7 @@ public static class TileComposer {
                 if (++checkedSince >= 4096) { checkedSince = 0; stop.ThrowIfCancellationRequested(); }
                 family++;
                 ItemRecord? item = known ? model.ItemAt(place.Child(file.Name), listing.CaseSensitive) : null;
+                if (item != null && !OriginalRules.MayBeSame(item, file.Size, file.ModifiedFt, file.CreatedFt, file.FileId)) item = null;
                 var covers = item != null ? model.ShownCoversOf(item.Id) : [];
                 var tags = item != null ? model.Tags.Of(item.Id) : [];
                 if (covers.Count == 0) {
@@ -112,7 +125,8 @@ public static class TileComposer {
 public sealed class ViewSession {
     readonly IReadOnlyList<Tile> source;
     Tile[]? ordered;
-    (SortKind Sort, bool Descending, int? Seed, long Kept, object? Names, object? Arrived, object? Even, bool AsGiven) orderedBy;
+    ViewResult? previous;
+    (SortKind Sort, bool Descending, int? Seed, long Kept, object? Names, object? Arrived, object? Even, bool AsGiven, object? Subtitles) orderedBy;
 
     public ViewSession(IReadOnlyList<Tile> source) { this.source = source; }
 
@@ -120,15 +134,32 @@ public sealed class ViewSession {
 
     public ViewResult Apply(ViewQuery query, CancellationToken stop = default) {
         var order = (query.Sort, query.Descending, query.ShuffleSeed, query.Filter == CoverFilter.Uncovered ? query.KeptSinceUtc : 0, (object?)query.NamesBefore, (object?)query.Arrived,
-            query.ShuffleSeed != null ? (object?)query.EvenGroups : null, query.AsGiven);
+            query.ShuffleSeed != null ? (object?)query.EvenGroups : null, query.AsGiven, query.Sort == SortKind.SubtitleOrder ? (object?)query.Subtitles : query.Sort == SortKind.RecentlyViewed ? query.Viewed : null);
         if (ordered == null || orderedBy != order) {
             ordered = Order(source, query, stop);
             orderedBy = order;
+            previous = null;
         }
-        return Filter(ordered, query, source.Count, stop);
+        // A complete, unranked result is a safe subset only when each old term
+        // is still required. Composing Korean syllables can replace the last letter.
+        bool eligible = !query.SubtitlesOnly && !query.HasFormats && query.Filter == CoverFilter.All && query.Sort != SortKind.Relevance &&
+            query.Scope != SearchScope.WholePc && !string.IsNullOrWhiteSpace(query.Search);
+        IReadOnlyList<Tile> candidates = ordered;
+        if (eligible && previous is { } old && old.Query.Scope == query.Scope &&
+            old.Query.LeastBytes == query.LeastBytes && query.Search.StartsWith(old.Query.Search, StringComparison.Ordinal))
+            candidates = old.Tiles;
+        var result = Filter(candidates, query, source.Count, stop);
+        previous = null;
+        if (eligible && result.Tiles.Count < source.Count) {
+            bool safe = true;
+            foreach (var term in FolderSearch.Parse(query.Search.TrimStart().TrimStart('#')).Terms)
+                if (term.Compact.Length == 0) safe = false;
+            if (safe) previous = result;
+        }
+        return result;
     }
 
-    static ViewResult Filter(Tile[] ordered, ViewQuery query, int inSource, CancellationToken stop) {
+    static ViewResult Filter(IReadOnlyList<Tile> ordered, ViewQuery query, int inSource, CancellationToken stop) {
         string search = query.Search.Trim();
         // The search looks in file names and in tags; "#dog" looks in tags only ("#" alone: everything that has a tag).
         // Multiple words match in any order (AND), and separators (-, _,., spaces) are ignored.
@@ -136,20 +167,21 @@ public sealed class ViewSession {
         string word = tagsOnly ? search[1..].Trim() : search;
         var terms = search.Length > 0 ? FolderSearch.Parse(word) : default;
         var formats = new Dictionary<string, int>(StringComparer.Ordinal);
-        var shown = new List<Tile>(search.Length == 0 && !query.HasFormats && query.Filter == CoverFilter.All ? ordered.Length : 256);
+        var shown = new List<Tile>(search.Length == 0 && !query.HasFormats && query.Filter == CoverFilter.All ? ordered.Count : 256);
         int before = 0, sinceCheck = 0, at = -1, family = int.MinValue, counted = int.MinValue;
         bool stays = false;
         foreach (var tile in ordered) {
             at++;
             if (++sinceCheck >= 8192) { sinceCheck = 0; stop.ThrowIfCancellationRequested(); }
             if (query.LeastBytes > 0 && tile.File.Size < query.LeastBytes) continue;
+            if (query.SubtitlesOnly && (!tile.IsVideo || query.Subtitles?.ContainsKey(tile.Path) != true)) continue;
             if (query.Filter == CoverFilter.Covered && !tile.HasCover) continue;
             if (query.Filter == CoverFilter.Uncovered && tile.HasCover) {
                 if (query.KeptSinceUtc == 0) continue;
                 if (tile.Family != family) {
                     family = tile.Family;
                     stays = true;
-                    for (int i = at; i < ordered.Length && ordered[i].Family == family; i++) stays &= ordered[i].Cover is { } cover && cover.CreatedUtc >= query.KeptSinceUtc;
+                    for (int i = at; i < ordered.Count && ordered[i].Family == family; i++) stays &= ordered[i].Cover is { } cover && cover.CreatedUtc >= query.KeptSinceUtc;
                 }
                 if (!stays) continue;
             }
@@ -275,7 +307,27 @@ public sealed class ViewSession {
             // first (the old app's SortCoverFamilies). One without any comes after every other whichever way round; the names
             // among those go A to Z.
             long[]? made = null;
-            bool newestFirst = query.Sort == SortKind.CoverOrder && query.Descending;
+            bool newestFirst = query.Sort is SortKind.CoverOrder or SortKind.SubtitleOrder or SortKind.RecentlyViewed && query.Descending;
+            // Recently viewed: the newest view of an original or its copies counts; files never viewed come after, A to Z.
+            if (query.Sort == SortKind.RecentlyViewed) {
+                made = new long[starts.Count];
+                for (int i = 0; i < made.Length; i++) {
+                    long seen = 0;
+                    if (query.Viewed is { Count: > 0 } viewed)
+                        for (int k = starts[i], end = i + 1 < starts.Count ? starts[i + 1] : source.Count; k < end; k++)
+                            if (viewed.TryGetValue(source[k].Path, out var at) && at > seen) seen = at;
+                    made[i] = seen == 0 ? long.MaxValue : newestFirst ? -seen : seen;
+                }
+            }
+            if (query.Sort == SortKind.SubtitleOrder) {
+                made = new long[starts.Count];
+                for (int i = 0; i < made.Length; i++) {
+                    var tile = source[starts[i]];
+                    if (!tile.IsVideo || query.Subtitles?.TryGetValue(tile.Path, out var dates) != true) made[i] = long.MaxValue;
+                    else if (dates.First == 0) made[i] = long.MaxValue - 1;
+                    else made[i] = newestFirst ? -dates.Last : dates.First;
+                }
+            }
             if (query.Sort == SortKind.CoverOrder) {
                 made = new long[starts.Count];
                 // (What was made since the page was loaded moves nothing on it: see KeptSinceUtc.)
@@ -295,7 +347,7 @@ public sealed class ViewSession {
                     int byType = string.CompareOrdinal(FileKinds.FormatOf(source[starts[a]].Name), FileKinds.FormatOf(source[starts[b]].Name));
                     return byType;
                 },
-                SortKind.CoverOrder => (a, b) => made![a].CompareTo(made[b]),
+                SortKind.CoverOrder or SortKind.SubtitleOrder or SortKind.RecentlyViewed => (a, b) => made![a].CompareTo(made[b]),
                 _ => (a, b) => 0,
             };
             // Equal by the criterion: by name, then by where it was, so the order is the same every time.

@@ -19,7 +19,7 @@ namespace AlbumPlayer.Checks;
 /// Settings and guide: that no setting and no shortcut is missing, that the keys, the numbers and the skips do what they
 /// say, and pictures of every chapter at the sizes the person uses. No records behind it: nothing is saved anywhere.
 /// </summary>
-public static class OptionsCheck {
+public static partial class OptionsCheck {
     static SettingsSnapshot Start(bool korean) => SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight)
         .With(AppSettings.Language, korean ? AppSettings.LanguageKorean : AppSettings.LanguageEnglish).With(AppSettings.UncoveredRange, AppSettings.UncoveredComputer).With(AppSettings.SkipCount, 10);
 
@@ -27,7 +27,7 @@ public static class OptionsCheck {
     static string Says(TextBlock t) => (t.Text ?? "").Replace("⁠", "");
     static void Click(Button b) => b.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-    public static async Task Run() {
+    public static async Task Run(bool playbackOnly = false, bool sharingOnly = false, bool layoutOnly = false) {
         Say("== guide and options ==");
         try {
             foreach (bool korean in new[] { true, false }) {
@@ -39,12 +39,19 @@ public static class OptionsCheck {
                 window.Show();
                 await Settle(window, 500);
                 Say($"      {(korean ? "Korean" : "English")}: made in {made:F0} ms");
-                if (korean) Counts(window);
-                foreach (var (width, height) in new[] { (1280, 672), (1138, 663), (960, 672) }) {
+                if (korean && !playbackOnly) {
+                    Counts(window);
+                    await Navigation(window);
+                }
+                var sizes = new[] { (1280, 672), (1138, 663), (960, 672) };
+                if (layoutOnly) sizes = [(600, 480), .. sizes];
+                foreach (var (width, height) in sizes) {
                     window.Width = width;
                     window.Height = height;
                     await Settle(window, 150);
                     foreach (string id in window.SectionIds) {
+                        if (playbackOnly && id != "math.video") continue;
+                        if (sharingOnly && id is not ("share" or "save.place" or "save.show")) continue;
                         clock.Restart();
                         window.Go(id, null);
                         double went = clock.Elapsed.TotalMilliseconds;
@@ -53,10 +60,11 @@ public static class OptionsCheck {
                         var page = window.PageForChecks();
                         Cut(window, page, $"{(korean ? "ko" : "en")} {width} {id}");
                         if (width == 1280 && korean) Say($"      {id,-10} {went,5:F0} ms, laid out {laid,5:F0} ms, all {clock.Elapsed.TotalMilliseconds,5:F0} ms, {page.Children.Count - 1} cards");
+                        if (layoutOnly && !(width == 960 && id is "keys" or "start.album" or "start.guide" or "start.ask" or "screen" or "advanced" or "ai.chat" or "browse.layout")) continue;
                         await Settle(window, 60);
                         await Snap(window, $"options-{(korean ? "ko" : "en")}-{width}-{id}");
                         // The whole page, as one picture.
-                        if (width != 1138) {
+                        if (!layoutOnly && width != 1138) {
                             var size = page.Bounds.Size;
                             using var picture = new RenderTargetBitmap(new PixelSize((int)size.Width + 60, (int)Math.Min(size.Height + 60, 16000)), new Vector(96, 96));
                             picture.Render(page);
@@ -64,6 +72,16 @@ public static class OptionsCheck {
                             picture.Save(Path.Combine(OutFolder, $"optionspage-{(korean ? "ko" : "en")}-{width}-{id}.png"));
                         }
                     }
+                }
+                if (sharingOnly) {
+                    if (korean) await Works(window);
+                    window.Close();
+                    continue;
+                }
+                if (playbackOnly) {
+                    Check(window.SectionIds.Contains("math.video"), "playback formulas are available");
+                    window.Close();
+                    continue;
                 }
                 // Two long keys on many lines, and bigger text, in half a screen's width.
                 var before = AppState.Settings;
@@ -89,6 +107,48 @@ public static class OptionsCheck {
     }
 
     // Every setting and every command, one by one.
+    static async Task Navigation(OptionsWindow window) {
+        window.Width = 700;
+        window.Go("large.fourk", null);
+        Border LagNotice() => All<Border>(window.PageForChecks()).Single(b => Equals(b.Tag, AppSettings.LagAutoHint.Key));
+        Check(!LagNotice().IsEffectivelyVisible && !AppState.Settings.Get(AppSettings.LagAutoHint), "automatic lag notices start off in the folded details");
+        bool quality = AppState.Settings.Get(AppSettings.EaseWhenBusy);
+        window.Go("large", AppSettings.LagAutoHint.Key);
+        var choices = All<Button>(LagNotice()).Where(b => b.Classes.Contains("choice")).ToArray();
+        Check(LagNotice().IsEffectivelyVisible && choices[0].Classes.Contains("chosen"), "the lag notice link reveals the disabled setting");
+        await Settle(window, 150);
+        await Snap(window, "settings-lag");
+        Click(choices[1]);
+        Check(AppState.Settings.Get(AppSettings.LagAutoHint) && AppState.Settings.Get(AppSettings.EaseWhenBusy) == quality, "enabling the notice leaves automatic playback quality alone");
+        Click(choices[0]);
+        Check(!AppState.Settings.Get(AppSettings.LagAutoHint) && AppState.Settings.Get(AppSettings.EaseWhenBusy) == quality, "disabling the notice leaves automatic playback quality alone");
+        window.Go("subtitles", AppSettings.SubAtOnce.Key);
+        Check(All<Border>(window.PageForChecks()).Any(b => Equals(b.Tag, AppSettings.SubAtOnce.Key) && b.IsEffectivelyVisible), "subtitle links reveal the nested setting");
+        window.Go("shortcuts", null);
+        Check(window.ChapterForChecks == "keys", "shortcuts open on the reference");
+        window.Go("advanced", null);
+        Check(window.ChapterForChecks == "advanced", "the change-shortcuts link still works");
+        window.Go("tidy", null);
+        Border HideMenu() => All<Border>(window.PageForChecks()).Single(b => Equals(b.Tag, AppSettings.ShowHideThumbnail.Key));
+        Check(!HideMenu().IsEffectivelyVisible && !AppState.Settings.Get(AppSettings.ShowHideThumbnail), "the hidden-thumbnail command starts off and folded");
+        var search = All<TextBox>(window).First(t => t.PlaceholderText == GuideTexts.FindHint.Now);
+        search.Text = AppSettings.ShowHideThumbnail.Title.Now;
+        await Settle(window, 350);
+        Check(HideMenu().IsEffectivelyVisible, "search reaches folded settings");
+        await Snap(window, "settings-search");
+        Click(All<Button>(HideMenu()).First(b => b.Content is string s && s.Contains("정리하기")));
+        await Settle(window, 200);
+        Check(window.ChapterForChecks == "tidy" && HideMenu().IsEffectivelyVisible, "the search link opens the matching setting");
+        await Snap(window, "settings-tidy");
+        Click(All<Button>(window).First(b => b.Content is string s && s.Contains("검색 결과로")));
+        await Settle(window, 200);
+        Check(search.Text == AppSettings.ShowHideThumbnail.Title.Now && HideMenu().IsEffectivelyVisible, "back restores the query and the results");
+        search.Text = "";
+        await Settle(window, 150);
+        Check(window.ChapterForChecks == "tidy", "clearing the search restores the previous chapter");
+        window.Width = 1280;
+    }
+
     static void Counts(OptionsWindow window) {
         var shown = window.SettingsForChecks.ToList();
         // Every page, with what is inside its folds too.
@@ -103,7 +163,8 @@ public static class OptionsCheck {
         }
         // A formula's numbers stand under the formula with their titles, and the AI connection draws its settings step by
         // step in its own panels: those are there when the title is on a page, or when the four panels are.
-        var ai = AppSettings.Sections.First(s => s.Settings.Contains(AppSettings.AiProvider)).Settings;
+        // (The AI chapter and the subtitles chapter, which holds speech to text and the translation AI.)
+        var ai = AppSettings.Sections.Where(s => s.Settings.Contains(AppSettings.AiProvider) || s.Settings.Contains(AppSettings.SttProvider)).SelectMany(s => s.Settings).ToList();
         bool aiPanels = new SettingDef[] { AppSettings.AiProvider, AppSettings.SubAiProvider, AppSettings.SttProvider, AppSettings.ImgEditProvider }.All(d => tags.Contains(d.Key));
         var missing = AppSettings.All.Where(d => !shown.Contains(d) && !texts.Contains(TextRules.KeepWords(d.Title.Now).Replace("⁠", "")) && !(aiPanels && ai.Contains(d))).Select(d => d.Key).ToList();
         Check(missing.Count == 0, $"every setting is there: {AppSettings.All.Count - missing.Count} of {AppSettings.All.Count} ({shown.Distinct().Count()} as cards)" + (missing.Count > 0 ? ", missing " + string.Join(" ", missing) : ""));
@@ -182,9 +243,9 @@ public static class OptionsCheck {
         // Moving under the mouse, and how long: the time shows only while it is on, and keeps its value.
         AppState.Change(AppSettings.ClipSeconds, 7);
         var hover = Card("editor", "hoverPlay");
-        var cards = window.PageForChecks().Children;
-        // Right under it, how long a video without a thumbnail may be, then the time.
-        Check(cards.IndexOf(Card("editor", "hoverVideoSeconds")) == cards.IndexOf(hover) + 1 && cards.IndexOf(Card("editor", "clipSeconds")) == cards.IndexOf(hover) + 2 && Card("editor", "clipSeconds").IsVisible, "the time is right below, and shows");
+        var noThumbnail = Card("editor", "hoverVideoSeconds");
+        var duration = Card("editor", "clipSeconds");
+        Check(noThumbnail.Parent is StackPanel details && details.Children.IndexOf(duration) == details.Children.IndexOf(noThumbnail) + 1 && duration.IsEffectivelyVisible, "the two hover details open together in order");
         Click(All<Button>(hover).Where(b => b.Classes.Contains("choice")).ElementAt(1));
         Check(!Card("editor", "clipSeconds").IsVisible && AppState.Settings.Get(AppSettings.ClipSeconds) == 7, "off: the time hides and keeps 7");
         await Snap(window, "options-hover-off");
@@ -205,7 +266,7 @@ public static class OptionsCheck {
         window.UpdateLayout();
         var real = window.PageForChecks().Children.OfType<Border>().First(b => Equals(b.Tag, "movingReal"));
         double realTop = real.TranslatePoint(default, window.PageForChecks())!.Value.Y;
-        Check(Math.Abs(window.ScrollerForChecks.Offset.Y - (realTop + window.PageForChecks().Margin.Top - 12)) < 2, $"going to the hidden wait goes to the setting above it ({window.ScrollerForChecks.Offset.Y:F0} for {realTop:F0})");
+        Check(Math.Abs(window.ScrollerForChecks.Offset.Y - Math.Min(Math.Max(0, window.ScrollerForChecks.Extent.Height - window.ScrollerForChecks.Viewport.Height), realTop + window.PageForChecks().Margin.Top - 12)) < 2, $"going to the hidden wait goes to the setting above it ({window.ScrollerForChecks.Offset.Y:F0} for {realTop:F0})");
         Click(All<Button>(real).Where(b => b.Classes.Contains("choice")).ElementAt(0));
         Check(Card("gif", "movingDelay").IsVisible, "by itself in the background: the wait shows");
         await Snap(window, "options-wait-shown");

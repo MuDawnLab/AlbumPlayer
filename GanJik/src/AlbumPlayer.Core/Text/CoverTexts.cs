@@ -13,8 +13,8 @@ public static class CoverTexts {
     public static readonly LocalText OpenWindowTip = new("옆에서 모양, 회전, 장면, 보정을 정해서 썸네일을 만들어요", "Make a thumbnail beside the picture: shape, turn, scene, adjustments");
     public static readonly LocalText SetNowTip = new("보이는 그대로 썸네일로 정해요", "Set what shows as the thumbnail");
     // While a drawn box stands ready.
-    public static readonly LocalText SetBoxNow = new("지금 네모 썸네일로 설정", "Set this box as the thumbnail");
-    public static readonly LocalText SetBoxNowTip = new("그린 네모 그대로 썸네일로 정해요", "Set the box as drawn as the thumbnail");
+    public static readonly LocalText SetBoxNow = new("선택한 부분을 썸네일로", "Set this box as the thumbnail");
+    public static readonly LocalText SetBoxNowTip = new("선택한 부분을 썸네일로 정해요", "Set the box as drawn as the thumbnail");
     public static readonly LocalText SetAndAdded = new("썸네일을 정하고 ‘{0}’ 폴더를 [간직하기]에 추가했어요", "The thumbnail is set, and the folder ‘{0}’ is added to Album Player");
     public static readonly LocalText SetDone = new("썸네일을 정했어요", "The thumbnail is set");
     // The first time only: the album comes forward to show where thumbnails go.

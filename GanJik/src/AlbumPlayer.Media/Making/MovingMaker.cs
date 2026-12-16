@@ -20,15 +20,20 @@ public sealed record MovingRequest {
     public required MovingOptions Options { get; init; }
     /// <summary>How hard a webp is worked on: 0 carefully (the smallest file), 1 quickly, 2 very quickly.</summary>
     public int WebpWork { get; init; }
+    /// <summary>An MP4's sound goes through these filters too (<see cref="SoundRules"/>; "": none).</summary>
+    public string SoundChain { get; init; } = "";
 
     /// <summary>The same original, part, cut, look and choices give the same text: a file that was made is used again only then.</summary>
-    public string Key => string.Join("|", Source.ToLowerInvariant(), N(Part.StartMs), N(Part.EndMs), N(Crop.X), N(Crop.Y), N(Crop.Width), N(Crop.Height), N(Turn), Adjust.LookKey(), Spots.LookKey(), WebpWork.ToString(CultureInfo.InvariantCulture), Options.Clamped().ToStored(), Options.Text);
+    public string Key => string.Join("|", Source.ToLowerInvariant(), N(Part.StartMs), N(Part.EndMs), N(Crop.X), N(Crop.Y), N(Crop.Width), N(Crop.Height), N(Turn), Adjust.LookKey(), Spots.LookKey(), WebpWork.ToString(CultureInfo.InvariantCulture), Options.Clamped().ToStored(), Options.Text, SoundChain);
 
     static string N(double v) => Math.Round(v, 5).ToString("R", CultureInfo.InvariantCulture);
 }
 
 /// <param name="Over">How big it is when it could not be made as small as asked (it is the smallest that was made); 0 when it is.</param>
-public sealed record MovingResult(bool Made, string File, string Problem = "", long Over = 0);
+public sealed record MovingResult(bool Made, string File, string Problem = "", long Over = 0) {
+    public int EncodedRate { get; init; }
+    public bool HasAudio { get; init; }
+}
 
 /// <summary>Makes GIF, WebP and MP4 files of a part of a video, with FFmpeg and lower priority than the screen.</summary>
 public sealed class MovingMaker(string ffmpeg, string? ffprobe, string workFolder, ClipMaker clips) {
@@ -107,7 +112,7 @@ public sealed class MovingMaker(string ffmpeg, string? ffprobe, string workFolde
                 if (!wrote) return new MovingResult(false, "", problem);
                 progress?.Invoke(1);
                 long bytes = new FileInfo(made).Length;
-                if (o.LimitMb <= 0 || bytes <= most) { ok = true; return new MovingResult(true, made); }
+                if (o.LimitMb <= 0 || bytes <= most) { ok = true; return new MovingResult(true, made) { EncodedRate = o.Rate, HasAudio = sound }; }
                 // Smaller first; where that is as small as it makes sense, fewer pictures and a lower quality.
                 if (side > 120 && attempt < 8) side = Math.Max(120, (int)(Math.Min(side, Math.Max(w, h)) * Math.Clamp(Math.Sqrt(most / (double)bytes) * 0.95, 0.3, 0.95)));
                 else if (o.Rate > 4 || o.Quality > 10 || side > 64 || sound && soundRate > 16) {
@@ -115,7 +120,7 @@ public sealed class MovingMaker(string ffmpeg, string? ffprobe, string workFolde
                     o = o with { Rate = Math.Min(o.Rate, Math.Max(4, (int)(o.Rate * 0.65))), Quality = Math.Min(o.Quality, Math.Max(10, (int)(o.Quality * 0.6))) };
                     if (o.Rate <= 8) side = Math.Max(64, (int)(Math.Min(side, Math.Max(w, h)) * 0.8));
                     soundRate = Math.Max(16, soundRate / 2);
-                } else { ok = true; return new MovingResult(true, made, "", bytes); }   // (said to the person, never passed over)
+                } else { ok = true; return new MovingResult(true, made, "", bytes) { EncodedRate = o.Rate, HasAudio = sound }; }
             }
         } catch (OperationCanceledException) { throw; }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or TimeoutException or InvalidOperationException or System.ComponentModel.Win32Exception) {
@@ -190,7 +195,7 @@ public sealed class MovingMaker(string ffmpeg, string? ffprobe, string workFolde
             g.Append($";[{now}]split[p1][p2];[p1]palettegen=stats_mode=full{(colors < 256 ? ":max_colors=" + colors.ToString(Inv) : "")}[p];[p2][p]paletteuse=dither={o.GifDither}:diff_mode=rectangle[out]");
         } else if (o.Format == AppSettings.MovingMp4) g.Append($";[{now}]" + FilterText.Chain(FilterText.ForH264(w, h)) + "[out]");
         else g.Append($";[{now}]format=yuv420p[out]");
-        if (sound) g.Append(";[0:a:0]" + Tempo(o.Speed) + "[sound]");
+        if (sound) g.Append(";[0:a:0]" + Tempo(o.Speed) + (request.SoundChain.Length > 0 ? "," + request.SoundChain : "") + "[sound]");
         return g.ToString();
     }
 

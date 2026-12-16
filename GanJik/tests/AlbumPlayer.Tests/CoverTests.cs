@@ -92,6 +92,46 @@ public class CoverPlanTests {
 }
 
 public class CropFrameTests {
+    [Theory]
+    [InlineData(90)]
+    [InlineData(-90)]
+    public void Whole_after_a_quarter_turn_includes_all_four_corners_even_on_an_odd_picture(int turn) {
+        var frame = new CropFrame(1921, 1081);
+        frame.SetRotation(turn);
+        frame.FillShape(9.0 / 16);
+        var reopened = new CropFrame(1921, 1081);
+        reopened.Set(frame.Fraction, frame.Rotation);
+        reopened.WholePicture();
+        var plan = reopened.Plan(1921, 1081);
+        Assert.Equal(turn, plan.Turn);
+        Assert.Equal((1081, 1921), (plan.CutWidth, plan.CutHeight));
+        Assert.Equal((960.5, 540.5), (plan.MiddleX, plan.MiddleY));
+        Assert.False(plan.Inside().Trimmed);
+        Assert.Null(CoverTrim.Of(plan.Crop, plan.Turn, plan.Width, plan.Height));
+        Assert.Equal(plan, CoverPlan.From(1921, 1081, plan.Crop, turn));
+    }
+
+    [Theory]
+    [InlineData(90)]
+    [InlineData(-90)]
+    public void Only_choosing_a_shape_refits_the_frame_to_the_turned_picture(int turn) {
+        var frame = new CropFrame(1080, 1920);
+        double shape = CoverShapes.Cells(9.0 / 16, 3);
+        frame.FillShape(shape);
+        frame.SetZoom(2);
+        var previous = frame.Fraction;
+        frame.SetRotation(turn);
+        Assert.Equal(previous, frame.Fraction);
+        frame.FillShape(shape);
+        Near(1822.5, frame.CutWidth);
+        Near(1080, frame.CutHeight);
+        Assert.False(frame.Plan(1080, 1920).Inside().Trimmed);
+        frame.FillShape(9.0 / 16);
+        Near(607.5, frame.CutWidth);
+        Near(1080, frame.CutHeight);
+        Assert.False(frame.Plan(1080, 1920).Inside().Trimmed);
+    }
+
     static void Near(double expected, double actual, double within = 1e-6) => Assert.True(Math.Abs(expected - actual) <= within, $"expected {expected}, was {actual}");
 
     [Fact]
@@ -540,6 +580,17 @@ public class TagAndOrderTests {
         Assert.Null(CoverOrder.Moved(shown, 12, 1));           // already last
         Assert.Null(CoverOrder.Moved(shown, 10, int.MinValue));
         Assert.Null(CoverOrder.Moved(shown, 99, 1));           // not one of them
+    }
+
+    [Fact]
+    public void A_preview_allows_the_bin_but_still_protects_the_files_and_an_editor_takes_precedence() {
+        var guard = new EditGuard();
+        using var preview = guard.Take("", 7, allowsCoverBin: true);
+        Assert.True(guard.HoldsCover(7));
+        Assert.False(guard.BlocksCoverBin(7));
+        using (guard.Take("", 7)) Assert.True(guard.BlocksCoverBin(7));
+        Assert.False(guard.BlocksCoverBin(7));
+        Assert.True(guard.HoldsCover(7));
     }
 
     [Fact]

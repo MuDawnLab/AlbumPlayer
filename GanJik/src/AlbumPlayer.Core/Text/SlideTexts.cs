@@ -1,0 +1,46 @@
+namespace AlbumPlayer.Core;
+
+public static class SlideTexts {
+    public static readonly LocalText Title = new("재생 목록", "Playlists");
+    public static readonly LocalText Show = new("슬라이드쇼", "Slideshow");
+    public static readonly LocalText Append = new("재생목록에 추가", "Add to playlist");
+    public static readonly LocalText Create = new("선택한 것으로 새 재생목록 만들기", "Create a playlist from selection");
+    public static readonly LocalText Folder = new("폴더 추가", "Add folders");
+    public static readonly LocalText Explorer = new("Windows 탐색기", "Windows File Explorer");
+    public static readonly LocalText Picked = new("선택한 항목 추가", "Add selection");
+    public static readonly LocalText ThisFolder = new("이 폴더 전체 추가", "Add entire folder");
+    public static readonly LocalText Recursive = new("하위 폴더 포함", "Include subfolders");
+    public static readonly LocalText Direct = new("선택한 폴더 안의 사진과 영상을 이름순으로 담습니다. 하위 폴더는 제외합니다.", "Adds photos and videos in each selected folder by name, excluding subfolders.");
+    public static readonly LocalText PickHint = new("Ctrl을 누른 채 폴더와 파일을 함께 고를 수 있습니다.", "Hold Ctrl to select folders and files together.");
+    public static readonly LocalText Untitled = new("이름 없는 목록", "Untitled playlist");
+    public static readonly LocalText Discard = new("저장하지 않고 닫기", "Close without saving");
+    public static readonly LocalText DiscardAsk = new("저장하지 않은 변경 사항을 버릴까요?", "Discard unsaved changes?");
+    public static readonly LocalText Choose = new("추가할 재생 목록을 고르세요.", "Choose a playlist to add to.");
+    public static readonly LocalText Reading = new("사진과 영상을 확인하고 있습니다.", "Checking photos and videos…");
+    public static readonly LocalText NoFiles = new("추가할 사진이나 영상이 없습니다. 폴더와 파일 위치를 확인하세요.", "No photos or videos to add. Check the file and folder locations.");
+    public static readonly LocalText TV = new("TV에 띄우기", "Show on TV");
+    public static readonly LocalText TVTip = new("Windows 키와 K를 함께 눌러 TV를 선택하면 화면 전체가 보입니다.", "Press Windows + K and select a TV to mirror your entire screen.");
+    public static readonly LocalText Current = new("현재 순서로 재생", "Play in current order");
+    public static readonly LocalText Stop = new("슬라이드쇼 끝내기", "End slideshow");
+    public static readonly LocalText Seconds = new("사진 한 장을 보여 주는 시간 (0.1–86,400초)", "Seconds per photo (0.1–86,400)");
+    public static readonly LocalText Interval = new("사진 한 장당", "Per photo");
+    public static readonly LocalText Range = new("초 (0.1–86,400)", "sec (0.1–86,400)");
+    public static readonly LocalText Hint = new("파일을 끌어 순서를 바꿀 수 있습니다. 영상은 끝까지 재생합니다.", "Drag files to reorder. Videos play to the end.");
+    public static readonly LocalText Saved = new("저장한 재생 목록", "Saved playlists");
+    public static readonly LocalText Name = new("재생 목록 이름", "Playlist name");
+    public static readonly LocalText New = new("새 목록", "New list");
+    public static readonly LocalText Save = new("목록 저장", "Save list");
+    public static readonly LocalText Add = new("사진·영상 추가", "Add photos and videos");
+    public static readonly LocalText Here = new("지금 보는 파일 추가", "Add current file");
+    public static readonly LocalText Remove = new("목록에서만 빼기", "Remove from list only");
+    public static readonly LocalText Play = new("처음부터 재생", "Play from start");
+    public static readonly LocalText FromHere = new("선택부터 재생", "Play from selection");
+    public static readonly LocalText ShuffleOnce = new("이번만 섞기", "Shuffle once");
+    public static readonly LocalText ApplyInterval = new("간격 적용", "Apply interval");
+    public static readonly LocalText Done = new("재생 목록을 저장했습니다.", "Playlist saved.");
+    public static readonly LocalText Changed = new("‘{0}’ 원본을 확인할 수 없습니다. 파일 위치를 확인하거나 목록에서 빼고 다시 추가하세요.", "Cannot verify the original of “{0}”. Check its location or remove it from the list and add it again.");
+    public static readonly LocalText Error = new("파일과 이름을 확인하세요. 같은 이름이 있으면 다른 이름으로 저장하세요.", "Check the files and name. If the name is taken, choose another.");
+    public static readonly LocalText Local = new("이 PC의 드라이브에서 사진이나 영상을 추가하세요.", "Add photos or videos from a drive on this PC.");
+    public static readonly LocalText Busy = new("편집을 마친 뒤 재생하세요.", "Finish editing before playback.");
+    public static readonly LocalText Offline = new("원본 드라이브를 확인할 수 없습니다. 드라이브를 연결한 뒤 목록을 다시 열거나 ?로 표시된 파일을 빼고 다시 추가하세요.", "The original drive could not be identified. Reconnect it and reopen the list, or remove and add the files marked ? again.");
+}

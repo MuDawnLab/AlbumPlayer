@@ -21,6 +21,8 @@ if (-not $Zip) { $Zip = Join-Path $releaseDir "AlbumPlayer-Windows.zip" }
 if (-not $OutputDir) { $OutputDir = $releaseDir }
 $OutputDir = [IO.Path]::GetFullPath([IO.Path]::Combine((Get-Location).Path, $OutputDir)).TrimEnd([char]92)
 if (-not (Test-Path -LiteralPath $Zip)) { throw "Release ZIP not found: $Zip" }
+. (Join-Path $ganjikRoot 'tools\release-files.ps1')
+Assert-AlbumReleaseZip $Zip
 
 # ---- Inno Setup 6 ----
 if (-not $Iscc) {
@@ -55,29 +57,6 @@ New-Item -ItemType Directory -Path $work | Out-Null
 try {
     Add-Type -AssemblyName System.IO.Compression.FileSystem
     [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path -LiteralPath $Zip).Path, $work)
-
-    $known = @(
-        "AlbumPlayer.exe",
-        "AlbumPlayerMenu.dll",
-        "av_libglesv2.dll",
-        "e_sqlite3.dll",
-        "libHarfBuzzSharp.dll",
-        "libjpeg-turbo-LICENSE.md.txt",
-        "libjpeg-turbo-README.ijg.txt",
-        "libmpv-2.dll",
-        "libmpv-LICENSE.LGPL.txt",
-        "libSkiaSharp.dll",
-        "turbojpeg.dll",
-        "LICENSE",
-        "THIRD-PARTY-NOTICES.md",
-        "tools",
-        "ai"
-    )
-    foreach ($need in $known) {
-        if (-not (Test-Path -LiteralPath (Join-Path $work $need))) { throw "The ZIP is missing required item: $need" }
-    }
-    $extra = Get-ChildItem -LiteralPath $work -Force | Where-Object { ($known + "START-HERE.txt") -notcontains $_.Name }
-    if ($extra) { throw "The ZIP has items AlbumPlayer.iss does not know yet: $($extra.Name -join ', '). Add them to AlbumPlayer.iss first." }
 
     $v = (Get-Item -LiteralPath (Join-Path $work "AlbumPlayer.exe")).VersionInfo.FileVersion
     if ($v -notmatch '^(\d+)\.(\d+)\.(\d+)') { throw "Could not read the version of AlbumPlayer.exe ($v)." }

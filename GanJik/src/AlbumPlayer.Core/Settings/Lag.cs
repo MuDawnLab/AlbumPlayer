@@ -73,8 +73,8 @@ public sealed record Lag(LagKind Kind, LocalText? When = null, LocalText? Why = 
 public static class LagTexts {
     public static readonly LocalText None = new("렉 없음", "No lag");
     public static readonly LocalText NoMarkMeansNoLag = new(
-        "별도 안내가 없는 설정은 영상 재생이나 화면 속도에 렉을 주지 않아요.",
-        "Settings without a lag note do not slow down video playback or scrolling.");
+        "재생이나 화면 이동에 부담을 줄 수 있는 설정에는 설명을 덧붙였어요.",
+        "Settings that may affect playback or scrolling include a note.");
     public static readonly LocalText MakingQueue = new(
         "영상을 볼 때 렉이 아니라 만드는 동안만 부담이 생겨요. 이 경우에도 작업이 대기열에 쌓여 저장되므로 컴퓨터를 사용하지 않을 때 얼마든지 할 수 있어요.",
         "This only adds work while making, not while watching. Jobs are saved in the queue, so you can let them run anytime you are not using the computer.");
@@ -133,8 +133,12 @@ public static class Lags {
 
     public static readonly Lag CoverMaking = Lag.Making(
         why: T(
-            "썸네일 그림(긴 변 최대 2,400px)에 더해 원본 크기의 그림을 한 장 더 뒤에서 저장해요. 앨범을 보거나 영상을 재생할 때는 렉이 없고, 썸네일을 만드는 동안에만 C 드라이브 쓰기와 처리가 조금 늘어요. 이 경우에도 작업이 대기열에 쌓여 저장되므로 컴퓨터를 사용하지 않을 때 얼마든지 처리할 수 있어요. C 드라이브 용량이 부담되면 ‘알맞은 크기’로 언제든 돌아올 수 있어요.",
-            "Saves an extra full-resolution copy of the original in the background alongside the thumbnail (up to 2,400 px on the long side). Browsing and watching stay smooth; extra work only happens while making the thumbnail. Jobs are queued so they can run anytime you are not using the computer. You can switch back to ‘A fitting size’ anytime if C: drive space is tight."));
+            "앱 기록에 원본 크기의 그림을 한 장 더 보관해요. 저장 시간과 필요한 공간이 늘어요.",
+            "Keeps an extra full-size image in the app's records. This takes more storage and time to save."));
+
+    public static readonly Lag CoverExport = Lag.Making(
+        why: T("새 파일을 둘 곳에 JPG를 따로 저장해요. 원본을 다시 읽을 수 있고 저장 공간이 더 필요해요.",
+               "Writes a separate JPEG in the new files location. This may read the original again and uses extra space."));
 
     public static readonly Lag Copying = Lag.Making(
         T("복사할", "copying"),

@@ -98,7 +98,21 @@ public sealed class FolderTree : Border {
 
     /// <param name="after">Comes after the tree (the box for writing to the makers).</param>
     public FolderTree(Control? after = null) {
-        Child = body = new TreeBody(list, after);
+        body = new TreeBody(list, after);
+        if (after is AiWorkPanel feedback) {
+            var jump = new Button {
+                Focusable = true, Classes = { "flat" }, Padding = new Thickness(4, 2), MinHeight = 24, MinWidth = 0,
+                HorizontalAlignment = HorizontalAlignment.Stretch,
+                Content = new TextBlock { TextWrapping = TextWrapping.Wrap }.Text(new LocalText("의견 쓰기 ↓", "Write feedback ↓")),
+            };
+            jump.Click += (_, _) => { body.Reveal(); feedback.FocusBox(); };
+            DockPanel.SetDock(jump, Dock.Bottom);
+            Child = new DockPanel { Children = { jump, body } };
+            void UpdateJump() => jump.IsVisible = list.ItemCount * body.RowHeight + 2 * TreeBody.Edge + feedback.DesiredSize.Height > Bounds.Height;
+            SizeChanged += (_, _) => UpdateJump();
+            feedback.SizeChanged += (_, _) => UpdateJump();
+            list.AddHandler(ScrollViewer.ScrollChangedEvent, (_, e) => { if (e.ExtentDelta.Y != 0) UpdateJump(); });
+        } else Child = body;
         ScrollViewer.SetHorizontalScrollBarVisibility(list, Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled);
         list.ItemTemplate = new FuncDataTemplate<TreeRow>((row, _) => row == null ? null : RowControl(row), supportsRecycling: false);
         // (The mouse and the keys choose by themselves, see Released: what is left is a program that reads the screen aloud.)
@@ -228,9 +242,6 @@ public sealed class FolderTree : Border {
             next.Add(new TreeRow { Key = "covered", Label = PlaceTexts.Covered.Now, Icon = Icons.CoverYes, Depth = 1, Place = Place.Covered });
             next.Add(new TreeRow { Key = "uncovered", Label = PlaceTexts.Uncovered.Now, Icon = Icons.CoverNo, Depth = 1, Place = Place.Uncovered });
             next.Add(new TreeRow { Key = "similar", Label = PlaceTexts.Similar.Now, Icon = Icons.Similar, Depth = 1, Place = Place.Similar });
-            // (the files looked at in a large view, while the setting keeps them.)
-            if (AppState.Settings.Get(AppSettings.RecentOn))
-                next.Add(new TreeRow { Key = "recent", Label = PlaceTexts.Recent.Now, Icon = Icons.Recent, Depth = 1, Place = Place.Recent });
             // The sets of folders the person named, each opening its folders together.
             foreach (var set in TogetherSets.All)
                 next.Add(new TreeRow { Key = "set:" + set.Name, Label = set.Name, Icon = Icons.Together, Depth = 1, Set = set, Place = TogetherSets.Open(set, catalog).Place ?? TogetherSets.PlaceOf(set, model) });
@@ -492,8 +503,15 @@ public sealed class FolderTree : Border {
         if (rows[to].Place != null) openSoon.Start();
     }
 
+    double Indent(int depth) => Math.Min(depth * 14, Math.Max(0, list.Bounds.Width - 150));
+
     Control RowControl(TreeRow row) {
-        var line = new DockPanel { Height = 26, Margin = new Thickness(row.Depth * 14, 0, 0, 0), Background = Brushes.Transparent, Tag = row };
+        var line = new DockPanel { Height = 26, Background = Brushes.Transparent, Tag = row };
+        void Align() => line.Margin = new Thickness(Indent(row.Depth), 0, 0, 0);
+        Align();
+        line.AttachedToVisualTree += (_, _) => { Align(); list.SizeChanged += Resized; };
+        line.DetachedFromVisualTree += (_, _) => list.SizeChanged -= Resized;
+        void Resized(object? sender, SizeChangedEventArgs e) { if (e.WidthChanged) Align(); }
         var arrow = new Border { Width = 16, Height = 26, Background = Brushes.Transparent };
         if (row.CanUnfold) {
             arrow.Child = Icons.Draw(Icons.Chevron, 8, "Subtle");
@@ -625,7 +643,7 @@ public sealed class FolderTree : Border {
         while (at < own.Count && y > (TopOf(own[at].Index) + TopOf(own[at].End)) / 2) at++;
         dropBefore = at < own.Count ? moving.DriveHeading ? rows[own[at].Index].Group : rows[own[at].Index].Shelf!.Id : null;
         dropHere = true;
-        body.Line = (TopOf(at < own.Count ? own[at].Index : own[^1].End), moving.Depth * 14 + 6);
+        body.Line = (TopOf(at < own.Count ? own[at].Index : own[^1].End), Indent(moving.Depth) + 6);
     }
 
     void EndDrag() {

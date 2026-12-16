@@ -159,7 +159,7 @@ public sealed class AutoCoverWindow : AskingWindow {
     public static async Task<(IReadOnlyList<string> Videos, int CountPerVideo, bool SkipExisting, bool Straight)?> AskForFolder(
         Window owner, Catalog catalog, string folderPath) {
         var dialog = new AutoCoverWindow(null, folderPath, catalog);
-        await dialog.ShowDialog(owner);
+        await dialog.ShowUntilClosed(owner);
         return dialog.Chosen;
     }
 }

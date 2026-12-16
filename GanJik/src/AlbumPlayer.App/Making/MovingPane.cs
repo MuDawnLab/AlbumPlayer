@@ -152,7 +152,7 @@ public sealed partial class MovingPane : Panel {
         };
         strip.DoubleClicked += PartChanged;
         strip.Settled += () => { _ = ShowDraft(draftOwed); SetStatus(); };
-        strip.Asked += Look;
+        strip.Asked += ms => Look(ms);
         strip.Pointed += PointAt;
         strip.Near = ms => draft?.Near(ms);
         stage.Shown += index => {
@@ -165,7 +165,7 @@ public sealed partial class MovingPane : Panel {
             if (!AutoMake) { SetStatus(); return; }
             // The file waits while a handle is held or the scenes are still being read, so it never slows down what the
             // person is doing right now. It looks again shortly.
-            if (model.Dragging != StripModel.None || draftFilling) { prepareSoon.Interval = TimeSpan.FromMilliseconds(200); prepareSoon.Start(); return; }
+            if (model.Dragging != StripModel.None || cropHost != null || draftFilling) { prepareSoon.Interval = TimeSpan.FromMilliseconds(200); prepareSoon.Start(); return; }
             _ = Prepare();
         };
         open.Add(this);
@@ -403,8 +403,7 @@ public sealed partial class MovingPane : Panel {
             if (e.Key == Key.Escape && mods == KeyModifiers.None) { if (!stage.Spots.Cancel()) adjust.SetSpotMode(false); e.Handled = true; return; }
             if (adjust.SpotKey(e.Key, mods)) { e.Handled = true; return; }
         }
-        // Enter is [Make] on a tick and on a list that is closed, too.
-        if (e.Key == Key.Enter && mods == KeyModifiers.None && focused is CheckBox or ComboBox { IsDropDownOpen: false }) { if (!repeat) MakeIt(); e.Handled = true; return; }
+        if ((focused is CheckBox or ComboBox) && (e.Key is Key.Enter or Key.Space)) return;
         if (e.Source is ComboBox or ComboBoxItem) return;
         // (Also in full screen, as everything else of a large view: the window stays as it is.)
         if (e.Key == Key.Escape && mods == KeyModifiers.None) {
@@ -416,13 +415,6 @@ public sealed partial class MovingPane : Panel {
         if (mods == KeyModifiers.None) {
             switch (e.PhysicalKey) {
                 case PhysicalKey.Space: if (!repeat) TogglePause(); e.Handled = true; return;
-                // The same keys as playback speed in the large view, in Korean input mode too.
-                case PhysicalKey.Z: if (!repeat) PressSpeedReset(); e.Handled = true; return;
-                case PhysicalKey.X: StepSpeed(-1); e.Handled = true; return;
-                case PhysicalKey.C: StepSpeed(1); e.Handled = true; return;
-                case PhysicalKey.V: if (!repeat) ToggleDouble(); e.Handled = true; return;
-                case PhysicalKey.D: Look(Here - Math.Max(frameMs, model.SceneMs)); e.Handled = true; return;
-                case PhysicalKey.F: Look(Here + Math.Max(frameMs, model.SceneMs)); e.Handled = true; return;
                 case PhysicalKey.BracketLeft: EndHere(StripModel.StartHandle); e.Handled = true; return;
                 case PhysicalKey.BracketRight: EndHere(StripModel.EndHandle); e.Handled = true; return;
                 case PhysicalKey.Enter: case PhysicalKey.NumPadEnter:
@@ -433,6 +425,21 @@ public sealed partial class MovingPane : Panel {
             }
         }
         var keyMods = (mods.HasFlag(KeyModifiers.Shift) ? KeyMods.Shift : 0) | (mods.HasFlag(KeyModifiers.Control) ? KeyMods.Ctrl : 0) | (mods.HasFlag(KeyModifiers.Alt) ? KeyMods.Alt : 0);
+        var command = AppState.Settings.ViewerKeys().CommandFor(KeyCodes.From(e.PhysicalKey), keyMods);
+        switch (command?.Id) {
+            case "speedReset": if (!repeat) PressSpeedReset(); e.Handled = true; return;
+            case "slower": StepSpeed(-1); e.Handled = true; return;
+            case "faster": StepSpeed(1); e.Handled = true; return;
+            case "double": if (!repeat) ToggleDouble(); e.Handled = true; return;
+            case "sceneBack":
+            case "sceneForward":
+                // The arrows adjust the handles at the strip interval. Stepping the
+                // paused preview follows the viewing interval, at least one frame.
+                double step = Math.Max(frameMs > 0 ? frameMs : 1, AppState.Settings.Get(AppSettings.PictureStep));
+                Look(Here + (command.Id == "sceneBack" ? -step : step), exact: true);
+                e.Handled = true;
+                return;
+        }
         if (adjust.HandleKey(KeyCodes.From(e.PhysicalKey), keyMods, repeat)) { e.Handled = true; return; }
         if (e.Key is not (Key.Left or Key.Right) || mods is not (KeyModifiers.None or KeyModifiers.Shift)) return;
         // ← → move the handle one scene (the scene step); Shift + ← → about a whole second.

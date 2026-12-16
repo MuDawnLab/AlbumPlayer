@@ -117,6 +117,7 @@ public static partial class FaceCheck {
                 var start = new ProcessStartInfo(Environment.ProcessPath!) { UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false) };
                 start.ArgumentList.Add(StartArgs.FacesSwitch);
                 start.ArgumentList.Add(Models);
+                AlbumPlayer.App.Background.ChildJobs.UsePaths(start, new AppPaths(folder));
                 var clock = Stopwatch.StartNew();
                 using var child = Process.Start(start)!;
                 string? ready = child.StandardOutput.ReadLine();

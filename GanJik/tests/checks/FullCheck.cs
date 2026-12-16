@@ -121,21 +121,16 @@ public static class FullCheck {
                 Check(clip != null && Path.GetFileName(clip) == "큰 영상.mp4" && SameBytes(clip, paths.ClipFile(moved.Id, moved.Revision)), "[Copy the moving cover] copies them as an MP4 under the original's name: " + Path.GetFileName(clip));
             }
             // The lines of the menu, in the column of the large view.
-            // (What [Copy the cover] says of each of the two: one has its picture at the original's size, the other has not.)
-            var saidOf = new List<string>();
             for (int i = 1; i >= 0; i--) {
                 MenuFrame.LastForChecks?.Close();
                 view.StripForChecks.MenuForChecks(i);
                 await Settle(view, 350);
-                await Task.Delay(400);   // (whether there is a picture at the original's size was looked up behind)
-                saidOf.Add((view.LastStripMenuForChecks ?? []).Where(l => l.Label == WorkTexts.CopyCover.Now).Select(l => l.AboutNow?.Invoke() ?? l.About ?? "").FirstOrDefault() ?? "");
+                var choices = view.LastStripMenuForChecks?.FirstOrDefault(l => l.Label == WorkTexts.Copy.Now)?.Under;
+                Check(choices?.Any(item => item.Label == WorkTexts.CopyCoverForUpload.Now) == true &&
+                    choices.Count(item => item.Bold) == 1, "the copy submenu offers upload and marks one default");
             }
-            Check(saidOf.Contains(WorkTexts.AboutCopyCoverFull.Now) && saidOf.Contains(WorkTexts.AboutCopyCover.Now), "[Copy the cover] says what will be copied: \"" + string.Join("\" and \"", saidOf.Select(w => w.Length > 34 ? "…" + w[^34..] : w)) + "\"");
-            var lines = (view.LastStripMenuForChecks ?? []).Where(l => !l.IsDivider).Select(l => l.Label).ToList();
-            int at = lines.IndexOf(WorkTexts.CopyCover.Now);
-            Check(at >= 0 && at + 2 < lines.Count && lines[at + 1] == WorkTexts.CopyClip.Now && lines[at + 2] == WorkTexts.CopyCoverForUpload.Now, "the column's menu: " + string.Join(" | ", lines.Skip(Math.Max(0, at))));
             if (MenuFrame.LastForChecks is { } menu) {
-                var copyLine = menu.Items.OfType<MenuItem>().FirstOrDefault(i => (i.Header as string) == WorkTexts.CopyClip.Now);
+                var copyLine = menu.Items.OfType<MenuItem>().FirstOrDefault(i => (i.Header as string) == WorkTexts.Copy.Now);
                 if (copyLine != null) { copyLine.IsSelected = true; await Settle(view, 300); }
                 if (TopLevel.GetTopLevel(menu) is { } top) await Snap(top, "107-strip-menu");
                 menu.Close();
@@ -293,12 +288,12 @@ public static class FullCheck {
             await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Count >= 3, 20000);
             var tile = folder.Tiles.Tiles.FirstOrDefault(t => t.Cover?.Id == moved.Id);
             if (Check(tile != null, "the album shows the video's thumbnails")) {
-                var entries = folder.FileEntriesForChecks(tile!).Where(l => !l.IsDivider).Select(l => l.Label).ToList();
-                int from = entries.IndexOf(WorkTexts.CopyCover.Now);
-                Check(from >= 0 && entries[from + 1] == WorkTexts.CopyClip.Now && entries[from + 2] == WorkTexts.CopyCoverForUpload.Now, "the album's menu: " + string.Join(" | ", entries.Skip(Math.Max(0, from)).Take(4)));
+                string moving = AppSettings.DragOut.Choices.First(c => c.Value == AppSettings.DragClip).Label.Now;
+                var entries = folder.FileEntriesForChecks(tile!).First(l => l.Label == WorkTexts.Copy.Now).Under!;
+                Check(entries.Any(l => l.Label == moving && l.Enabled) && entries.Any(l => l.Label == WorkTexts.CopyCoverForUpload.Now), "the album copy submenu offers the moving thumbnail and upload");
                 var photoTile = folder.Tiles.Tiles.First(t => t.Cover?.Id == second.Id);
-                var none = folder.FileEntriesForChecks(photoTile).Select(l => l.Label).ToList();
-                Check(!none.Contains(WorkTexts.CopyClip.Now) && none.Contains(WorkTexts.CopyCover.Now), "a photo's thumbnail has no such line");
+                var none = folder.FileEntriesForChecks(photoTile).First(l => l.Label == WorkTexts.Copy.Now).Under!;
+                Check(none.Any(l => l.Label == moving && !l.Enabled), "a photo cannot send a moving thumbnail");
             }
             folder.Close();
             await Task.Delay(300);

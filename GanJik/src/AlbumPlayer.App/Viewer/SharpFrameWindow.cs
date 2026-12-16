@@ -31,7 +31,7 @@ public sealed class SharpFrameWindow : AppWindow {
     readonly Catalog catalog;
     readonly string videoPath;
     readonly double centerMs;
-    readonly Action<double>? jumpViewerToMs;
+    readonly Action<double, Action<bool>>? jumpViewerToMs;
     readonly Action<string>? notifyViewer;
 
     SharpFrameMode mode = SharpFrameMode.FindSharpest;
@@ -64,7 +64,7 @@ public sealed class SharpFrameWindow : AppWindow {
         Catalog catalog,
         string videoPath,
         double centerMs,
-        Action<double>? jumpViewerToMs = null,
+        Action<double, Action<bool>>? jumpViewerToMs = null,
         Action<string>? notifyViewer = null,
         SharpFrameMode initialMode = SharpFrameMode.FindSharpest)
         : base(canFullScreen: false) {
@@ -451,9 +451,14 @@ public sealed class SharpFrameWindow : AppWindow {
     void OnJumpClicked() {
         if (!foundBestMs.HasValue || jumpViewerToMs == null) return;
         double target = foundBestMs.Value;
-        jumpViewerToMs(target);
-        notifyViewer?.Invoke(SharpFrameTexts.JumpedNotice.Format(TimeText.Stamp(target)));
-        Close();
+        jumpViewerToMs(target, ok => Dispatcher.UIThread.Post(() => {
+            if (!ok) {
+                statusText.Text = L.P("뷰어에서 이 영상을 다시 열면 해당 장면으로 이동할 수 있습니다.", "Reopen this video in the viewer to jump to this scene.");
+                return;
+            }
+            notifyViewer?.Invoke(SharpFrameTexts.JumpedNotice.Format(TimeText.Stamp(target)));
+            Close();
+        }));
     }
 
     async Task SaveResultAsync() {

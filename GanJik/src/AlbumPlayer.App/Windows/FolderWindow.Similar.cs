@@ -171,7 +171,7 @@ public sealed partial class FolderWindow {
         ToolTip.SetTip(similarTidy, TextRules.KeepWords(
             SimilarTexts.TidyTip.Now + "\n" +
             L.PF("현재 방식: {0} · 오른쪽 클릭으로 정리 방식을 바꿀 수 있어요", "Current mode: {0} · Right-click to change how it tidies up", tidyWay)));
-        similarTidy.IsVisible = !s.Busy && !s.Working && !s.ShowNear && s.Exact.Count > 0;
+        similarTidy.IsVisible = playlistTarget == null && !s.Busy && !s.Working && !s.ShowNear && s.Exact.Count > 0;
         similarLists[0].Content = (narrow ? SimilarTexts.ExactShort : SimilarTexts.Exact).Format(s.Exact.Count);
         similarLists[1].Content = (narrow ? SimilarTexts.NearShort : SimilarTexts.Near).Format(s.Near.Count);
         similarLists[0].Classes.Set("on", !s.ShowNear);
@@ -296,7 +296,16 @@ public sealed partial class FolderWindow {
 
     // ----- to the Recycle Bin -----
 
+    internal List<SimilarGroup> VisibleExactGroups() {
+        if (gone || !OnSimilar || playlistTarget != null || Similar.ShowNear ||
+            view.Query.Search != view.Result.Query.Search || !Equals(view.Query.Formats, view.Result.Query.Formats)) return [];
+        var current = Similar.Exact.ToHashSet();
+        return view.Result.Tiles.Where(t => t.Similar is { StartsGroup: true, Group.Exact: true })
+            .Select(t => t.Similar!.Group).Where(current.Contains).ToList();
+    }
+
     bool SimilarReady() {
+        if (playlistTarget != null) return false;
         if (Similar.Busy) { Notices.Show(new Notice(SimilarTexts.StillLooking.Now, SimilarTexts.StillLookingBody.Now)); return false; }
         if (Similar.Working) { SimilarTell(SimilarTexts.Busy.Now); return false; }
         return true;
@@ -364,6 +373,7 @@ public sealed partial class FolderWindow {
             string lead = SimilarTexts.AskKeepOnly.Format(keeper.Name, SimilarInfo.Where(DriveTexts.OfPath(keeper.Folder, catalog.Drives, catalog.Model.Volumes), keeper.Folder), copies.Count);
             string? body = covers > 0 || tags > 0 ? SimilarTexts.AskKeepOnlyCovers.Format(covers, tags) : null;
             if (!await AskWindow.Ask(this, PlaceTexts.Similar, lead, body, WorkTexts.RecycleYes.Now)) return;
+            if (!VisibleExactGroups().Contains(mark.Group)) { SimilarTell(CompareTexts.NotShown.Now); return; }
             if (gone || !SimilarReady() || !Similar.TryBegin()) return;
             var (went, skipped, error, moved) = (new List<SimilarFile>(), 0, (string?)null, 0);
             try { (skipped, error, moved) = await TidyGroup(keeper, copies, went); }
@@ -395,6 +405,8 @@ public sealed partial class FolderWindow {
     /// <summary>For the compare window: one group of exact copies tidied up, no question asked (the window showed the choice).</summary>
     internal async Task<string?> SimilarTidyNow(SimilarFile keeper, List<SimilarFile> copies) {
         await SimilarTurn();
+        if (!VisibleExactGroups().Any(g => g.Files.Contains(keeper) && copies.All(f => g.Files.Contains(f))))
+            return CompareTexts.NotShown.Now;
         if (!Similar.TryBegin()) return SimilarTexts.Busy.Now;
         var went = new List<SimilarFile>();
         (int, string?, int) result;
@@ -428,9 +440,11 @@ public sealed partial class FolderWindow {
     async void TidyExact() {
         try {
             if (Similar.ShowNear || !SimilarReady()) return;
+            var visible = VisibleExactGroups();
+            if (visible.Count == 0) { SimilarTell(CompareTexts.NotShown.Now); return; }
             int way = Similar.TidyWay;
             if (way == 0) {
-                var (chosen, remember) = await ChoiceWindow.Ask(this, SimilarTexts.Tidy, SimilarTexts.HowTidy.Format(Similar.Exact.Count), null, [
+                var (chosen, remember) = await ChoiceWindow.Ask(this, SimilarTexts.Tidy, SimilarTexts.HowTidy.Format(visible.Count), null, [
                     (1, SimilarTexts.ByFolder.Now, SimilarTexts.ByFolderBody.Now, true),
                     (2, SimilarTexts.Automatically.Now, SimilarTexts.AutomaticallyBody.Now, false),
                 ], SimilarTexts.DontAsk.Now, CompareTexts.Cancel.Now);
@@ -439,7 +453,7 @@ public sealed partial class FolderWindow {
                 if (remember) { Similar.TidyWay = chosen; Similar.SaveSettings(); }
             }
             if (way == 1) {
-                if (Similar.Exact.FirstOrDefault(g => g.Files.Count > 1) is { } first) SimilarCompareWindow.Open(this, catalog, first, null, null);
+                if (VisibleExactGroups().FirstOrDefault(g => g.Files.Count > 1) is { } first) SimilarCompareWindow.Open(this, catalog, first, null, null);
             } else KeepAllSuggested();
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
@@ -449,7 +463,7 @@ public sealed partial class FolderWindow {
     async void KeepAllSuggested() {
         try {
             // What is tidied is fixed now, so nothing changing meanwhile can disturb it.
-            var groups = Similar.Exact.Where(g => g.Keep != null && g.Files.Count > 1).Select(g => (Group: g, Keeper: g.Keep!, Copies: g.Files.Skip(1).ToList())).ToList();
+            var groups = VisibleExactGroups().Where(g => g.Keep != null && g.Files.Count > 1).Select(g => (Group: g, Keeper: g.Keep!, Copies: g.Files.Skip(1).ToList())).ToList();
             if (groups.Count == 0) return;
             int copies = groups.Sum(g => g.Copies.Count), covers = groups.Sum(g => g.Copies.Sum(f => catalog.RecordsOf(f).Covers));
             long bytes = groups.Sum(g => g.Group.Saving);
@@ -463,7 +477,8 @@ public sealed partial class FolderWindow {
             if (!await AskWindow.Ask(this, SimilarTexts.Tidy, lead, string.Join("\n\n", body), WorkTexts.RecycleYes.Now)) return;
             if (gone || !SimilarReady() || !Similar.TryBegin()) return;
             // Another window may have tidied some of them while the question was open: those are left out.
-            groups = groups.Where(g => Similar.Exact.Contains(g.Group)).ToList();
+            var stillShown = VisibleExactGroups().ToHashSet();
+            groups = groups.Where(g => stillShown.Contains(g.Group)).ToList();
             var went = new List<SimilarFile>();
             int skipped = 0, moved = 0, tidied = 0, reached = 0;
             string? error = null;

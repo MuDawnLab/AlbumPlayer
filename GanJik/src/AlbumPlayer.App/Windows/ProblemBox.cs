@@ -34,11 +34,14 @@ public sealed class ProblemBox : AskingWindow {
         HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
     };
     readonly Button send;
-    string? lastText, lastEmail;
+
     bool sending;
 
     ProblemBox(ProblemCase problem) : base(problem.Title, 500) {
         this.problem = problem;
+        ShowInTaskbar = true;
+        MaxHeight = Screens.Primary is { } screen ? screen.WorkingArea.Height / screen.Scaling : 660;
+        Body = new ScrollViewer { Content = Page, HorizontalScrollBarVisibility = Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled };
         // What goes, worked out once, as the box opens: what is shown is what is sent.
         details = problem.Details();
         Line(problem.Title.Now, 15, top: 0).FontWeight = FontWeight.SemiBold;
@@ -76,7 +79,9 @@ public sealed class ProblemBox : AskingWindow {
 
         result.Content = resultWords;
         result.Styles.Add(new Avalonia.Styling.Style(x => Avalonia.Styling.Selectors.Class(Avalonia.Styling.Selectors.Is<Button>(x), ":disabled")) { Setters = { new Avalonia.Styling.Setter(OpacityProperty, 1.0) } });
-        result.Click += (_, _) => { if (lastText != null) _ = Feedback.Open(Feedback.Address(lastText, lastEmail)); };
+        result.Click += (_, _) => {
+            if (Message() is { } current) _ = Feedback.Open(Feedback.Address(current, email.Text));
+        };
         Page.Children.Add(result);
 
         Action(ReportTexts.DontSend.Now, Close);
@@ -87,7 +92,11 @@ public sealed class ProblemBox : AskingWindow {
 
     /// <summary>Opens the box over a window (one at a time: a second ask brings the open one forward).</summary>
     public static void Open(Window? owner, ProblemCase problem) {
-        if (open != null) { open.Activate(); return; }
+        if (open != null) {
+            if (open.WindowState == WindowState.Minimized) open.WindowState = WindowState.Normal;
+            open.Activate();
+            return;
+        }
         var window = open = new ProblemBox(problem);
         window.Closed += (_, _) => { if (open == window) open = null; };
         if (owner != null && owner.IsVisible && owner.WindowState != WindowState.Minimized) window.Show(owner);
@@ -100,13 +109,17 @@ public sealed class ProblemBox : AskingWindow {
         else AlbumPlayer.App.Viewer.ViewerWindows.SayInFront(notice);
     }
 
-    void Send() {
-        if (sending) return;
+    string? Message() {
         string typed = (box.Text ?? "").Trim();
         bool withDetails = with.IsChecked == true;
-        if (typed.Length == 0 && !withDetails) { SayBelow(ReportTexts.NothingWritten.Now, failed: false); box.Focus(); return; }
+        if (typed.Length == 0 && !withDetails) return null;
         // Only what the person wrote and, when ticked, what the box shows (plus optional reply email).
-        string text = "[" + problem.Title.Now + "]\n" + typed + (withDetails ? "\n---\n" + details : "");
+        return "[" + problem.Title.Now + "]\n" + typed + (withDetails ? "\n---\n" + details : "");
+    }
+
+    void Send() {
+        if (sending) return;
+        if (Message() is not { } text) { SayBelow(ReportTexts.NothingWritten.Now, failed: false); box.Focus(); return; }
         string reply = (email.Text ?? "").Trim();
         sending = true;
         send.IsEnabled = false;
@@ -115,13 +128,12 @@ public sealed class ProblemBox : AskingWindow {
             bool ok = task.IsCompletedSuccessfully && task.Result;
             sending = false;
             if (ok) {
-                Close();
+                if (text == Message() && reply == (email.Text ?? "").Trim()) Close();
+                else send.IsEnabled = true;
                 Say(new Notice(GuideTexts.AiSent.Now, null, NoticeKind.Done));
                 return;
             }
             send.IsEnabled = true;
-            lastText = text;
-            lastEmail = reply;
             SayBelow(GuideTexts.AiFailed.Now, failed: true);
         }), TaskScheduler.Default);
     }

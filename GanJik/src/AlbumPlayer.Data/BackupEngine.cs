@@ -148,6 +148,9 @@ public static partial class BackupEngine {
     [GeneratedRegex(@"^[0-9]{1,18}$")]
     private static partial Regex CoverIdRegex();
 
+    [GeneratedRegex(@"^(cover|full)-[0-9]+\.jpg$", RegexOptions.IgnoreCase)]
+    private static partial Regex CoverImageRegex();
+
     [GeneratedRegex(@"^clip-[0-9]+\.mp4$", RegexOptions.IgnoreCase)]
     private static partial Regex ClipFileRegex();
 
@@ -267,11 +270,16 @@ public static partial class BackupEngine {
 
             // Read exact counts from the consistent snapshot itself so manifest matches 100%.
             int folderCount, itemCount, coverCount, tagCount;
+            var outsideIds = new HashSet<string>(StringComparer.Ordinal);
             using (var snapConn = DbWorker.Open(snapLibrary, readOnly: true)) {
                 folderCount = (int)snapConn.Long("SELECT COUNT(*) FROM shelf_folder");
                 itemCount = (int)snapConn.Long("SELECT COUNT(*) FROM item WHERE recycled_utc=0");
                 coverCount = (int)snapConn.Long("SELECT COUNT(*) FROM cover WHERE trashed_utc=0");
                 tagCount = (int)snapConn.Long("SELECT COUNT(*) FROM tag");
+                using var sources = snapConn.CreateCommand();
+                sources.CommandText = "SELECT id FROM cover WHERE outside_picture<>''";
+                using var reader = sources.ExecuteReader();
+                while (reader.Read()) outsideIds.Add(reader.GetInt64(0).ToString(CultureInfo.InvariantCulture));
             }
 
             // 2. Optionally snapshot faces.sqlite via VACUUM INTO on FaceStore's serialized thread.
@@ -298,9 +306,9 @@ public static partial class BackupEngine {
             }
             ct.ThrowIfCancellationRequested();
 
-            // 3. Collect allowlisted cover files (cover-*.jpg, full-*.jpg, outside images, optional clip-*.mp4).
+            // Export display thumbnails, never the source picture imported from another file.
             var coverFiles = Directory.Exists(paths.CoversDir) && !IsReparsePoint(paths.CoversDir)
-                ? EnumerateCoverFiles(paths.CoversDir, options.IncludeClips, ct).ToList()
+                ? EnumerateCoverFiles(paths.CoversDir, options.IncludeClips, ct, outsideIds).ToList()
                 : new List<CoverEntry>();
 
             int coverFileCount = 0, clipFileCount = 0;
@@ -591,7 +599,8 @@ public static partial class BackupEngine {
                 } else {
                     await closeFacesForRestore().ConfigureAwait(false);
                     string birth = await library.Birth().ConfigureAwait(false);
-                    FaceStore.AdoptForMerge(extractedFaces, paths.FacesDb, birth, report.VolumeIds, report.ItemIds, report.NewCoverIds);
+                    var restoredCovers = report.NewCoverIds.Concat(report.KnownCoverIds).ToDictionary(pair => pair.Key, pair => pair.Value);
+                    FaceStore.AdoptForMerge(extractedFaces, paths.FacesDb, birth, report.VolumeIds, report.ItemIds, restoredCovers);
                     string extractedLikeness = Path.Combine(tempWork, FaceLikenessEntry);
                     if (File.Exists(extractedLikeness) && !File.Exists(paths.FaceLikenessFile))
                         File.Move(extractedLikeness, paths.FaceLikenessFile, overwrite: false);
@@ -649,6 +658,12 @@ public static partial class BackupEngine {
 
             string stagedLibrary = Path.Combine(stagingPart, LibraryEntry);
             PrepareExtractedLibrary(stagedLibrary, clearMissingClips: !inspection.IncludesClips && inspection.ClipFileCount == 0);
+            using (var db = DbWorker.Open(stagedLibrary, readOnly: false)) {
+                db.Exec("BEGIN IMMEDIATE");
+                LibraryStore.BindRestoredPlayback(db);
+                db.Exec("COMMIT");
+                db.Exec("PRAGMA journal_mode=DELETE;");
+            }
 
             int folders, covers, tags;
             using (var conn = DbWorker.Open(stagedLibrary, readOnly: true)) {
@@ -705,19 +720,17 @@ public static partial class BackupEngine {
         var movedToSafety = new List<UndoMove>();
         var placedLive = new List<UndoPlaced>();
 
-        void MoveLiveToSafety(string livePath, string safetyRelName, bool isDir) {
+        void PlanMove(string livePath, string safetyRelName, bool isDir) {
             if (isDir ? !Directory.Exists(livePath) : !File.Exists(livePath)) return;
             string dst = Path.Combine(safetyDir, safetyRelName);
             string? parent = Path.GetDirectoryName(dst);
             if (!string.IsNullOrEmpty(parent)) Directory.CreateDirectory(parent);
-            if (isDir) RetryIo(() => Directory.Move(livePath, dst));
-            else RetryIo(() => File.Move(livePath, dst));
             movedToSafety.Add(new UndoMove(livePath, dst, isDir));
         }
 
         void MoveDbSetToSafety(string liveDbPath, string baseName) {
             foreach (string suffix in new[] { "", "-wal", "-shm", "-journal" })
-                MoveLiveToSafety(liveDbPath + suffix, baseName + suffix, isDir: false);
+                PlanMove(liveDbPath + suffix, baseName + suffix, isDir: false);
         }
 
         try {
@@ -727,37 +740,43 @@ public static partial class BackupEngine {
 
             // 1. Move all live records safely aside into backup-before-restore/<timestamp>/.
             MoveDbSetToSafety(paths.LibraryDb, LibraryEntry);
-            MoveLiveToSafety(paths.CoversDir, "covers", isDir: true);
+            PlanMove(paths.CoversDir, "covers", isDir: true);
             MoveDbSetToSafety(paths.FacesDb, FacesEntry);
-            MoveLiveToSafety(paths.FaceLikenessFile, FaceLikenessEntry, isDir: false);
+            PlanMove(paths.FaceLikenessFile, FaceLikenessEntry, isDir: false);
             // Reset cache.sqlite so folder/volume IDs from the previous library never collide with restored IDs.
             MoveDbSetToSafety(paths.CacheDb, Path.Combine("cache-old", "cache.sqlite"));
+            // A process can disappear between any two renames. Record the entire plan before
+            // the first move. A missing safety copy means that step never ran or was undone.
+            placedLive.Add(new UndoPlaced(paths.LibraryDb, false));
+            placedLive.Add(new UndoPlaced(paths.CoversDir, true));
+            if (hasFaces) placedLive.Add(new UndoPlaced(paths.FacesDb, false));
+            if (hasLikeness) placedLive.Add(new UndoPlaced(paths.FaceLikenessFile, false));
+            WriteUndoLeft(paths, safetyDir, placedLive, movedToSafety, required: true);
+            foreach (var move in movedToSafety) {
+                if (move.IsDir) RetryIo(() => Directory.Move(move.LivePath, move.SafetyPath));
+                else RetryIo(() => File.Move(move.LivePath, move.SafetyPath));
+            }
 
             // 2. Move staged files into live locations.
             RetryIo(() => File.Move(stagedLibrary, paths.LibraryDb));
-            placedLive.Add(new UndoPlaced(paths.LibraryDb, false));
 
             string stagedCovers = Path.Combine(stagingDir, "covers");
             if (Directory.Exists(stagedCovers)) {
                 RetryIo(() => Directory.Move(stagedCovers, paths.CoversDir));
-                placedLive.Add(new UndoPlaced(paths.CoversDir, true));
             } else {
                 Directory.CreateDirectory(paths.CoversDir);
-                placedLive.Add(new UndoPlaced(paths.CoversDir, true));
             }
 
             if (hasFaces) {
                 string stagedFaces = Path.Combine(stagingDir, FacesEntry);
                 if (File.Exists(stagedFaces)) {
                     RetryIo(() => File.Move(stagedFaces, paths.FacesDb));
-                    placedLive.Add(new UndoPlaced(paths.FacesDb, false));
                 }
             }
             if (hasLikeness) {
                 string stagedLikeness = Path.Combine(stagingDir, FaceLikenessEntry);
                 if (File.Exists(stagedLikeness)) {
                     RetryIo(() => File.Move(stagedLikeness, paths.FaceLikenessFile));
-                    placedLive.Add(new UndoPlaced(paths.FaceLikenessFile, false));
                 }
             }
 
@@ -774,6 +793,8 @@ public static partial class BackupEngine {
             }
 
             WriteStartupNotice(paths.RestoreNoticeFile, new StartupRestoreNotice(true, folders, covers, tags, safetyDir));
+            File.Delete(readyPath);
+            File.Delete(UndoLeftFile(paths));
             DeleteDirectoryQuietly(stagingDir);
             PruneSafetyFolders(paths);
         } catch (Exception failed) {
@@ -785,6 +806,7 @@ public static partial class BackupEngine {
                 WriteUndoLeft(paths, safetyDir, leftPlaced, leftMoved);
                 throw new RestoreUndoBlockedException(safetyDir);
             }
+            File.Delete(UndoLeftFile(paths));
             WriteStartupNotice(paths.RestoreNoticeFile, new StartupRestoreNotice(false, 0, 0, 0, safetyDir));
         }
     }
@@ -804,6 +826,7 @@ public static partial class BackupEngine {
         var putBack = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (int i = placed.Count - 1; i >= 0; i--) {
             var step = placed[i];
+            if (moved.Any(move => string.Equals(move.LivePath, step.LivePath, StringComparison.OrdinalIgnoreCase))) continue;
             try {
                 if (step.IsDir) { if (Directory.Exists(step.LivePath)) RetryIo(() => Directory.Delete(step.LivePath, recursive: true)); }
                 else { if (File.Exists(step.LivePath)) RetryIo(() => File.Delete(step.LivePath)); }
@@ -832,7 +855,7 @@ public static partial class BackupEngine {
 
     static string UndoLeftFile(AppPaths paths) => Path.Combine(paths.Root, UndoLeftFileName);
 
-    static void WriteUndoLeft(AppPaths paths, string safetyDir, IReadOnlyList<UndoPlaced> placed, IReadOnlyList<UndoMove> moved) {
+    static void WriteUndoLeft(AppPaths paths, string safetyDir, IReadOnlyList<UndoPlaced> placed, IReadOnlyList<UndoMove> moved, bool required = false) {
         try {
             using var ms = new MemoryStream();
             using (var w = new Utf8JsonWriter(ms, new JsonWriterOptions { Indented = true })) {
@@ -858,9 +881,12 @@ public static partial class BackupEngine {
                 w.WriteEndObject();
             }
             string file = UndoLeftFile(paths);
-            File.WriteAllBytes(file + ".part", ms.ToArray());
+            using (var stream = File.Create(file + ".part")) {
+                ms.WriteTo(stream);
+                stream.Flush(flushToDisk: true);
+            }
             File.Move(file + ".part", file, overwrite: true);
-        } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
+        } catch (Exception quiet) when (!required) { ErrorLog.Quiet(quiet); }
     }
 
     /// <summary>The rest of a rollback an earlier start could not finish. Throws <see cref="RestoreUndoBlockedException"/>
@@ -892,7 +918,11 @@ public static partial class BackupEngine {
             WriteUndoLeft(paths, safetyDir, leftPlaced, leftMoved);
             throw new RestoreUndoBlockedException(safetyDir);
         }
-        DeleteFileQuietly(file);
+        if (Directory.Exists(paths.RestoreStagingDir)) {
+            File.Delete(Path.Combine(paths.RestoreStagingDir, ReadyFileName));
+            DeleteDirectoryQuietly(paths.RestoreStagingDir);
+        }
+        File.Delete(file);
         WriteStartupNotice(paths.RestoreNoticeFile, new StartupRestoreNotice(false, 0, 0, 0, safetyDir));
     }
 
@@ -922,7 +952,7 @@ public static partial class BackupEngine {
 
     readonly record struct CoverEntry(string FullPath, string ZipPath, long Length, bool IsClip);
 
-    static IEnumerable<CoverEntry> EnumerateCoverFiles(string coversRoot, bool includeClips, CancellationToken ct) {
+    static IEnumerable<CoverEntry> EnumerateCoverFiles(string coversRoot, bool includeClips, CancellationToken ct, HashSet<string>? outsideIds = null) {
         var rootDir = new DirectoryInfo(coversRoot);
         foreach (var bucket in rootDir.EnumerateDirectories()) {
             ct.ThrowIfCancellationRequested();
@@ -944,8 +974,8 @@ public static partial class BackupEngine {
                     if (isClip) {
                         if (!includeClips) continue;
                     } else {
-                        string ext = Path.GetExtension(name);
-                        if (!AllowedImageExtensions.Contains(ext)) continue;
+                        if (!CoverImageRegex().IsMatch(name)) continue;
+                        if (name.StartsWith(AppPaths.FullStem, StringComparison.OrdinalIgnoreCase) && outsideIds?.Contains(idDir.Name) == true) continue;
                     }
                     string zipRel = "covers/" + bucket.Name.ToLowerInvariant() + "/" + idDir.Name + "/" + name;
                     yield return new CoverEntry(file.FullName, zipRel, file.Length, isClip);

@@ -58,13 +58,13 @@ public sealed partial class Catalog {
     }
 
     /// <returns>How many thumbnails it made (0: none, or it was stopped; -1: skipped, as it has a thumbnail already).</returns>
-    internal Task<int> QueueAutoCoverOne(string source, int countPerVideo, bool skipExisting, long known, bool kept, bool straight = false) {
+    internal Task<int> QueueAutoCoverOne(string source, int countPerVideo, bool skipExisting, long known, bool kept, bool straight = false, string? checkpoint = null) {
         if (!canWrite || FfmpegPath == null) return Task.FromResult(0);
         int count = Math.Clamp(countPerVideo, 1, 4);
         string title = CoverTexts.AutoJob.Format(PathText.NameOf(source));
         var job = Jobs.Start(JobKind2.Make, title, doing: CoverTexts.AutoDoing.Now);
         var (where, ready, id) = Follow(source, known);
-        var entry = Line.Add(job, asked: true, title, where, ready, AutoCoverLine(source, count, skipExisting, id, straight), kept, straight);
+        var entry = Line.Add(job, asked: true, title, where, ready, AutoCoverLine(source, count, skipExisting, id, straight) + (checkpoint == null ? "" : "\t" + checkpoint), kept, straight);
         entry.CooperativePause = true;
 
         var work = Task.Run(async () => {
@@ -73,17 +73,26 @@ public sealed partial class Catalog {
                 double durationMs = 0;
                 int nextPickIndex = 0;
                 int savedCount = 0;
+                string? identity = null;
+                long before = 0;
                 while (true) {
                     using var turn = await Line.Take(entry, job.Stop).ConfigureAwait(false);
-                    string path = where() ?? source;
-                    if (string.IsNullOrEmpty(path) || !File.Exists(path)) {
+                    string? path = where();
+                    if (string.IsNullOrEmpty(path) || FileIdentity.Of(path) is not { IsFolder: false } stamp) {
                         job.Failed(CoverTexts.PartMissing.Now);
                         return 0;
                     }
 
+                    string current = FormattableString.Invariant($"{stamp.VolumeSerial}:{stamp.FileId}:{stamp.Size}:{stamp.CreatedFt}:{stamp.ModifiedFt}");
+                    identity ??= current;
+                    if (identity != current || (checkpoint != null && picks == null &&
+                        !RestorePicks(checkpoint, current, out picks, out durationMs, out before))) {
+                        job.Failed(CoverTexts.PartMissing.Now);
+                        return 0;
+                    }
                     // Check skipExisting right before starting work so newly created covers are respected,
                     // but do not abort mid-job after we already saved some picks and yielded on turn.Again.
-                    if (skipExisting && savedCount == 0 && HasShownCover(path)) {
+                    if (skipExisting && checkpoint == null && savedCount == 0 && HasShownCover(path)) {
                         job.Done();
                         return -1;
                     }
@@ -114,6 +123,13 @@ public sealed partial class Catalog {
                             job.Failed(CoverTexts.PartNoScenes.Now);
                             return 0;
                         }
+                        // Save the chosen frames before writing any of them. A restart can then distinguish
+                        // a frame already committed by this request from a pre-existing thumbnail.
+                        before = model.AllCoversOf(Follow(path).Id).Select(c => c.Id).DefaultIfEmpty().Max();
+                        checkpoint = string.Join(";", current, before.ToString(Inv), R(durationMs),
+                            string.Join(";", picks.Select(p => string.Join(",", R(p.SceneMs), R(p.Crop.X), R(p.Crop.Y), R(p.Crop.Width), R(p.Crop.Height)))));
+                        entry.Stored = AutoCoverLine(path, count, skipExisting, id, straight) + "\t" + checkpoint;
+                        WriteWaiting();
                     }
 
                     bool retry = false;
@@ -121,6 +137,11 @@ public sealed partial class Catalog {
                         job.Stop.ThrowIfCancellationRequested();
                         await turn.WaitWhilePausedAsync(job.Stop).ConfigureAwait(false);
                         var pick = picks[i];
+                        if (kept && model.AllCoversOf(Follow(path).Id).Any(c => c.Id > before && c.SceneMs == pick.SceneMs)) {
+                            savedCount++;
+                            nextPickIndex = i + 1;
+                            continue;
+                        }
                         SKBitmap? fullScene;
                         try {
                             using (turn.Tools())
@@ -137,6 +158,11 @@ public sealed partial class Catalog {
                         RawFrame raw;
                         using (fullScene) raw = BitmapToRawFrame(fullScene, pick.SceneMs);
 
+                        await turn.WaitWhilePausedAsync(job.Stop).ConfigureAwait(false);
+                        if (FileIdentity.Of(path)?.Matches(stamp) != true) {
+                            job.Failed(CoverTexts.PartMissing.Now);
+                            return savedCount;
+                        }
                         var outcome = await SaveCover(new CoverDraft {
                             Path = path,
                             SceneMs = pick.SceneMs,
@@ -167,6 +193,23 @@ public sealed partial class Catalog {
         });
         moving = Task.WhenAll(moving, work);
         return work;
+    }
+
+    static bool RestorePicks(string saved, string identity, out List<AutoCoverPick> picks, out double duration, out long before) {
+        picks = [];
+        duration = 0;
+        before = 0;
+        var fields = saved.Split(';');
+        if (fields.Length is < 4 or > 7 || fields[0] != identity || !long.TryParse(fields[1], NumberStyles.None, Inv, out before)
+            || !Number(fields[2], out duration) || duration < 0) return false;
+        foreach (string scene in fields.Skip(3)) {
+            var values = scene.Split(',');
+            if (values.Length != 5 || !Number(values[0], out double ms) || ms < 0 ||
+                !Number(values[1], out double x) || !Number(values[2], out double y) ||
+                !Number(values[3], out double width) || !Number(values[4], out double height) || width <= 0 || height <= 0) return false;
+            picks.Add(new AutoCoverPick(ms, new CropFraction(x, y, width, height), 0, false));
+        }
+        return true;
     }
 
     bool HasShownCover(string path) {

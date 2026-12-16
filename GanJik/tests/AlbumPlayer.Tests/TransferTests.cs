@@ -286,6 +286,9 @@ public class TransferTests {
         Assert.True(Fake.Holds(spare, Dog), "Nothing of the file is at the new place: " + batch.Files[0].Why);
         Assert.Equal(copy ? FileOutcome.Copied : FileOutcome.Moved, batch.Files[0].Outcome);
         Assert.Equal(spare, batch.Files[0].Arrived);
+        var delivered = Assert.IsType<FileStamp>(batch.Files[0].ArrivalStamp);
+        Assert.True(delivered.Matches(FileIdentity.Of(spare)!.Value));
+        Assert.False(delivered.Matches(FileIdentity.Of(old)!.Value));
         Assert.True(Fake.Holds(old, other));
         Assert.True(Fake.Holds(Assert.Single(Directory.GetFiles(rig.Bin)), Cat));
         Assert.Equal(copy, File.Exists(path));
@@ -721,6 +724,23 @@ public class RenameAndRecycleTests {
     static readonly byte[] Dog = Fake.Bytes(90_000, 31), Cat = Fake.Bytes(80_000, 32);
 
     [Fact]
+    public async Task Batch_rename_swaps_records_undoes_and_refuses_overwrite() {
+        await using var rig = await Rig.Open();
+        string folder = rig.Folder("group");
+        string a = Fake.Make(folder, "a.bin", Dog), b = Fake.Make(folder, "b.bin", Cat);
+        var (item, cover) = await rig.WithRecord(a);
+        await rig.Engine.RenameFiles([(a, "b.bin"), (b, "a.bin")]);
+        Assert.True(Fake.Holds(a, Cat) && Fake.Holds(b, Dog));
+        Assert.Equal(item.Id, (await rig.RecordAt(b))!.Id);
+        await rig.Engine.UndoLast();
+        Assert.True(Fake.Holds(a, Dog) && Fake.Holds(b, Cat));
+        Assert.Equal(item.Id, (await rig.RecordAt(a))!.Id);
+        Assert.Equal(cover.Id, Assert.Single(await rig.Library.LoadCovers()).Id);
+        await Assert.ThrowsAsync<IOException>(() => rig.Engine.RenameFiles([(a, "b.bin")]));
+        Assert.True(Fake.Holds(a, Dog) && Fake.Holds(b, Cat));
+    }
+
+    [Fact]
     public async Task A_renamed_file_keeps_its_cover_and_tag_and_can_be_put_back() {
         await using var rig = await Rig.Open();
         string folder = rig.Folder("pets");
@@ -980,15 +1000,18 @@ public class OriginalFinderTests {
             item = (await OriginalFinder.Link(rig.Library, rig.Host, item, renamed))!;
         }
 
-        // Saved again where it is as a new file of nearly the same size (a tag editor does that): still this original.
-        File.Delete(renamed);
+        // An edit of the same file keeps its record.
         File.WriteAllBytes(renamed, Fake.Bytes(Dog.Length + 5000, 42));
         check = OriginalFinder.Check(item, table);
-        Assert.Equal(OriginalState.Edited, check.State);
+        Assert.Equal(item.FileId == 0 ? OriginalState.Edited : OriginalState.There, check.State);
         item = (await OriginalFinder.Note(rig.Library, rig.Host, check))!;
         Assert.Equal(Dog.Length + 5000, item.Size);
         Assert.Equal(OriginalState.There, OriginalFinder.Check(item, table).State);
 
+        // A new file of nearly the same size cannot claim a record with another file number.
+        File.Delete(renamed);
+        File.WriteAllBytes(renamed, Fake.Bytes(Dog.Length + 6000, 45));
+        Assert.Equal(item.FileId == 0 ? OriginalState.Edited : OriginalState.Missing, OriginalFinder.Check(item, table).State);
         // Another file took its name (far bigger): not this original.
         File.Delete(renamed);
         File.WriteAllBytes(renamed, Fake.Bytes(4_000_000, 43));

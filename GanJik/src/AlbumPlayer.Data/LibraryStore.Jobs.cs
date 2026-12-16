@@ -269,16 +269,40 @@ public sealed partial class LibraryStore {
     /// another file that may not be thrown away comes back "busy" with nothing written for it; a record there that holds
     /// neither a thumbnail nor a tag gives way.
     /// </summary>
-    public Task<List<RecordsFixed>> FixRecords(IReadOnlyList<RecordsFix> fixes) => db.Write(conn => {
+    public Task<List<RecordsFixed>> FixRecords(IReadOnlyList<RecordsFix> fixes, VolumeTable? volumes = null, bool rename = false) => db.Write(conn => {
         long now = Clock.NowUtc();
         var done = new List<RecordsFixed>(fixes.Count);
+        // Reserve the old rows in this transaction before assigning any of the new names.
+        // A swap must not treat the second source as a previous owner of the first destination.
+        var sources = new Dictionary<long, ItemRecord?>();
+        var queued = new List<(long Job, StoredPath To)>();
+        if (rename) foreach (var fix in fixes) {
+            var item = ItemAt(conn, fix.From);
+            if (item != null) {
+                if (fix.Facts is { } facts && !OriginalRules.MayBeSame(item, facts.Size, facts.ModifiedFt, facts.CreatedFt, facts.FileId))
+                    throw new IOException(FileTexts.DifferentFile.Now);
+                conn.Exec("UPDATE item SET path=$temp WHERE id=$id", ("$temp", ":rename:" + item.Id), ("$id", item.Id));
+            }
+            sources.Add(fix.JobId, item);
+            foreach (long id in conn.Rows("""
+                SELECT j.id FROM job j WHERE IFNULL(j.source_volume_id,0)=$v AND j.source_path=$p
+                  AND j.kind IN ($move,$copy) AND j.state NOT IN ($done,$failed)
+                  AND (SELECT step FROM job_step WHERE job_id=j.id ORDER BY seq DESC LIMIT 1)=$queued
+                """, r => r.GetInt64(0), ("$v", fix.From.VolumeId), ("$p", fix.From.Path),
+                ("$move", (int)JobKind.Move), ("$copy", (int)JobKind.Copy), ("$done", (int)JobState.Done),
+                ("$failed", (int)JobState.Failed), ("$queued", (int)JobStep.Queued))) queued.Add((id, fix.To));
+        }
         foreach (var fix in fixes) {
             var recycled = new List<ItemRecord>();
             ItemRecord? moved = null;
-            var source = fix.Do == RecordsFix.What.Nothing ? null : ItemAt(conn, fix.From);
+            var source = rename ? sources[fix.JobId] : fix.Do == RecordsFix.What.Nothing ? null : ItemAt(conn, fix.From);
             var there = fix.To.IsEmpty ? null : ItemAt(conn, fix.To);
             if (there != null && source != null && there.Id == source.Id) there = null;
-            if (there != null && !fix.Replaced && Holds(conn, there)) { done.Add(new RecordsFixed { JobId = fix.JobId, Busy = true }); continue; }
+            if (there != null && !fix.Replaced && Holds(conn, there)) {
+                if (rename) throw new IOException(FileTexts.OldRecordsLeft.Now);
+                done.Add(new RecordsFixed { JobId = fix.JobId, Busy = true });
+                continue;
+            }
             // The cut original of a photo took the place of the old one: the record there is the same photo's, and stays with the
             // new file, its thumbnails moved onto it. (Whichever way the file got there, also after a restart: it is told by the
             // job.) A video made from the original that took its place: the same, its thumbnails' times moved onto it (and their
@@ -293,13 +317,20 @@ public sealed partial class LibraryStore {
                 if (source != null) { recycled.Add(SetRecycled(conn, source, null)); source = null; }
             }
             if (there != null) recycled.Add(SetRecycled(conn, there, null));
-            if (source != null && fix.Do == RecordsFix.What.Recycled) recycled.Add(SetRecycled(conn, source, fix.Facts));
+            if (source != null && fix.Do == RecordsFix.What.Recycled) {
+                // A stale row at this path must keep its own identity for a later restore.
+                bool different = fix.Facts is { } seen && !OriginalRules.MayBeSame(source, seen.Size, seen.ModifiedFt, seen.CreatedFt, seen.FileId);
+                recycled.Add(SetRecycled(conn, source, different ? null : fix.Facts, gaveWay: different));
+            }
             else if (source != null) {
                 moved = MoveItem(conn, source, fix.To, fix.Facts);
             }
             InsertStep(conn, fix.Step, fix.NewState, null, now);
             done.Add(new RecordsFixed { JobId = fix.JobId, Moved = moved, Recycled = recycled, Went = fix.Do == RecordsFix.What.Follow ? new FileWent(fix.From, fix.To, fix.Facts) : null });
         }
+        foreach (var (id, to) in queued)
+            conn.Exec("UPDATE job SET source_path=$p, updated_utc=$t WHERE id=$id", ("$p", to.Path), ("$t", now), ("$id", id));
+        if (volumes != null) MovePlaylistEntries(conn, done, volumes);
         return done;
     }, durable: true);
 
@@ -578,6 +609,7 @@ public sealed partial class LibraryStore {
 
             var coverIds = new Dictionary<long, long>();
             var knownCoverIds = new Dictionary<long, long>();
+            var allCoverIds = new Dictionary<long, long>();
             // Two covers of one original made in the same instant with the same size look alike: the Nth backup
             // cover is considered already present only if at least N matching covers already exist.
             var alike = new Dictionary<(long Item, long Created, int Width, int Height), int>();
@@ -592,7 +624,10 @@ public sealed partial class LibraryStore {
                     var already = conn.Rows("SELECT id, revision FROM cover WHERE item_id=$i AND created_utc=$c AND width=$w AND height=$h ORDER BY id LIMIT 1 OFFSET $n",
                         r => (Id: r.GetInt64(0), Revision: r.GetInt32(1)),
                         ("$i", itemId), ("$c", cover.CreatedUtc), ("$w", cover.Width), ("$h", cover.Height), ("$n", nth - 1)).FirstOrDefault();
-                    if (already.Id != 0 && already.Revision == cover.Revision) knownCoverIds[cover.Id] = already.Id;
+                    if (already.Id != 0) {
+                        allCoverIds[cover.Id] = already.Id;
+                        if (already.Revision == cover.Revision) knownCoverIds[cover.Id] = already.Id;
+                    }
                     continue;
                 }
                 long id = conn.Insert(
@@ -610,7 +645,7 @@ public sealed partial class LibraryStore {
                     ("$hidden", cover.Hidden ? 1 : 0), ("$trash", cover.TrashedUtc), ("$outside", cover.OutsidePicture),
                     ("$clip", cover.HasClip ? 1 : 0), ("$clipms", cover.ClipMs), ("$rev", cover.Revision), ("$up", (int)cover.Upscale),
                     ("$created", cover.CreatedUtc), ("$updated", cover.UpdatedUtc), ("$spots", cover.Spots.Text), ("$light", LightNumbers.Stored(cover.Adjust.Numbers)), ("$tones", cover.Adjust.MoreText()), ("$clipfrom", cover.ClipFromMs));
-                coverIds[cover.Id] = id;
+                allCoverIds[cover.Id] = coverIds[cover.Id] = id;
                 addedCovers++;
             }
 
@@ -624,12 +659,15 @@ public sealed partial class LibraryStore {
                 conn.Exec("INSERT OR IGNORE INTO item_tag(item_id, tag_id) VALUES($i, $t)", ("$i", item), ("$t", TagId(conn, tag, make: false)));
             }
 
+            RestoreImportHistory(conn, from, volumeIds, itemIds, allCoverIds);
             int addedMade = RestoreMade(conn, from, itemIds);
             int addedNotSame = RestoreNotSame(conn, from, itemIds);
-            int addedViewed = RestoreViewed(conn, from);
-            int addedResume = RestoreResume(conn, from);
-            int addedAudioSync = RestoreAudioSync(conn, from);
+            var playback = new PlaybackPaths(from, imported: volumeIds);
+            int addedViewed = RestoreViewed(conn, from, playback);
+            int addedResume = RestoreResume(conn, from, playback);
+            int addedAudioSync = RestoreAudioSync(conn, from, playback);
             int addedTogether = MergeTogetherSets(conn, from, volumeIds);
+            MergePlaylists(conn, from, playback);
             if (overwriteSettings) ApplyBackupSettings(conn, from);
 
             return new RestoreReport(addedVolumes, addedShelf, addedItems, addedCovers, addedTags, coverIds) {
@@ -698,32 +736,32 @@ public sealed partial class LibraryStore {
         return added;
     }
 
-    static int RestoreViewed(SqliteConnection conn, SqliteConnection from) {
+    static int RestoreViewed(SqliteConnection conn, SqliteConnection from, PlaybackPaths paths) {
         int added = 0;
         foreach (var row in from.Rows("SELECT path, kind, size, modified_ft, viewed_utc FROM viewed",
                 r => (Path: r.GetString(0), Kind: r.GetInt32(1), Size: r.GetInt64(2), Mod: r.GetInt64(3), Utc: r.GetInt64(4)))) {
             added += conn.Exec("INSERT OR IGNORE INTO viewed(path, kind, size, modified_ft, viewed_utc) VALUES($p, $k, $s, $m, $t)",
-                ("$p", row.Path), ("$k", row.Kind), ("$s", row.Size), ("$m", row.Mod), ("$t", row.Utc));
+                ("$p", paths.Import(row.Path)), ("$k", row.Kind), ("$s", row.Size), ("$m", row.Mod), ("$t", row.Utc));
         }
         return added;
     }
 
-    static int RestoreResume(SqliteConnection conn, SqliteConnection from) {
+    static int RestoreResume(SqliteConnection conn, SqliteConnection from, PlaybackPaths paths) {
         int added = 0;
         foreach (var row in from.Rows("SELECT place, seed, file, used_utc FROM resume",
                 r => (Place: r.GetString(0), Seed: r.GetInt32(1), File: r.GetString(2), Utc: r.GetInt64(3)))) {
             added += conn.Exec("INSERT OR IGNORE INTO resume(place, seed, file, used_utc) VALUES($p, $s, $f, $t)",
-                ("$p", row.Place), ("$s", row.Seed), ("$f", row.File), ("$t", row.Utc));
+                ("$p", PlaybackPaths.Page(row.Place, paths.Import)), ("$s", row.Seed), ("$f", paths.Import(row.File)), ("$t", row.Utc));
         }
         return added;
     }
 
-    static int RestoreAudioSync(SqliteConnection conn, SqliteConnection from) {
+    static int RestoreAudioSync(SqliteConnection conn, SqliteConnection from, PlaybackPaths paths) {
         int added = 0;
         foreach (var row in from.Rows("SELECT path, delay_sec, updated_utc FROM audio_sync",
                 r => (Path: r.GetString(0), Delay: r.GetDouble(1), Utc: r.GetInt64(2)))) {
             added += conn.Exec("INSERT OR IGNORE INTO audio_sync(path, delay_sec, updated_utc) VALUES($p, $d, $t)",
-                ("$p", row.Path), ("$d", row.Delay), ("$t", row.Utc));
+                ("$p", paths.Import(row.Path)), ("$d", row.Delay), ("$t", row.Utc));
         }
         return added;
     }
@@ -864,6 +902,7 @@ public sealed partial class LibraryStore {
             copy.CreateCollation(DbWorker.NamesCollation, (a, b) => string.Compare(a, b, StringComparison.OrdinalIgnoreCase));
             copy.Exec("PRAGMA journal_mode=DELETE; PRAGMA foreign_keys=ON;");
             int removed = copy.Exec("DELETE FROM job_step") + copy.Exec("DELETE FROM job") + copy.Exec("DELETE FROM meta WHERE key='batch_seq'");
+            removed += copy.Exec("DELETE FROM setting WHERE key IN ('ui.aiDraft','ui.aiEmailDraft')");
             if (removed > 0) copy.Exec("VACUUM;");
             if (copy.Text("PRAGMA quick_check") != "ok")
                 throw new InvalidDataException("Backup database integrity check failed.");

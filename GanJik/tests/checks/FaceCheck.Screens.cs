@@ -138,6 +138,7 @@ public static partial class FaceCheck {
             box.Text = "장인";
             Click(Named(violin, FaceTexts.NameAll.Ko)!);
             await catalog.RecordsLineForChecks;
+            Click(Named(w, "다시 정렬")!);
             await Grouped(w);
             Check(w.GroupsForChecks[0] is { Name: "장인", Faces.Count: 9 } && catalog.Model.Tags.CountOf("장인") == 9, $"named: \"{w.GroupsForChecks[0].Name}\" with {w.GroupsForChecks[0].Faces.Count} faces, {catalog.Model.Tags.CountOf("장인")} files carry the tag");
             // ----- the missing ones: found and offered, not tagged -----
@@ -149,6 +150,7 @@ public static partial class FaceCheck {
             await Pictures4(w, "5-offered", [(1138, 663), (900, 650)], () => w.ScrollerForChecks.Offset = default);
             Click(Named(CardWith(w, t => t.StartsWith("장인")), FaceTexts.Yes.Format("장인"))!);
             await catalog.RecordsLineForChecks;
+            Click(Named(w, "다시 정렬")!);
             await Grouped(w);
             Check(w.GroupsForChecks[0] is { Faces.Count: 11, New.Count: 0 } && catalog.Model.Tags.CountOf("장인") == 11, "[네, ‘장인’ 맞아요]");
             // ----- not them: choose first -----
@@ -165,8 +167,17 @@ public static partial class FaceCheck {
             await Snap(w, "face-7-chosen");
             grid.ClickForChecks(2);
             var left = w.ChosenForChecks.Single();
+            var positions = grid.FacesForChecks.ToArray();
+            var offsetBefore = w.ScrollerForChecks.Offset;
+            var roundsBefore = w.RoundsForChecks;
             Click(Named(card, FaceTexts.No.Format("장인"))!);
             await catalog.RecordsLineForChecks;
+            await Settle(w, 150);
+            Check(w.RoundsForChecks == roundsBefore && w.ScrollerForChecks.Offset == offsetBefore &&
+                grid.FacesForChecks.SequenceEqual(positions) && ((FaceGrid.IOwner)w).IsExcluded(left),
+                "remaining faces keep their slots without scrolling or regrouping");
+            await Snap(w, "face-7-excluded");
+            Click(Named(w, "다시 정렬")!);
             await Grouped(w);
             Check(w.GroupsForChecks[0].Faces.Count == 10 && left.IsNot("장인") && catalog.Model.Tags.CountOf("장인") == 10, "[선택한 얼굴은 ‘장인’ 아니에요]: it leaves, and its file is not tagged any more");
             // ----- take one out -----
@@ -175,6 +186,7 @@ public static partial class FaceCheck {
             int there = grid.FacesForChecks.Count;
             grid.ClickForChecks(1);
             Click(Named(card, FaceTexts.TakeOut.Ko)!);
+            Click(Named(w, "다시 정렬")!);
             await Grouped(w);
             Check(w.GroupsForChecks.First(g => g.Name == null).Faces.Count == there - 1 && w.SinglesForChecks.Any(f => f.Alone), "[선택한 얼굴 빼기]: it stands alone");
             // ----- one name for one chosen face of the singles -----
@@ -194,6 +206,7 @@ public static partial class FaceCheck {
             All<FaceGrid>(alone).First().ClickForChecks(0);
             Click(Named(alone, FaceTexts.NameChosen.Ko)!);
             await catalog.RecordsLineForChecks;
+            Click(Named(w, "다시 정렬")!);
             await Grouped(w);
             Check(catalog.Model.Tags.CountOf("정장 입은 사람") == 1 && w.GroupsForChecks.Count(g => g.Name != null) == 2, "and one that is chosen is");
             // ----- the slider, the number, [Reset] and back -----

@@ -56,6 +56,9 @@ public sealed partial class MovingPane {
         if (ready) SchedulePrepare();
     }
 
+    bool NeedsEffectPreview => options.Play != MovingPlay.Forward || options.Hold > 0 ||
+        options.FlipX || options.FlipY || Effective.UsesBlend;
+
     void SchedulePrepare() {
         if (!ready || gone) return;
         prepareSoon.Stop();
@@ -63,13 +66,18 @@ public sealed partial class MovingPane {
         prepareWork?.Cancel();
         preparing = -1;
         problem = "";
+        // The live player replaces only the draft. Automatic preparation, when chosen,
+        // still follows the delay and cancellation rules for the actual result.
+        if (LiveActive && liveShowingReal && PreparedFor(Request())) { SetStatus(); return; }
+        if (AutoMake) { prepareSoon.Interval = TimeSpan.FromMilliseconds(Math.Max(200, AppState.Settings.Get(AppSettings.MovingDelay))); prepareSoon.Start(); }
         if (LiveActive) {
-            if (liveShowingReal) ShowLiveResultOverlay(false);
+            draftWork?.Cancel();
+            CloseRealPreview();
             SyncLive(seekToStart: false);
+            if (NeedsEffectPreview && cropHost == null) _ = ShowDraft();
             SetStatus();
             return;
         }
-        if (AutoMake) { prepareSoon.Interval = TimeSpan.FromMilliseconds(Math.Max(200, AppState.Settings.Get(AppSettings.MovingDelay))); prepareSoon.Start(); }
         _ = ShowDraft();
         SetStatus();
     }
@@ -81,7 +89,8 @@ public sealed partial class MovingPane {
     // of the strip on screen is read too, so the next change inside it plays at once and the strip shows those same scenes.
     // play false only reads the strip (after panning).
     async Task ShowDraft(bool play = true) {
-        if (gone || !ready || LiveActive || catalog.FfmpegPath is not { } ffmpeg) return;
+        if (gone || !ready || (LiveActive && (!NeedsEffectPreview || cropHost != null || liveShowingReal && !draftOn)) ||
+            catalog.FfmpegPath is not { } ffmpeg) return;
         draftWork?.Cancel();
         var work = draftWork = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         double from = model.Start, to = model.End;
@@ -99,7 +108,7 @@ public sealed partial class MovingPane {
                     await Task.Run(() => scenesNow.Fill(from, to, work.Token, true), work.Token);
                     if (work.IsCancellationRequested || gone) return;
                     var frames = await Task.Run(() => ArrangeDraft(scenesNow, from, to, o, look, spotsNow, SpotMap.Of(plan, scenesNow.Width, scenesNow.Height)));
-                    if (work.IsCancellationRequested || gone) { frames?.Dispose(); return; }
+                    if (work.IsCancellationRequested || gone || cropHost != null) { frames?.Dispose(); return; }
                     if (frames != null) StartDraft(frames, key);
                 } else if (!draftOn) StartDraft(draftFrames, key);
                 draftOwed = false;
@@ -127,6 +136,7 @@ public sealed partial class MovingPane {
         draftKey = key;
         draftOn = true;
         showingOwn = false;
+        if (LiveActive) ShowLiveResultOverlay(true);
         stage.Hold = held;
         stage.Start(frames, index);
         if (old != null && !ReferenceEquals(old, frames)) old.Dispose();
@@ -208,6 +218,7 @@ public sealed partial class MovingPane {
         if (!ready) return;
         if (LiveVideoOn) {
             held = !held;
+            steppedFrame = false;
             liveEngine!.MovingSetPaused(held);
             SetStatus();
             return;
@@ -219,11 +230,12 @@ public sealed partial class MovingPane {
     }
 
     /// <summary>Stops and shows a moment: one of the part's scenes, or (outside it) the video's own.</summary>
-    void Look(double ms) {
+    void Look(double ms, bool exact = false) {
         if (!ready) return;
         ms = Math.Clamp(ms, 0, Math.Max(0, model.Duration - 1));
         if (LiveVideoOn) {
             held = true;
+            steppedFrame = exact;
             atMs = ms;
             strip.MarkAnywhere = true;
             strip.PlayAt(ms);
@@ -234,7 +246,8 @@ public sealed partial class MovingPane {
         held = true;
         stage.Hold = true;
         int mine = ++round;
-        if (stage.Frames is { Count: > 0 } frames && ms >= model.Start - 1 && ms <= model.End + 1) {
+        if (stage.Frames is { Count: > 0 } frames && ms >= model.Start - 1 && ms <= model.End + 1 &&
+            (!exact || Math.Abs(frames.Times[frames.Nearest(ms)] - ms) < 1)) {
             stage.Seek(frames.Nearest(ms));
             atMs = ms;
             SetStatus();
@@ -285,7 +298,7 @@ public sealed partial class MovingPane {
             made = await catalog.TryMoving(request, work.Token, share => Dispatcher.UIThread.Post(() => { if (prepareWork == work && preparing >= 0 && share < 1 && !gone) { preparing = share; SetStatus(); } }));
             if (work.IsCancellationRequested || gone) { Drop(made); return; }
             if (!made.Made) { preparing = -1; problem = made.Problem == "long" ? MovingTexts.TooLong.Now : MovingTexts.Failed.Now; SetStatus(); strip.Wake(); return; }
-            var o = request.Options;
+            var o = made.EncodedRate > 0 ? request.Options with { Rate = made.EncodedRate } : request.Options;
             double seconds = request.Part.LengthMs / 1000;
             int pictures = o.Pictures(seconds) + (int)Math.Ceiling(o.Hold * o.Rate);
             string file = made.File;
@@ -303,7 +316,7 @@ public sealed partial class MovingPane {
             preparedPictures = own ? read.Count : -1;
             preparedSeconds = read.Count / Math.Max(0.1, rate);
             var old = realFrames;
-            realFrames = new PlayFrames(read.Select(p => new ScenePicture(p)).ToList(), Enumerable.Repeat(1000 / Math.Max(0.1, rate), read.Count).ToArray(), RealTimes(request, read.Count));
+            realFrames = new PlayFrames(read.Select(p => new ScenePicture(p)).ToList(), Enumerable.Repeat(1000 / Math.Max(0.1, rate), read.Count).ToArray(), RealTimes(request with { Options = o }, read.Count));
             realOwn = true;
             preparing = -1;
             ShowReal();
@@ -321,6 +334,8 @@ public sealed partial class MovingPane {
 
     void ShowReal() {
         if (realFrames is not { } frames) return;
+        draftWork?.Cancel();
+        draftOwed = false;
         int index = held && !double.IsNaN(atMs) && frames.Times.Length == frames.Count ? frames.Nearest(atMs) : 0;
         draftOn = false;
         showingOwn = realOwn;
@@ -396,7 +411,7 @@ public sealed partial class MovingPane {
     bool previewClosed;
 
     void UpdateGuide() {
-        bool manual = !AutoMake || LiveActive, making = preparing >= 0, previewSaid = false, setting = false;
+        bool manual = !AutoMake, making = preparing >= 0, previewSaid = false, setting = false;
         bool real = ready && !making && !draftOn && prepared != null && PreparedFor(Request()) && (!LiveActive || liveShowingReal);
         if (LiveVideoOn && ready && problem.Length == 0 && !making && !real) {
             // Live mpv player is showing in the center: no draft preview warning card needed, keep [See the result] ready.
@@ -404,7 +419,10 @@ public sealed partial class MovingPane {
             guideClose.IsVisible = false;
             realButton.IsEnabled = true;
             if (!realButton.IsVisible) { realButton.IsVisible = true; hintsMeasured = false; Fit(); }
-            compactText.Text = QueueHintNow();
+            compactText.Text = prepareSoon.IsEnabled ? MovingTexts.RealSoon.Now :
+                NeedsEffectPreview
+                    ? L.P("편집 중에는 정방향으로 보입니다. [결과 보기]에서 효과를 확인하세요.", "The editor plays forward. Preview the result to check effects.")
+                    : QueueHintNow();
             MakingParts.Paint(compactText, TextBlock.ForegroundProperty, "Subtle");
             return;
         }
@@ -469,6 +487,11 @@ public sealed partial class MovingPane {
         int pictures = o.Pictures(part);
         string size;
         if (PreparedFor(request)) {
+            if (prepared is { EncodedRate: > 0 } result) {
+                o = o with { Rate = result.EncodedRate };
+                pictures = o.Pictures(part) + (int)Math.Ceiling(o.Hold * o.Rate);
+                seconds = o.Length(part);
+            }
             mb = preparedBytes / 1048576.0;
             size = mb < 1 ? MovingTexts.JustKb.Format(Math.Max(1, Math.Round(preparedBytes / 1024.0)).ToString("N0", L.Culture)) : MovingTexts.JustMb.Format(Mb(mb));
             // The real picture size: a small original can't fill the size picked.
@@ -479,6 +502,8 @@ public sealed partial class MovingPane {
             size = mb < 1 ? MovingTexts.AboutKb.Format((Math.Max(1, Math.Round(mb * 1024 / 10)) * 10).ToString("N0", L.Culture)) : MovingTexts.AboutMb.Format(Mb(mb));
         }
         string words = MovingTexts.Summary.Format(seconds, pictures, size);
+        if (o.TakesSound && PreparedFor(request) && prepared is { HasAudio: false })
+            words += L.P(" · 소리 없음", " · No audio");
         if (o.LimitMb > 0) {
             string goal = Mb(o.LimitMb) + "MB";
             words += (mb <= o.LimitMb ? MovingTexts.FitsUnder : PreparedFor(request) ? MovingTexts.FitsNot : MovingTexts.FitsWill).Format(goal);

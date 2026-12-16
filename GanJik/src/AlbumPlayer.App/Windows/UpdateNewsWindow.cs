@@ -48,7 +48,7 @@ public sealed class UpdateNewsWindow : AppWindow {
         }
     }
 
-    UpdateNewsWindow(UpdatePlan plan, string dataRoot, bool autoStart) : base(false) {
+    internal UpdateNewsWindow(UpdatePlan plan, string dataRoot, bool autoStart) : base(false) {
         this.plan = plan;
         this.dataRoot = dataRoot;
         Tx.Follow(this, w => w.Title = AppEdition.DecorateTitle(GuideTexts.UpdateWindowTitle.Now));
@@ -57,22 +57,8 @@ public sealed class UpdateNewsWindow : AppWindow {
 
         var root = new DockPanel();
 
-        // Header
-        var head = new StackPanel { Margin = new Thickness(26, 14, 26, 12), Spacing = 4 };
-        var ver = new TextBlock { Text = GuideTexts.UpdateVersionOut.Format(plan.Version), FontSize = 14, FontWeight = FontWeight.SemiBold };
-        ver.Classes.Add("accent");
-        head.Children.Add(ver);
-        head.Children.Add(new TextBlock { Text = TextRules.KeepWords(GuideTexts.UpdateHeadline.Now), FontSize = 22, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap });
-        if (plan.Notes.Count > 0) {
-            string summary = PickNoteText(plan.Notes[0].SummaryKo, plan.Notes[0].SummaryEn);
-            if (summary.Length > 0)
-                head.Children.Add(new TextBlock { Text = TextRules.KeepWords(summary), FontSize = 14.5, LineHeight = 22, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) });
-        }
-        DockPanel.SetDock(head, Dock.Top);
-        root.Children.Add(head);
-
         // Footer
-        var footer = new DockPanel { Margin = new Thickness(26, 12, 26, 18), LastChildFill = true };
+        var footer = new WrapPanel { Margin = new Thickness(18, 10, 18, 12), ItemSpacing = 4, LineSpacing = 6 };
         primaryButton = new Button { Classes = { "plain", "chosen" }, Content = GuideTexts.UpdateNow.Now, MinHeight = 36, MinWidth = 112, Margin = new Thickness(8, 0, 0, 0) };
         primaryButton.Click += (_, _) => OnPrimaryClick();
         DockPanel.SetDock(primaryButton, Dock.Right);
@@ -96,7 +82,7 @@ public sealed class UpdateNewsWindow : AppWindow {
             TextTrimming = TextTrimming.CharacterEllipsis,
             Margin = new Thickness(0, 0, 10, 0),
         };
-        footer.Children.Add(sizeText);
+        footer.Children.Insert(0, sizeText);
         DockPanel.SetDock(footer, Dock.Bottom);
         root.Children.Add(footer);
 
@@ -131,31 +117,25 @@ public sealed class UpdateNewsWindow : AppWindow {
         root.Children.Add(safeCard);
 
         // Release notes content
-        var page = new StackPanel { Spacing = 10, Margin = new Thickness(26, 4, 26, 12) };
-        if (plan.Notes.Count == 0) {
-            page.Children.Add(new Border {
-                Classes = { "card" },
-                Child = new TextBlock { Text = TextRules.KeepWords(GuideTexts.UpdateNoNotes.Format(plan.Version)), FontSize = 14, LineHeight = 22, TextWrapping = TextWrapping.Wrap },
-            });
-        } else {
-            bool several = plan.Notes.Count > 1;
-            foreach (var note in plan.Notes) {
-                if (several) {
-                    page.Children.Add(new TextBlock {
-                        Text = L.P("버전 ", "Version ") + note.Version,
-                        FontSize = 18,
-                        FontWeight = FontWeight.Bold,
-                        Margin = new Thickness(0, note == plan.Notes[0] ? 2 : 16, 0, 2),
-                    });
-                    if (note != plan.Notes[0]) {
-                        string past = PickNoteText(note.SummaryKo, note.SummaryEn);
-                        if (past.Length > 0)
-                            page.Children.Add(new TextBlock { Text = TextRules.KeepWords(past), FontSize = 14, LineHeight = 22, TextWrapping = TextWrapping.Wrap });
-                    }
-                }
-                AddGroup(page, note, "new", GuideTexts.UpdateGroupNew.Now);
-                AddGroup(page, note, "better", GuideTexts.UpdateGroupBetter.Now);
-                AddGroup(page, note, "fixed", GuideTexts.UpdateGroupFixed.Now);
+        var page = new StackPanel { Spacing = 12, Margin = new Thickness(26, 12, 26, 20) };
+        page.Children.Add(NewsPage.Section(GuideTexts.UpdateVersionOut.Format(plan.Version)));
+        if (plan.Notes.Count == 0)
+            page.Children.Add(NewsPage.Story(GuideTexts.UpdateNoNotes.Format(plan.Version), ""));
+        foreach (var note in plan.Notes) {
+            if (note.Version != plan.Version) page.Children.Add(NewsPage.Section(L.P("버전 ", "Version ") + note.Version));
+            string summary = PickNoteText(note.SummaryKo, note.SummaryEn);
+            if (summary.Length > 0) page.Children.Add(new TextBlock { Text = TextRules.KeepWords(summary),
+                FontSize = 17, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap });
+            Control Item(UpdateNoteItem item, bool lead) => NewsPage.Story(PickNoteText(item.TitleKo, item.TitleEn),
+                PickNoteText(item.TextKo, item.TextEn), PickNoteText(item.TryKo, item.TryEn), item.Keys, lead);
+            var star = note.Items.FirstOrDefault(item => item.Star) ?? note.Items.FirstOrDefault();
+            if (star != null) page.Children.Add(Item(star, true));
+            foreach (var group in note.Items.Where(item => item != star).GroupBy(item => item.Group.ToLowerInvariant())) {
+                page.Children.Add(NewsPage.Section(group.Key switch {
+                    "new" => GuideTexts.UpdateGroupNew.Now, "fixed" => GuideTexts.UpdateGroupFixed.Now,
+                    "better" => GuideTexts.UpdateGroupBetter.Now, _ => L.P("알림", "Notice")
+                }));
+                foreach (var item in group) page.Children.Add(Item(item, false));
             }
         }
         root.Children.Add(new ScrollViewer { Content = page, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -180,40 +160,7 @@ public sealed class UpdateNewsWindow : AppWindow {
         };
     }
 
-    static string PickNoteText(string ko, string en) => L.Korean ? ko : (en.Length > 0 ? en : ko);
-
-    static void AddGroup(StackPanel page, UpdateReleaseNote note, string group, string label) {
-        var items = note.Items.Where(i => string.Equals(i.Group, group, StringComparison.OrdinalIgnoreCase)).ToList();
-        if (items.Count == 0) return;
-        var heading = new TextBlock { Text = label, FontSize = 13.5, FontWeight = FontWeight.Bold, Margin = new Thickness(2, 8, 0, 0) };
-        heading.Classes.Add("accent");
-        page.Children.Add(heading);
-        foreach (var item in items) {
-            var stack = new StackPanel { Spacing = 6 };
-            stack.Children.Add(new TextBlock {
-                Text = TextRules.KeepWords(PickNoteText(item.TitleKo, item.TitleEn)),
-                FontSize = 15,
-                FontWeight = FontWeight.SemiBold,
-                TextWrapping = TextWrapping.Wrap,
-            });
-            string body = PickNoteText(item.TextKo, item.TextEn);
-            if (body.Length > 0) {
-                stack.Children.Add(new TextBlock {
-                    Text = TextRules.KeepWords(body),
-                    FontSize = 13.5,
-                    LineHeight = 22,
-                    TextWrapping = TextWrapping.Wrap,
-                    Classes = { "subtle" },
-                });
-            }
-            if (item.Keys.Length > 0) {
-                var keys = new WrapPanel { ItemSpacing = 6, LineSpacing = 4, Margin = new Thickness(0, 2, 0, 0) };
-                foreach (string key in item.Keys) keys.Children.Add(OptionsWindow.KeyChip(key));
-                stack.Children.Add(keys);
-            }
-            page.Children.Add(new Border { Classes = { "card" }, Child = stack });
-        }
-    }
+    static string PickNoteText(string ko, string en) => (L.Korean && ko.Length > 0) || en.Length == 0 ? ko : en;
 
     void OnPrimaryClick() {
         if (readyStage != null) {

@@ -5,6 +5,8 @@ namespace AlbumPlayer.Media.Mpv;
 
 /// <summary>One file a large view can show: where it is and what the folder's list knows about it.</summary>
 public sealed record ViewerItem(string Path, string Name, MediaKind Kind, long Size = 0) {
+    public FileFacts? PlaylistOriginal { get; init; }
+    public FileFacts? Seen { get; init; }
     /// <summary>Where a video starts when it is opened (the scene of the cover that was opened); null for its beginning.</summary>
     public double? StartMs { get; init; }
     /// <summary>The cover it was opened from (the one marked among its covers); 0 for none.</summary>
@@ -45,14 +47,15 @@ public sealed record CoverShot(string Path, double? SceneMs, CropFraction Crop, 
 /// <summary>"Save the part as a moving picture" (the ; key): the part, and the picture as it shows.</summary>
 public sealed record GifShot(string Path, Part Part, CropFraction Crop, double Turn, AdjustValues Adjust, AdjustSpots Spots, int Width, int Height, double Speed);
 
-/// <summary>"Cut the part into a new file" (the ] key): which video and which part.</summary>
-public sealed record CutShot(string Path, Part Part);
+/// <summary>"Cut the part into a new file" (the ] key): which video and which part, and the subtitles shown when they are to be
+/// drawn into it (null: none).</summary>
+public sealed record CutShot(string Path, Part Part, SubtitleBurn? Burn = null, FileFacts? Seen = null);
 
 /// <summary>A new video to be made from this one: parts taken out, a part kept, a box kept.</summary>
-public sealed record EditShot(string Path, VideoEdit Edit);
+public sealed record EditShot(string Path, VideoEdit Edit, bool? Replace = null);
 
 /// <summary>The photo whose original is to be cut to the box, and the box as the view keeps it.</summary>
-public sealed record PhotoCutShot(string Path, DrawnArea Box);
+public sealed record PhotoCutShot(string Path, DrawnArea Box, FileFacts? Seen = null);
 
 /// <summary>What the window around a player gives it. The player calls these on its own worker thread.</summary>
 public sealed class ViewerHost {
@@ -65,6 +68,7 @@ public sealed class ViewerHost {
     /// <summary>The same asked of the disk (the folder's list is not in memory, or has none). Called on that drive's disk worker
     /// (<see cref="OnDisk"/>), never on the player's.</summary>
     public Func<string, string?> FindSubtitleOnDisk { get; init; } = _ => null;
+    public Action<string, string>? SubtitleOpened { get; init; }
     /// <summary>The scene of a video's thumbnail, from the records in memory; null for none. (A video that is come to from
     /// another one starts a second before it.)</summary>
     public Func<string, double?> SceneOf { get; init; } = _ => null;
@@ -123,6 +127,7 @@ public sealed class ViewerHost {
 }
 
 public enum ViewerAsk {
+    PartTimes,
     /// <summary>Open the controls window at this place of the screen (pixels).</summary>
     ShowControls,
     ShowAdjustPanel, ShowSubtitleExplorer, ShowAudioSync,
@@ -234,6 +239,7 @@ public sealed record ViewerStatus {
     public IReadOnlyList<Part> PickedParts { get; init; } = [];
     public bool AreaAvailable { get; init; }
     public bool AreaEditing { get; init; }
+    public bool DrawingThumbnail { get; init; }
     public bool AreaEnlarged { get; init; }
     /// <summary>A drawn box stands ready: it is not being drawn or changed.</summary>
     public bool BoxReady => Cover != null || AreaAvailable && (AreaEnlarged || Area != null && !AreaEditing);
@@ -262,6 +268,7 @@ public sealed record ViewerStatus {
     public bool SubtitleDirty { get; init; }
     public bool HasOwnSubtitle { get; init; }
     public bool SubtitlesVisible { get; init; } = true;
+    public int SubtitlePercent { get; init; } = 100;
     public double SubtitleDelay { get; init; }
     public double AudioDelay { get; init; }
     public bool InfoOn { get; init; }
@@ -275,6 +282,7 @@ public sealed record ViewerStatus {
     public bool CoverView { get; init; }
     /// <summary>A file made from the original is on in its place (<see cref="CoverView"/> is true as well): its path.</summary>
     public string? MadeView { get; init; }
+    public Task<FileFacts?>? OpenedFile { get; init; }
     /// <summary>The file on screen was made from another one, which is known (the way back to it is offered).</summary>
     public bool HasSource { get; init; }
     public bool FullScreen { get; init; }

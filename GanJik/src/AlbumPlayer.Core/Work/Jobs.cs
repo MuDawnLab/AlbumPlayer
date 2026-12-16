@@ -35,7 +35,10 @@ public sealed record JobInfo {
     /// <summary>0..1; negative while the amount of work is not known.</summary>
     public double Progress { get; init; } = -1;
     /// <summary>A short line under the title ("1,240 folders").</summary>
-    public string Detail { get; init; } = "";
+    internal readonly string workerDetail = "";
+    public string Detail { get => QueueReason.Length > 0 && Phase == JobPhase.Waiting ? QueueReason : workerDetail; init => workerDetail = value; }
+    internal string QueueReason { get; init; } = "";
+    internal long QueueVersion { get; init; }
     public bool CanCancel { get; init; } = true;
     public string Error { get; init; } = "";
     public bool IsOpen => Phase is JobPhase.Waiting or JobPhase.Running;
@@ -51,7 +54,7 @@ public sealed record JobInfo {
     public double? SecondsLeft {
         get {
             double seconds = (Environment.TickCount64 - Since) / 1000.0;
-            return !IsOpen || Since == 0 || Progress < 0.03 || seconds < 2 ? null : Math.Max(1, seconds / Progress * (1 - Progress));
+            return Phase != JobPhase.Running || Since == 0 || Progress < 0.03 || seconds < 2 ? null : Math.Max(1, seconds / Progress * (1 - Progress));
         }
     }
 }
@@ -68,6 +71,7 @@ public sealed class JobRegistry {
 
     /// <summary>Raised on whatever thread reported. The screen posts itself one update per frame from it.</summary>
     public event Action? Changed;
+    public event Action<long>? Updated;
 
     /// <summary>A handle the worker reports through.</summary>
     public sealed class Handle {
@@ -77,13 +81,21 @@ public sealed class JobRegistry {
         internal Handle(JobRegistry owner, long id, CancellationToken stop) { this.owner = owner; Id = id; Stop = stop; }
 
         public void Report(double progress, string? detail = null) => owner.Update(Id, info => info with {
-            Phase = JobPhase.Running, Progress = progress, Detail = detail ?? info.Detail, Since = progress < 0 ? 0 : info.Since != 0 ? info.Since : Environment.TickCount64,
+            Phase = info.QueueReason.Length > 0 ? JobPhase.Waiting : JobPhase.Running,
+            Progress = progress, Detail = detail ?? info.workerDetail, Since = progress < 0 ? 0 : info.Since != 0 ? info.Since : Environment.TickCount64,
         });
         /// <summary>Only the short line under its title changes (how far it is stays).</summary>
-        public void Say(string detail) => owner.Update(Id, info => info.Detail == detail ? info : info with { Detail = detail });
+        public void Say(string detail) => owner.Update(Id, info => info.workerDetail == detail ? info : info with { Detail = detail });
         /// <summary>It waits for its turn, and says why in its line ("영상을 보는 동안 쉬어요").</summary>
         public void Waiting(string detail) => owner.Update(Id, info => info with { Phase = JobPhase.Waiting, Progress = -1, Detail = detail, Since = 0 });
-        public void Done(string? detail = null) => owner.Finish(Id, info => info with { Phase = JobPhase.Done, Progress = 1, Detail = detail ?? info.Detail });
+        // Queue notifications can race with progress and completion. A pause masks the worker's last
+        // detail without erasing it or allowing late progress to resume a suspended job.
+        public void Schedule(long version, string waitReason) => owner.Update(Id, info =>
+            version <= info.QueueVersion ? info : info with {
+                QueueVersion = version, QueueReason = waitReason,
+                Phase = waitReason.Length > 0 ? JobPhase.Waiting : JobPhase.Running,
+            });
+        public void Done(string? detail = null) => owner.Finish(Id, info => info with { Phase = JobPhase.Done, Progress = 1, Detail = detail ?? info.workerDetail });
         public void Failed(string error) => owner.Finish(Id, info => info with { Phase = JobPhase.Failed, Error = error });
         public void Cancelled() => owner.Finish(Id, info => info with { Phase = JobPhase.Cancelled });
     }
@@ -109,14 +121,16 @@ public sealed class JobRegistry {
             if (ReferenceEquals(changed, job.Info)) return;
             jobs[id] = (changed, job.Stop);
         }
+        Updated?.Invoke(id);
         Changed?.Invoke();
     }
 
     void Finish(long id, Func<JobInfo, JobInfo> change) {
         lock (gate) {
             if (!jobs.TryGetValue(id, out var job) || !job.Info.IsOpen) return;
-            jobs[id] = (change(job.Info) with { EndedAt = Environment.TickCount64 }, job.Stop);
+            jobs[id] = (change(job.Info) with { EndedAt = Environment.TickCount64, QueueReason = "" }, job.Stop);
         }
+        Updated?.Invoke(id);
         Changed?.Invoke();
     }
 

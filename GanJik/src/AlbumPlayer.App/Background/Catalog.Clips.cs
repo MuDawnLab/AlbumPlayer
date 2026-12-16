@@ -184,7 +184,7 @@ public sealed partial class Catalog {
         return cover == null || !CanChangeClip(cover) ? Task.FromResult(ClipAnswer.Failed) : QueueClip(cover, seconds, null);
     }
 
-    Task<ClipAnswer> QueueClip(CoverRecord cover, double seconds, EditGuard.Hold? hold) {
+    Task<ClipAnswer> QueueClip(CoverRecord cover, double seconds, EditGuard.Hold? hold, bool kept = false) {
         // (1 to 10 whole seconds from the scene; a part the person chose is as long as it is.)
         seconds = cover.ClipFromMs == null ? AppSettings.ClipSeconds.Clamp((int)Math.Round(seconds)) : Math.Max(ShortestPart, seconds);
         long number;
@@ -195,7 +195,7 @@ public sealed partial class Catalog {
             var answer = ClipAnswer.Failed;
             try {
                 WriteWants();
-                (answer, string problem) = await MakeClip(cover.Id, seconds, number, hold, job).ConfigureAwait(false);
+                (answer, string problem) = await MakeClip(cover.Id, seconds, number, hold, job, kept).ConfigureAwait(false);
                 if (answer == ClipAnswer.Made) job.Done();
                 else if (answer == ClipAnswer.Stopped) job.Cancelled();
                 else job.Failed(answer == ClipAnswer.NoOriginal ? CoverTexts.ClipNoOriginal.Now : problem);
@@ -204,7 +204,7 @@ public sealed partial class Catalog {
             finally {
                 hold?.Dispose();
                 // (The program being closed, or finishing with its windows closed, leaves it on the list.)
-                if (!closed && !quiet && !leaving) {
+                if (answer == ClipAnswer.Made || !closed && !quiet && !leaving) {
                     bool mine;
                     lock (wantsGate) mine = wants.TryGetValue(cover.Id, out var now) && now.Number == number && wants.Remove(cover.Id);
                     if (mine) WriteWants();
@@ -219,12 +219,12 @@ public sealed partial class Catalog {
 
     bool Wanted(long coverId, long number) { lock (wantsGate) return wants.TryGetValue(coverId, out var now) && now.Number == number; }
 
-    async Task<(ClipAnswer, string)> MakeClip(long coverId, double seconds, long number, EditGuard.Hold? hold, JobRegistry.Handle job) {
+    async Task<(ClipAnswer, string)> MakeClip(long coverId, double seconds, long number, EditGuard.Hold? hold, JobRegistry.Handle job, bool kept = false) {
         EditGuard.Hold? own = null;
         // Nothing is held while it waits: the original may be moved or renamed meanwhile.
         hold?.Dispose();
         var entry = Line.Add(job, asked: false, Jobs.Find(job.Id)?.Title ?? "", () => model.Cover(coverId) is { } c ? OriginalOf(c) : null,
-            () => model.Cover(coverId) is not { } c || model.Item(c.ItemId) is not { } item || item.Place.VolumeId == StoredPath.NoVolume || model.Volumes.IsPluggedIn(item.Place.VolumeId));
+            () => model.Cover(coverId) is not { } c || model.Item(c.ItemId) is not { } item || item.Place.VolumeId == StoredPath.NoVolume || model.Volumes.IsPluggedIn(item.Place.VolumeId), kept: kept);
         try {
             while (true) {
                 // One at a time, behind what the person asked for; while a video plays it rests, as the settings say (MakeLine).
@@ -237,7 +237,7 @@ public sealed partial class Catalog {
                 string? source = OriginalOf(cover);
                 if (item == null || source == null) return (ClipAnswer.NoOriginal, "");
                 own?.Dispose();
-                own = Guard.Take(source, coverId, "cover");
+                own = Guard.Take(source, coverId, "cover", allowsCoverBin: true);
                 // A sleeping drive is woken in its own line; the making itself is not done there, or every other
                 // reading of that drive would wait until it is over.
                 if (!await Disk.Run(source, WorkRank.Behind, () => { SlowDiskSim.Touch(source); return File.Exists(source); }, job.Stop).ConfigureAwait(false))
@@ -424,7 +424,7 @@ public sealed partial class Catalog {
         }
         foreach (var (id, seconds) in left) {
             if (model.Cover(id) is not { } cover || model.Item(cover.ItemId) is not { } item) continue;
-            if (item.Place.VolumeId == StoredPath.NoVolume || model.Volumes.IsPluggedIn(item.Place.VolumeId)) _ = QueueClip(cover, seconds, null);
+            if (item.Place.VolumeId == StoredPath.NoVolume || model.Volumes.IsPluggedIn(item.Place.VolumeId)) _ = QueueClip(cover, seconds, null, kept: true);
         }
     }
 }

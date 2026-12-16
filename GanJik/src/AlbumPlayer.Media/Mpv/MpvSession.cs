@@ -18,6 +18,7 @@ public sealed class MpvSetup {
     /// <summary>For looking into a problem: every line mpv logs at this level ("v") goes here instead of only
     /// its errors to errors.txt. Called on the worker.</summary>
     public Action<string>? Log { get; init; }
+    public bool RequireOptions { get; init; }
     public string LogLevel { get; init; } = "error";
     /// <summary>Run on the worker before the player is made (what the player reads when it starts is put in place).</summary>
     public Action? Before { get; init; }
@@ -141,8 +142,17 @@ public sealed unsafe class MpvSession {
         if (setup.Window != 0) options.Add(new("wid", ((long)setup.Window).ToString(CultureInfo.InvariantCulture)));
         options.AddRange(Usual);
         options.AddRange(setup.Options);
+        int requiredStart = options.Count - setup.Options.Count;
+        int index = 0;
         foreach (var (name, value) in options) {
+            bool required = setup.RequireOptions && index++ >= requiredStart;
             int result = SetOption(name, value);
+            if (required && result < 0) {
+                problem = "Unsupported playback option: " + name;
+                mpv_terminate_destroy(handle);
+                handle = 0;
+                return false;
+            }
             // An option this build does not know is left out; the player still starts.
             if (result < 0) ErrorLog.Note("mpv option", name + "=" + value + ": " + ErrorText(result));
         }

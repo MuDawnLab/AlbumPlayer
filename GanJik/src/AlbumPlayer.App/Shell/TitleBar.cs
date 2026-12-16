@@ -15,14 +15,16 @@ namespace AlbumPlayer.App.Shell;
 /// The buttons never take the keyboard (like Windows' own), so shortcuts keep working after a click on them.
 /// </summary>
 public sealed class TitleBar : DockPanel {
-    readonly AppWindow window;
+    readonly Window window;
     readonly Button minimize, maximize, close;
     readonly Button? fullScreen;
     readonly TextBlock title;
 
     public const double BarHeight = 30;
 
-    public TitleBar(AppWindow window, bool canFullScreen) {
+    public TitleBar(AppWindow window, bool canFullScreen) : this((Window)window, canFullScreen) { }
+
+    internal TitleBar(Window window, bool canFullScreen = false) {
         this.window = window;
         Height = BarHeight;
         this[!BackgroundProperty] = this.GetResourceObservable("Paper").ToBinding();
@@ -30,12 +32,15 @@ public sealed class TitleBar : DockPanel {
         WindowDecorationProperties.SetElementRole(this, WindowDecorationsElementRole.TitleBar);
 
         close = Add(window.Close);
-        if (canFullScreen) fullScreen = Add(window.ToggleFullScreen);
-        maximize = Add(window.ToggleMaximize);
+        close.Classes.Add("close");
+        var app = window as AppWindow;
+        if (app != null && canFullScreen) fullScreen = Add(app.ToggleFullScreen);
+        maximize = Add(() => app?.ToggleMaximize());
+        maximize.IsVisible = app != null;
         minimize = Add(() => window.WindowState = WindowState.Minimized);
 
         title = new TextBlock {
-            FontSize = 12, Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
+            FontSize = 12.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis, IsHitTestVisible = false,
         };
         title[!TextBlock.TextProperty] = window[!Window.TitleProperty];
@@ -55,11 +60,63 @@ public sealed class TitleBar : DockPanel {
         }
         Children.Add(title);
         DoubleTapped += (_, e) => {
-            if (!window.CoversMonitor || e.Source is Button) return;
-            window.ToggleMaximize();
+            if (app?.CoversMonitor != true || e.Source is Button) return;
+            app.ToggleMaximize();
             e.Handled = true;
         };
         Tx.Follow(this, _ => Update());
+        if (app != null) app.SizeChanged += (_, _) => InvalidateArrange();
+    }
+
+    protected override Size ArrangeOverride(Size finalSize) {
+        // An outer scale transform may round its child up before zooming the controls.
+        // Dock the close button at the last whole pixel available before the transform.
+        if (window is AppWindow app && app.ClientSize.Width > 0 && app.ScaleNow > 0) {
+            var margin = app.ScaleRoot.Margin;
+            double available = (app.ClientSize.Width - margin.Left - margin.Right) / app.ScaleNow;
+            if (available > 0 && available < finalSize.Width) {
+                double width = Math.Floor(available * app.RenderScaling) / app.RenderScaling;
+                base.ArrangeOverride(new Size(width, finalSize.Height));
+                return finalSize;
+            }
+        }
+        return base.ArrangeOverride(finalSize);
+    }
+
+    internal void AddCommand(Button command) {
+        WindowDecorationProperties.SetElementRole(command, WindowDecorationsElementRole.User);
+        SetDock(command, Dock.Right);
+        Children.Insert(Children.Count - 1, command);
+    }
+
+    internal Button? ResultButton { get; private set; }
+    internal void ShowResult(string summary, string action, string tip, Action open) {
+        ClearResult();
+        var label = new TextBlock { Text = summary, FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis,
+            VerticalAlignment = VerticalAlignment.Center, FontWeight = FontWeight.SemiBold };
+        var link = new TextBlock { Text = "  › " + action, FontSize = 13, VerticalAlignment = VerticalAlignment.Center };
+        SetDock(link, Dock.Right);
+        var button = new Button { Content = new DockPanel { Children = { link, label } },
+            Focusable = false, MinWidth = 0, MinHeight = 0, Height = 26, Padding = new Thickness(9,0),
+            VerticalAlignment = VerticalAlignment.Center, Classes = { "plain", "chosen" } };
+        button.Click += (_, _) => open();
+        ToolTip.SetTip(button, tip);
+        Avalonia.Automation.AutomationProperties.SetName(button, summary + " " + action);
+        ResultButton = button;
+        AddCommand(button);
+        SizeChanged += FitResult;
+        FitResult();
+    }
+
+    void FitResult(object? sender = null, SizeChangedEventArgs? args = null) {
+        if (ResultButton != null) ResultButton.MaxWidth = Math.Max(0, Bounds.Width - 220);
+    }
+
+    internal void ClearResult() {
+        if (ResultButton == null) return;
+        SizeChanged -= FitResult;
+        Children.Remove(ResultButton);
+        ResultButton = null;
     }
 
     Button Add(Action action) {
@@ -100,11 +157,9 @@ public sealed class TitleBar : DockPanel {
         if (dark) {
             Background = new SolidColorBrush(Color.FromRgb(0x10, 0x12, 0x15));
             Classes.Add("darkbar");
-            close.Classes.Add("close");
         } else {
             this[!BackgroundProperty] = this.GetResourceObservable("Paper").ToBinding();
             Classes.Remove("darkbar");
-            close.Classes.Remove("close");
         }
         Shade();
     }
@@ -118,11 +173,13 @@ public sealed class TitleBar : DockPanel {
 
     /// <summary>The buttons' drawings and names for the window's state now.</summary>
     public void Update() {
-        bool full = window.IsFullScreen, max = window.IsMaximized;
+        var app = window as AppWindow;
+        bool full = app?.IsFullScreen == true, max = app?.IsMaximized == true;
+        maximize.IsVisible = app?.CanMaximize == true;
         // A maximized window that covers the whole monitor (see AppWindow) is placed as full screen underneath:
         // dragging its bar would drag that whole sheet about. The bar is no caption then; a double click on it
         // still restores the window, as on any maximized window.
-        WindowDecorationProperties.SetElementRole(this, window.CoversMonitor ? WindowDecorationsElementRole.User : WindowDecorationsElementRole.TitleBar);
+        WindowDecorationProperties.SetElementRole(this, app?.CoversMonitor == true ? WindowDecorationsElementRole.User : WindowDecorationsElementRole.TitleBar);
         Draw(close, Texts.Close, "M 2,2 L 11,11 M 11,2 L 2,11");
         Draw(minimize, Texts.Minimize, "M 1,8 L 12,8");
         Draw(maximize, max ? Texts.RestoreWindow : Texts.Maximize, max

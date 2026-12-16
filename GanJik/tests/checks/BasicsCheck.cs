@@ -142,7 +142,7 @@ public static class BasicsCheck {
         engine.HoldBarForChecks(false);
         window.OpenControlsForChecks(new PixelPoint(window.Position.X + 60, window.Position.Y + 40));
         await Task.Delay(600);
-        if (window.ControlsForChecks is { } menu) { await Snap(menu, "same-photo-controls"); menu.Close(); }
+        if (window.ControlsForChecks?.WindowForChecks is { } menu) { await Snap(menu, "same-photo-controls"); window.ControlsForChecks!.Close(); }
         var options = OptionsWindow.Open(null);
         Place(options, 1138, 663);
         await Settle(options, 400);
@@ -176,7 +176,7 @@ public static class BasicsCheck {
         engine.HoldBarForChecks(false);
         window.OpenControlsForChecks(new PixelPoint(window.Position.X + 60, window.Position.Y + 40));
         await Task.Delay(600);
-        if (window.ControlsForChecks is { } menu2) { await Snap(menu2, "same-video-controls"); menu2.Close(); }
+        if (window.ControlsForChecks?.WindowForChecks is { } menu2) { await Snap(menu2, "same-video-controls"); window.ControlsForChecks!.Close(); }
         window.Run("coverWindow");
         Check(await Until(() => window.Status.Cover != null && window.PaneForChecks.IsOn), "[썸네일 만들기(,)] opens the column");
         Check(window.Status.Paused, "and the video waits");

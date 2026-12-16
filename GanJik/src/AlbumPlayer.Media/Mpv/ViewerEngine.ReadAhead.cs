@@ -37,16 +37,14 @@ namespace AlbumPlayer.Media.Mpv;
 //
 // How far: what is read ahead takes memory, bytes a second × seconds (the file's size over its length gives the bytes a second). At most
 // a gibibyte and at most an eighth of the memory free now (so that little memory left makes it read less and the computer does not have
-// to put memory on the disk), shared by the large views that read ahead at once. Never less than one second, as before. demuxer-max-bytes
-// is raised above mpv's own 150 MiB only when the seconds need it, and put back with them.
+// to put memory on the disk), shared across all video views and both directions. The default sizes are requests, not guaranteed floors.
 //
 // Behind (②, '뒤로 돌릴 때를 위해 남겨 둘 시간', 60 seconds at first): mpv keeps no data that was already played for a file on
 // this computer (demuxer-seekable-cache=auto is yes only where the cache is on, i.e. for the network: options.rst,
 // demux.c update_opts "if (!in->seekable_cache) in->max_bytes_bw = 0"). With it set to yes, the read-ahead stays as
 // above (the cache is not turned on: update_opts keeps min_secs) and demuxer-max-back-bytes of what was played is
 // kept, so going back to a place just seen and a part or a short video going round are read from memory. The bytes
-// are the seconds × bytes a second, at least mpv's own 50 MiB, at most an eighth of the free memory (and a gibibyte)
-// shared by the large views. 0: as before (auto, mpv's 50 MiB).
+// are the seconds × bytes a second, requesting mpv's 50 MiB before sharing. 0: no backward reservation.
 //
 // Waking the drive (③, '오래 멈춘 영상 위에서 마우스를 움직이면 하드를 미리 깨우기'): once the video has stood still for half a minute
 // (paused, or at its end), the mouse moving over the view has the window wake its drive (ViewerHost.WakeDrive: one
@@ -61,7 +59,9 @@ public sealed partial class ViewerEngine {
     static int FreeShare => Math.Max(1, MathParams.Current.ReadAheadFreeShare);
 
     static readonly Lock aheadGate = new();
-    static readonly HashSet<ViewerEngine> aheadViews = [], liveViews = [];
+    static readonly HashSet<ViewerEngine> liveViews = [];
+    long allocationVersion;
+    double requestedSecs = FirstAheadSecs, demandWeight = 1;
     double aheadDemandBytes, backDemandBytes;
 
     double calmSince, aheadSecs = FirstAheadSecs, aheadLookAt;
@@ -101,20 +101,17 @@ public sealed partial class ViewerEngine {
         aheadLookAt = 0;
         pausedAhead = false;
         resumeAt = 0;
-        lock (aheadGate) aheadViews.Remove(this);
+        requestedSecs = FirstAheadSecs;
+        Rebalance(AheadPath() != null);
         if (aheadSecs != FirstAheadSecs) {
             aheadSecs = FirstAheadSecs;
             session.Set("demuxer-readahead-secs", FirstAheadSecs);
-        }
-        if (aheadBytes != MpvAheadBytes) {
-            aheadBytes = MpvAheadBytes;
-            session.Set("demuxer-max-bytes", MpvAheadBytes.ToString(Inv));
         }
     }
 
     /// <summary>The player has started: what is kept behind is set before the first file (worker).</summary>
     void AheadStarted() {
-        lock (aheadGate) liveViews.Add(this);
+
         session.Observe("paused-for-cache", "demuxer-cache-idle");
         BehindNow();
     }
@@ -216,7 +213,7 @@ public sealed partial class ViewerEngine {
         double preloadDue = CheckNextVideoPreload(now);
         static double Soonest(double a, double b) => a <= 0 ? b : b <= 0 ? a : Math.Min(a, b);
         if (!video || !(first || drive) || (paused && !drive)) {
-            if (calmSince > 0 || aheadSecs != FirstAheadSecs || aheadBytes != MpvAheadBytes || pausedAhead || resumeAt > 0) AheadBack();
+            if (calmSince > 0 || aheadSecs != FirstAheadSecs || pausedAhead || resumeAt > 0) AheadBack();
             pausedSince = 0;
             return preloadDue;
         }
@@ -257,7 +254,6 @@ public sealed partial class ViewerEngine {
         double want = first ? MostAheadSecs : FirstAheadSecs;
         if (drive) want = Math.Max(want, Learned());
         Ahead(want);
-        BehindNow();
         return Soonest(aheadLookAt, preloadDue);
     }
 
@@ -294,55 +290,83 @@ public sealed partial class ViewerEngine {
 
     double BytesPerSecond => fileBytes > 0 && durationMs > 0 ? fileBytes / (durationMs / 1000) : 0;
 
-    // Water-filling memory allocation across active viewer windows, weighted by drive risk and active-window focus boost.
-    long AllowedWaterFill(HashSet<ViewerEngine> poolViews, double myDemandBytes, bool forBack) {
-        long pool = Math.Min(MostBytes, FreeMemory.Bytes() / FreeShare);
-        if (pool <= 0) return 0;
-        var mp = MathParams.Current;
-        (double Burden, double Weight)[] demands;
-        int myIndex = -1;
-        lock (aheadGate) {
-            if (forBack) backDemandBytes = myDemandBytes;
-            else aheadDemandBytes = myDemandBytes;
-            int n = poolViews.Count;
-            if (n <= 1) return pool;
-            long maxClick = long.MinValue;
-            foreach (var v in poolViews) if (v.clickedAt > maxClick) maxClick = v.clickedAt;
-            demands = new (double, double)[n];
-            int idx = 0;
-            foreach (var v in poolViews) {
-                if (ReferenceEquals(v, this)) myIndex = idx;
-                double d = forBack ? v.backDemandBytes : v.aheadDemandBytes;
-                if (d <= 0) d = forBack ? MpvBackBytes : MpvAheadBytes;
-                double driveRisk = 1.0 + Math.Min(DriveWaits.AheadSecs(v.driveKey), MostLearnedSecs);
-                double focus = v.clickedAt == maxClick ? mp.ReadAheadFocusBoost : 1.0;
-                demands[idx] = (d, driveRisk * focus);
-                idx++;
-            }
+    // Split one budget between windows, then between the two directions of each window.
+    // Demand includes the normal cache sizes. Never reapply those floors after splitting.
+    internal static (long Ahead, long Back)[] CacheShares(long pool, (double Ahead, double Back, double Weight)[] requests) {
+        var demands = requests.Select(r => (r.Ahead + r.Back, r.Weight)).ToArray();
+        var shares = DrawPower.AllocateWaterFill(pool, demands);
+        var result = new (long, long)[requests.Length];
+        for (int i = 0; i < shares.Length; i++) {
+            var (ahead, back, _) = requests[i];
+            long total = (long)shares[i];
+            long forward = total > 0 ? (long)Math.Ceiling(total * (ahead / (ahead + back))) : 0;
+            result[i] = (forward, total - forward);
         }
-        if (myIndex < 0) return pool;
-        var alloc = DrawPower.AllocateWaterFill(pool, demands);
-        return (long)Math.Round(alloc[myIndex]);
+        return result;
     }
 
-    /// <summary>Reads this many seconds ahead, as many as the water-filled memory pool allows (worker).</summary>
-    void Ahead(double want) {
-        lock (aheadGate) aheadViews.Add(this);
+    void Rebalance(bool active) {
+        long pool = Math.Min(MostBytes, FreeMemory.Bytes() / FreeShare);
         double perSecond = BytesPerSecond;
-        double demand = perSecond > 0 ? Math.Max(MpvAheadBytes, want * perSecond * 1.5) : MpvAheadBytes;
-        long allowed = AllowedWaterFill(aheadViews, demand, forBack: false);
-        double secs = perSecond > 0 ? Math.Min(want, allowed / perSecond) : Math.Min(want, MostAheadSecs);
-        secs = Math.Round(Math.Max(FirstAheadSecs, secs), 1);
-        // (Bytes a second are the file's mean; a busy stretch takes more: half again of room. Never under mpv's own.)
-        long bytes = perSecond > 0 ? Math.Max(MpvAheadBytes, (long)Math.Min(allowed, secs * perSecond * 1.5)) : MpvAheadBytes;
-        if (bytes != aheadBytes) {
-            aheadBytes = bytes;
-            session.Set("demuxer-max-bytes", bytes.ToString(Inv));
+        double risk = 1 + Learned();
+        double focus = MathParams.Current.ReadAheadFocusBoost;
+        ViewerEngine[] views;
+        (long Ahead, long Back)[] shares;
+        long[] versions;
+        lock (aheadGate) {
+            if (active) {
+                liveViews.Add(this);
+                demandWeight = risk;
+                aheadDemandBytes = Math.Max(MpvAheadBytes, requestedSecs * perSecond * 1.5);
+                backDemandBytes = backSecsOn > 0 ? Math.Max(MpvBackBytes, backSecsOn * perSecond * 1.25) : 0;
+            } else {
+                allocationVersion++;
+                if (!liveViews.Remove(this)) return;
+            }
+            if (liveViews.Count == 0) return;
+            views = liveViews.ToArray();
+            long latest = views.Max(v => v.clickedAt);
+            shares = CacheShares(pool, views.Select(v => (v.aheadDemandBytes, v.backDemandBytes,
+                v.demandWeight * (v.clickedAt == latest ? focus : 1))).ToArray());
+            versions = views.Select(v => ++v.allocationVersion).ToArray();
         }
+        for (int i = 0; i < views.Length; i++) {
+            var view = views[i];
+            var (front, back) = shares[i];
+            long version = versions[i];
+            void Update() {
+                if (Volatile.Read(ref view.allocationVersion) != version) return;
+                view.ApplyShare(front, back);
+            }
+            if (view == this) Update();
+            else view.session.Post(Update);
+        }
+    }
+
+    void ApplyShare(long front, long back) {
+        // mpv needs a nonzero forward limit even if free memory could not be queried.
+        front = Math.Max(1, front);
+        if (front != aheadBytes) {
+            aheadBytes = front;
+            session.Set("demuxer-max-bytes", front.ToString(Inv));
+        }
+        if (back != backBytes) {
+            backBytes = back;
+            session.Set("demuxer-max-back-bytes", back.ToString(Inv));
+        }
+        if (pausedAhead && aheadSecs > FirstAheadSecs) return;
+        double rate = BytesPerSecond;
+        double secs = Math.Min(requestedSecs, rate > 0 ? front / rate : MostAheadSecs);
+        secs = Math.Round(Math.Max(FirstAheadSecs, secs), 1);
         if (Math.Abs(secs - aheadSecs) >= 0.5) {
             aheadSecs = secs;
             session.Set("demuxer-readahead-secs", secs);
         }
+    }
+
+    void Ahead(double want) {
+        requestedSecs = want;
+        Rebalance(true);
     }
 
     /// <summary>While the first read after a pause is waited for: where what was read ends, asked again until it moves on.</summary>
@@ -390,24 +414,9 @@ public sealed partial class ViewerEngine {
             bool was = backSecsOn > 0;
             backSecsOn = secs;
             if (secs > 0 != was) session.Set("demuxer-seekable-cache", secs > 0 ? "yes" : "auto");
-            if (secs <= 0) {
-                if (backBytes >= 0) { backBytes = -1; session.Set("demuxer-max-back-bytes", MpvBackBytes.ToString(Inv)); }
-                return;
-            }
         }
-        // (A moving picture or a GIF read by the program sets its own with the file; a photo has nothing to keep.)
-        if (secs <= 0 || AheadPath() == null) return;
-        double perSecond = BytesPerSecond;
-        double demand = perSecond > 0 ? Math.Max(MpvBackBytes, secs * perSecond * 1.25) : MpvBackBytes;
-        long allowed = AllowedWaterFill(liveViews, demand, forBack: true);
-        long bytes = Math.Min(allowed, (long)demand);
-        // (A mebibyte more or less is not worth telling mpv: the free memory moves all the time.)
-        if (backBytes < 0 || Math.Abs(bytes - backBytes) >= 1L << 20) {
-            backBytes = bytes;
-            session.Set("demuxer-max-back-bytes", bytes.ToString(Inv));
-        }
+        Rebalance(AheadPath() != null);
     }
 
-    /// <summary>The view closes: it reads ahead no more, and the others may have its share.</summary>
-    void AheadForget() { lock (aheadGate) { aheadViews.Remove(this); liveViews.Remove(this); } }
+    void AheadForget() => Rebalance(false);
 }

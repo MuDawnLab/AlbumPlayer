@@ -1,7 +1,7 @@
 # 앨범 플레이어 (Album Player)
 
 Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플레이어입니다.
-구형 기기, 다수의 외장하드 등의 특수한 환경에서도 쾌적하게 사용할 수 있습니다.
+영상 한 편에 여러 장면을 썸네일로 저장하고, 각 장면을 저장할 때 맞춘 밝기와 색으로 다시 볼 수 있습니다.
 
 기본적으로 오프라인으로 동작하며, 원할 때만 무료 로컬 AI 모델을 내려받거나 ChatGPT 구독·API 키를 연결해 편집, 자막 생성, 번역 등을 할 수 있습니다.
 
@@ -19,21 +19,88 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 
 ## MuDawn 소개
 
-원하는 기능이나 불편한 부분이 있으시다면, 앱 내에서 적고 보내기 버튼만 누르면 해결될 수 있습니다.
-
-다른 이용자에게 영향이 가지 않도록 옵션에 추가되므로 어떤 것이든 부담없이 요청할 수 있습니다. 기존에 있는 많은 옵션도 사용자분들께서 원해서 넣은 것입니다.
-
-불가능한 경우 업데이트 공지에 구체적인 이유를 기재합니다.
-만약 이메일 주소를 입력하신다면 그곳으로도 보내드립니다.
-
-모든 앱의 소스코드는 GitHub에서 볼 수 있습니다.
-활용된 계산식은 앱 안에서 볼 수 있으며, 수치도 조정할 수 있습니다.
+MuDawn은 두 가지 방향으로 앱을 만듭니다.<br>
+Store 판 : 검증된 기능, 안정성, UI·UX 완성도<br>
+GitHub 판 : 실험적 기능, 무료, 소스공개
 
 ## 기능
 
 각 줄 끝 괄호에 그 기능이 있는 곳을 적었습니다. '설정'은 F1로 여는 [설정 및 설명] 창입니다.
 
+### 보고 싶은 장면마다 썸네일 저장하기
+
+![세로 영상에서 한 칸짜리 썸네일 자리를 맞춰 저장하고, 오른쪽 썸네일 줄에서 확인하는 모습](docs/images/demo-thumbnail.webp)
+
+영상을 보다가 `/`를 누르면 지금 장면이 썸네일로 남습니다. 다른 장면에서 한 번 더 누르면 같은 영상에 두 번째 썸네일이 생깁니다. 아래쪽 [지금 화면 썸네일로 설정]을 눌러도 됩니다.
+
+![서핑 영상에서 3초와 4초에 각각 썸네일을 저장하는 모습](docs/images/scene-save.webp)
+
+처음 설정에서는 뷰어창을 닫으면 움직이는 미리보기를 만듭니다. 앨범에서 썸네일에 마우스를 올리면 그 장면부터 움직입니다.
+
+![앨범에서 첫 번째 썸네일에 마우스를 올려 이어지는 장면 미리 보기](docs/images/scene-hover.webp)
+
+앨범에서는 두 번 누르면 그 장면부터 재생합니다. 영상을 보는 중에는 오른쪽 썸네일을 한 번 누르면 됩니다. 아래 영상에서 4초 장면의 밝기는 0입니다. 3초 장면으로 돌아가면 저장해 둔 밝기 +18이 다시 적용됩니다.
+
+![오른쪽 썸네일을 눌러 재생 위치와 밝기를 함께 바꾸는 모습](docs/images/scene-return.webp)
+
+#### 썸네일 모양과 움직이는 구간 고르기
+
+여러 장면을 한 장에 담으려면 뷰어창에서 [썸네일 만들기] 또는 `.`을 누릅니다.
+
+![뷰어창에서 영상의 한 장면을 3칸 썸네일로 만드는 모습](docs/images/thumbnail-ko.webp)
+
+- 틀은 [1칸], [2칸], [3칸], [원본 그대로] 가운데 고르고, 앨범창에 보일 모습을 미리 봅니다. (썸네일 만들기 칸의 [모양], [내 바둑판에서는 이렇게 보여요])
+- 회전 막대를 끌거나 누르면 -180°부터 180°까지 0.1°씩 돌아가고, 막대 위에서 휠을 한 칸 굴리면 0.1° 돌아갑니다. 0.1°, 90° 버튼과 [각도 (-180–180)] 숫자 칸도 있습니다. (썸네일 만들기 칸의 [회전])
+- 썸네일에 넣은 색과 밝기 보정은 그 썸네일을 눌러 열 때 그대로 적용됩니다(처음 값 켬). 회전과 확대도 뷰어창에 적용할지는 따로 고릅니다. (설정 › 뷰어창)
+- 마우스를 올렸을 때 썸네일이 움직일 부분을 장면 띠에서 정합니다. (썸네일 만들기 칸 › [썸네일이 움직이는 구간 정하기])
+- 영상마다 1–4장(처음 값 1장)을 서로 다른 장면에서 오프라인으로 골라 썸네일로 만듭니다. 가장 자주 나오는 사람의 장면에 점수를 더 주며, 얼굴 기록에서 이름을 붙인 사람을 먼저 봅니다. (앨범창에서 영상이나 폴더 오른쪽 클릭 › [내용 파악 도와주는 자동 썸네일 만들기])
+- 지운 썸네일은 30일 안에 되살릴 수 있습니다. 썸네일을 만들고 지워도 원본 파일은 바뀌지 않습니다. (폴더의 빈 곳 오른쪽 클릭 › [썸네일 휴지통])
+- 썸네일을 JPG(긴 쪽 2,400 px)로, 움직이는 썸네일을 소리 없는 MP4로 복사하고, 틀 안 그림을 원래 화질 JPG 새 파일로 저장할 수 있습니다. (썸네일 오른쪽 클릭 › [썸네일 복사], [움직이는 썸네일 복사], [썸네일 새 파일로 저장(원본화질)])
+
+### 자막이 만들어지는 동안 영상 보기
+
+- 뷰어창의 자막 탐색기에서 [영상에서 자막 만들기 (AI)]를 누르면 처음부터 시작합니다. 기본값은 첫 10분을 먼저 받아쓰고 이후 15분씩 처리합니다. 앞부분을 번역하는 동안 다음 구간을 받아쓰므로 번역이 끝난 부분부터 볼 수 있습니다.
+- [설정 › 자막 만들기·번역]에서 [지금 보는 곳부터]를 고르면 그 지점부터 끝까지 만든 뒤 앞부분도 채웁니다. 원문을 남기거나 번역을 끌 수도 있습니다. 기본 AI와 자막 번역용 AI는 따로 고를 수 있습니다.
+- 여러 편은 앨범에서 영상이나 폴더를 오른쪽 클릭하고 [AI 작업하기]를 엽니다. 원문만 만들거나, 기존 자막만 한국어로 번역하거나, 두 작업을 함께 할 수 있습니다. 자막을 동시에 만들 영상 수는 기본 3편이며 1–20편까지 지정할 수 있습니다. 서비스 한도에 따라 차례로 진행할 수 있습니다.
+
+![AI 작업하기에서 원문만 만들 때와 한국어 번역까지 할 때의 서비스와 예상 비용](docs/images/subtitle-options.webp)
+
+- 음성 인식에는 소리만, 번역에는 자막과 번역 지시를 보냅니다. [영상별 비용과 길이]에서 시작 전에 예상액을 볼 수 있습니다. 예를 들어 음성 인식 서비스에 무료 잔액이 남아 있어도 다른 회사에 맡긴 번역에는 별도로 요금이 들 수 있습니다.
+- 예를 들어 입력 100만 토큰당 $0.30, 출력 100만 토큰당 $1.20인 요금제에서 입력 3만, 출력 2만 토큰을 쓰면 번역 비용은 $0.009 + $0.024 = $0.033입니다. 토큰은 AI가 글을 세는 단위입니다. 대사량과 요금제에 따라 달라지며 음성 인식 비용은 별도입니다.
+- 자막을 한국어나 영어로 번역하거나 오타와 줄바꿈을 다듬어 새 .srt 파일로 저장합니다. 영상은 보내지 않고 자막 글자만 보내며, 원본 자막은 덮어쓰지 않습니다. (자막 탐색기 › [AI 번역·다듬기])
+- Deepgram(nova-3, nova-2), Groq(whisper-large-v3-turbo), OpenAI Whisper(whisper-1), 직접 입력(whisper.cpp)으로 말소리에서 자막을 만듭니다. 조각마다 저장해 중간에 멈춰도 거기까지 남습니다. (자막 탐색기 › [영상에서 자막 만들기 (AI)])
+
+### 밝기와 색 보정
+
+![어두운 영상에서 밝기를 올리고 밝기 종류를 바꾸며 화면에서 바로 확인하는 모습](docs/images/demo-brightness.webp)
+
+![두 칸 넓이로 자른 썸네일에서 얼굴 둘레만 원형으로 밝게 하는 모습](docs/images/demo-local-brightness.webp)
+
+뷰어창에서 `5`를 누르면 오른쪽에 밝기 식이 열립니다. 아래는 같은 장면에서 종류를 바꿀 때마다 밝기를 0에서 +90까지 올린 모습입니다.
+
+**촛불** 아래쪽 그늘을 보면 [환하게]와 [어두운 곳 자세히 보기]의 차이가 보입니다.
+
+![촛불과 그 주변의 어두운 부분 비교](docs/images/curve-light.webp)
+
+**강과 산** 위쪽 하늘과 멀리 있는 산의 윤곽을 [환하게]와 [날림 없이]로 비교할 수 있습니다.
+
+![강 풍경의 밝은 부분 비교](docs/images/curve-river.webp)
+
+**파도** 검은 옷과 흰 물거품을 보면서 [환하게], [어두운 곳은 그대로], [뽀얗게]를 비교할 수 있습니다.
+
+![파도에서 밝기 세 종류 비교](docs/images/curve-surf.webp)
+
+- 밝기 종류는 [환하게], [어두운 곳 자세히 보기], [뽀얗게], [날림 없이], [어두운 곳은 그대로] 5가지입니다. W와 E로 어둡게, 밝게 합니다. (뷰어창 단축키)
+- 4 키를 누르면 밝기 종류 목록이 열립니다(처음 값). [차례로 바꾸기]로 바꾸고, 차례로 볼 종류만 골라 둘 수 있습니다. (설정 › 뷰어창 › 밝기·보정·4 키)
+- R과 T는 대비, Y와 U는 채도, I와 O는 색 온도입니다. Ctrl+R은 선명하게, =는 자동 보정, Q는 보정을 모두 원래대로 돌립니다. 키 한 번의 크기는 1–20(처음 값 3)입니다. (뷰어창 단축키)
+- [밝은 곳], [어두운 곳], [생동감]도 있습니다. 대비, 채도, 색 온도, 밝은 곳, 어두운 곳, 생동감은 -100부터 100까지, 선명하게는 0부터 100까지입니다. (보정 창, 썸네일 만들기 칸, 움짤 만들기의 [보정] › [더 보기])
+- 고른 곳만 따로 보정합니다. [사각형]나 [동그라미]로 최대 8곳까지 정할 수 있고 [가장자리 부드럽게]로 경계를 흐리게 합니다. (같은 [보정] 맨 위 [일부만])
+- 밝기 곡선을 바꿀 수 있습니다. (뷰어창에서 5 키 › [밝기 식 직접 고치기])
+- 지금 화면이나 썸네일의 보정을 복사해 다른 썸네일에 붙입니다. (썸네일 오른쪽 클릭 › [보정 복사], [보정 붙이기], 앨범창 Shift+C, Shift+V)
+
 ### 앨범창
+![앨범창에서 썸네일에 마우스를 올려 저장한 장면을 미리 보고, 누르면 저장한 보정 그대로 다시 여는 모습](docs/images/demo-album-hover.webp)
+
 ![폴더 트리에서 '꽃'과 '반려동물' 폴더를 함께 골라 한 화면에 모아 본 앨범창](docs/images/together-ko.webp)
 
 - 폴더 안 사진과 영상을 썸네일 칸으로 펼쳐 봅니다. 칸 크기는 [작은 칸] 88, [보통 칸] 120, [큰 칸] 164, [아주 큰 칸] 220 px 가운데 고르거나 60–480 px로 직접 넣을 수 있습니다. (앨범창 오른쪽 아래 [썸네일 크기])
@@ -48,27 +115,16 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - 잘라내기, 복사, 붙여넣기, 이름 바꾸기(F2), 휴지통으로 보내기(Delete), 방금 옮긴 것 되돌리기(Ctrl+Z)를 할 수 있고, Windows 공유 창으로 다른 앱에 보낼 수도 있습니다. (썸네일 오른쪽 클릭, [Windows 공유])
 - 설치 파일과 무설치 ZIP판은 처음 켤 때 탐색기 오른쪽 클릭 메뉴에 [앨범 플레이어로 열기]를 넣고, 사진과 영상의 [연결 프로그램] 목록에도 들어갑니다. 기본 앱은 바꾸지 않으며, 탐색기 메뉴는 끌 수 있습니다. (설정 › 화면·언어)
 
-### 썸네일 만들기
-![뷰어창에서 영상의 한 장면을 3칸 썸네일로 만드는 모습](docs/images/thumbnail-ko.webp)
-
-- 파일을 보관하는 이유가 보이는 장면을 골라 썸네일로 만듭니다. 한 파일에 여러 장을 둘 수 있습니다. (뷰어창 아래 줄 [썸네일 만들기], 썸네일 오른쪽 클릭 › [썸네일 하나 더 만들기])
-- `.` 키는 썸네일 만들기 칸을 열고, `/` 키는 지금 화면을 바로 썸네일로 만듭니다. (뷰어창 아래 줄 [지금 화면 썸네일로 설정])
-- 틀은 [1칸], [2칸], [3칸], [원본 그대로] 가운데 고르고, 앨범창에 보일 모습을 미리 봅니다. (썸네일 만들기 칸의 [모양], [내 바둑판에서는 이렇게 보여요])
-- 회전 막대를 끌거나 누르면 -180°부터 180°까지 0.1°씩 돌아가고, 막대 위에서 휠을 한 칸 굴리면 0.1° 돌아갑니다. 0.1°, 90° 버튼과 [각도 (-180 ~ 180)] 숫자 칸도 있습니다. (썸네일 만들기 칸의 [회전])
-- 썸네일에 넣은 색과 밝기 보정은 그 썸네일을 눌러 열 때 그대로 적용됩니다(처음 값 켬). 회전과 확대도 뷰어창에 적용할지는 따로 고릅니다. (설정 › 뷰어창)
-- 마우스를 올렸을 때 썸네일이 움직일 부분을 장면 띠에서 정합니다. (썸네일 만들기 칸 › [썸네일이 움직이는 구간 정하기])
-- 영상마다 1–4장(처음 값 1장)을 서로 다른 장면에서 오프라인으로 골라 썸네일로 만듭니다. 가장 자주 나오는 사람의 장면에 점수를 더 주며, 얼굴 기록에서 이름을 붙인 사람을 먼저 봅니다. (앨범창에서 영상이나 폴더 오른쪽 클릭 › [내용 파악 도와주는 자동 썸네일 만들기])
-- 지운 썸네일은 30일 안에 되살릴 수 있습니다. 썸네일을 만들고 지워도 원본 파일은 바뀌지 않습니다. (폴더의 빈 곳 오른쪽 클릭 › [썸네일 휴지통])
-- 썸네일을 JPG(긴 쪽 2,400 px)로, 움직이는 썸네일을 소리 없는 MP4로 복사하고, 틀 안 그림을 원래 화질 JPG 새 파일로 저장할 수 있습니다. (썸네일 오른쪽 클릭 › [썸네일 복사], [움직이는 썸네일 복사], [썸네일 새 파일로 저장(원본화질)])
-
 ### 뷰어창과 재생
 ![뷰어창에서 영상을 재생하고 오른쪽에 그 영상의 썸네일이 보이는 모습](docs/images/player-ko.webp)
 
+- 뷰어창에서 오른쪽 클릭 후 [재생 목록과 슬라이드쇼]에서 사진 한 장을 보여 줄 시간을 정할 수 있습니다. 영상은 끝까지 재생합니다. 여러 폴더에서 파일을 추가하고 끌어서 순서를 바꾼 뒤 이름을 붙여 저장할 수 있습니다.
+- [TV에 띄우기]를 누르면 전체 화면으로 바뀌고 Windows 연결 창이 열립니다. TV를 선택하면 다른 창을 포함해 화면 전체가 TV에 보입니다.
 - Space는 재생과 일시정지, K와 L은 이전 파일과 다음 파일입니다. D와 F는 한 장면씩 뒤로, 앞으로 갑니다. (뷰어창 단축키)
 - ←와 →는 5초, Ctrl+←와 Ctrl+→는 30초, Shift+←와 Shift+→는 60초, Ctrl+Alt+←와 Ctrl+Alt+→는 300초를 건너뜁니다. 건너뛰는 칸은 6–10개, 칸마다 0.1–3600초로 바꿀 수 있습니다. (설정 › 건너뛰기)
 - 재생 속도는 Z(원래 속도), X(느리게), C(빠르게), V(2배속)로 바꾸며 0.2–4배를 0.1씩 움직입니다. (뷰어창 단축키)
 - A와 S는 화면을 조금씩 돌리고(한 번에 10도, 1–45도), Alt+K는 오른쪽으로 90도 돌립니다. G를 누르고 선을 그으면 기울기를 맞춥니다. (뷰어창 단축키, 설정 › 뷰어창)
-- 모든 명령은 버튼으로도 있어서 키를 몰라도 마우스로 쓸 수 있습니다. (뷰어창 화면 오른쪽 클릭, 아래 줄 [⋯])
+- 뷰어창을 오른쪽 클릭하거나 아래 줄의 [⋯]을 누르면 자주 쓰는 기능과 단축키를 볼 수 있습니다. 설정에서 건너뛰기와 화면 이동을 비롯해 표시할 줄을 고를 수 있습니다.
 - 영상이 끝나면 [반복], [멈춤], [다음 파일](처음 값), [뷰어창 닫기] 가운데 하나를 합니다. 3분(0–60분)보다 짧은 영상은 움짤로 보고 처음 값으로 반복합니다. (설정 › 뷰어창)
 - Shift+, / Shift+. / Shift+/로 소리 싱크를 0.1초씩 당기고, 늦추고, 원래대로 돌립니다. 자막 싱크는 0.5초씩 맞춥니다. N은 목소리를 또렷하게 합니다. (뷰어창 단축키)
 - 자막 파일(.smi .sami .srt .ass .ssa .vtt)과 영상 안 자막을 보여 줍니다. 자막 탐색기에서 줄 목록을 보며 [고른 줄에 싱크 맞추기], [줄 고치기], [저장]을 할 수 있습니다. (뷰어창 화면 오른쪽 클릭 › [자막 탐색기 열기])
@@ -83,26 +139,24 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - 다른 프로그램이 바쁠 때 영상 재생을 먼저 챙기고(처음 값 켬), 메모리가 부족해지기 전에 재생 중인 영상을 보호합니다(처음 값 1024 MB). (설정 › 뷰어창)
 - 창 여러 개로 영상을 틀면 그래픽 카드 부담과 미리 읽기 메모리를 창마다 나눕니다.
 
-### 밝기와 색 보정
-![같은 장면을 밝기 0과 '어두운 곳 자세히 보기' +80으로 나란히 비교](docs/images/brightness-ko.webp)
+### 재생 목록과 슬라이드쇼
 
-- 밝기 종류는 [환하게], [어두운 곳 자세히 보기], [뽀얗게], [날림 없이], [어두운 곳은 그대로] 5가지입니다. W와 E로 어둡게, 밝게 합니다. (뷰어창 단축키)
-- 4 키를 누르면 밝기 종류 목록이 열립니다(처음 값). [차례로 바꾸기]로 바꾸고, 차례로 볼 종류만 골라 둘 수 있습니다. (설정 › 뷰어창 › 밝기·보정·4 키)
-- R과 T는 대비, Y와 U는 채도, I와 O는 색 온도입니다. Ctrl+R은 선명하게, =는 자동 보정, Q는 보정을 모두 원래대로 돌립니다. 키 한 번의 크기는 1–20(처음 값 3)입니다. (뷰어창 단축키)
-- [밝은 곳], [어두운 곳], [생동감]도 있습니다. 대비, 채도, 색 온도, 밝은 곳, 어두운 곳, 생동감은 -100부터 100까지, 선명하게는 0부터 100까지입니다. (보정 창, 썸네일 만들기 칸, 움짤 만들기의 [보정] › [더 보기])
-- 고른 곳만 따로 보정합니다. [네모]나 [동그라미]로 최대 8곳까지 정할 수 있고 [가장자리 부드럽게]로 경계를 흐리게 합니다. (같은 [보정] 맨 위 [일부만])
-- 밝기 곡선을 바꿀 수 있습니다. (뷰어창에서 5 키 › [밝기 식 직접 고치기])
-- 지금 화면이나 썸네일의 보정을 복사해 다른 썸네일에 붙입니다. (썸네일 오른쪽 클릭 › [보정 복사], [보정 붙이기], 앨범창 Shift+C, Shift+V)
+- [재생 목록과 슬라이드쇼]에서 [보는 파일 추가]나 [사진·영상 추가]를 누르고, 끌어서 순서를 바꾼 뒤 이름을 붙여 저장할 수 있습니다. 사진은 정한 시간 동안 보이고 영상은 끝까지 재생됩니다.
+- [설정 › HDR 영상 밝기]에서 밝은 곳의 무늬가 보이도록 밝기 곡선을 바꾸거나, 최대 밝기를 화면에 맞추거나 직접 지정할 수 있습니다. HDR 영상에만 적용됩니다.
 
 ### 동영상 구간 편집과 사진 자르기
 ![재생바에 구간을 표시한 뷰어창](docs/images/edit-ko.webp)
 
-- 시작과 끝에서 한 번씩 누르면 재생바에 구간이 표시되고, 그 구간을 반복해서 봅니다. (뷰어창 아래 줄 [구간 설정], `'` 키, 재생바 두 곳 오른쪽 클릭)
+- 아래 줄의 [구간]을 누르면 지금부터 영상 끝까지 선택됩니다. 재생바에서 양쪽 손잡이를 끌거나 시작과 끝 시간을 입력할 수 있습니다. `'` 키로 시작과 끝을 차례로 정할 수도 있습니다.
+- [빈 곳 찾기]로 무음, 검은 화면과 장면 전환을 찾아 재생바에 표시합니다. 기준은 설정에서 바꿀 수 있습니다.
 - 구간을 정하면 같은 줄에 [이 구간 버리기(\)]와 [이 구간만 새 파일로(])]가 나옵니다. 구간을 버린 뒤 원본은 처음 값으로 휴지통에 갑니다. (뷰어창 아래 줄)
-- 자르는 방식의 처음 값은 [화질 그대로 바로]입니다. [정확히 (다시 만듦, 오래 걸림)]으로 바꾸거나, 자른 뒤 [정확히 다시 만들기]를 누를 수 있습니다. (설정 › 새로 만든 파일 저장하기)
+- 자르는 방식의 처음 값은 [빠르고 정확하게]입니다. 고른 자리에서 딱 맞게 자르면서, 자른 자리 근처 몇 초만 원본과 같은 H.264·HEVC로 다시 만들고 나머지는 그대로 옮깁니다. 그렇게 자를 수 없는 영상은 [정확히]로 만들고 알림에 적습니다. [화질 그대로 바로]나 [정확히 (다시 만듦, 오래 걸림)]으로 바꿀 수 있습니다. (설정 › 새로 만든 파일 저장하기)
 - 여러 구간을 모은 뒤 [이어서 새 파일로] 하나로 만듭니다. 동영상 여러 개를 하나로 잇기도 합니다. (뷰어창 아래 줄 [이 구간 담기], 앨범창에서 동영상 2개 이상 고르고 오른쪽 클릭 › [동영상 이어 붙이기] 또는 J)
-- 영상 화면의 일부를 네모로 정해 [이 네모만 새 파일로] 저장합니다. (뷰어창 화면 오른쪽 클릭 › [네모 그리기])
-- 사진은 비율(자유, [원래 비율], 1:1, 4:5, 4:3, 16:9, 9:16, [지금 칸 모양])을 고른 뒤 P 키로 원본을 자르거나 [이 네모만 새 파일로] 저장합니다. 원본 자르기는 JPG와 PNG에서 됩니다. (뷰어창 아래 줄 [네모로 자르기])
+- 담은 구간을 [하나씩 따로 저장]하면 구간마다 새 파일(원래 이름_구간1, _구간2…)로 저장합니다. (담은 구간 목록 창)
+- 새 동영상의 [소리 고르게](처음 값 −16 LUFS)와 [잡음 줄이기](처음 값 12 dB)를 켤 수 있습니다. 둘 다 처음에는 꺼져 있고, 수치는 숫자로 바꿉니다. 움짤을 MP4로 만들 때도 쓰입니다. (설정 › 새로 만든 파일 저장하기, 담은 구간 목록 창, 움짤 만들기 창)
+- 뷰어에 켜 둔 자막(자막 파일, 영상 안 글자 자막)을 새 동영상 화면에 그려 넣을 수 있습니다. 처음 값은 끔이고, 화면을 모두 다시 만들어 MP4로 저장합니다. 블루레이·DVD처럼 그림으로 된 자막은 넣지 않습니다. (설정 › 새로 만든 파일 저장하기 › [자막 넣어 만들기])
+- 사진과 동영상은 [가장자리 자르기]에서 모서리와 변을 끌어 남길 부분을 정합니다. 비율과 픽셀 크기를 입력하거나 [검은 띠 맞추기]로 검은 가장자리를 찾을 수 있습니다.
+- [앱에서만]은 다음에 열 때도 적용됩니다. [복사본으로 저장]은 새 파일을 만들고 [원본 자르기]는 예전 파일을 휴지통으로 보냅니다. 원본 자르기는 JPG·PNG 사진과 동영상에서 지원합니다.
 - 가장 선명한 장면을 찾거나, 앞뒤 장면 3–25장(처음 값 7장)을 겹쳐 노이즈가 적은 사진 한 장으로 저장합니다. (뷰어창 화면 오른쪽 클릭 › [선명한 장면 뽑기 · 겹쳐 저장…], 썸네일 만들기 칸 [가장 선명한 장면])
 - 새 파일은 처음 값으로 원본 폴더의 하위 폴더에 저장하고, [그 파일 옆]으로 바꿀 수 있습니다. 새 파일로 남긴 뒤 원본은 처음 값으로 그대로 둡니다. (설정 › 새로 만든 파일 저장하기)
 
@@ -157,7 +211,7 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 
 - 여러 드라이브에 걸친 옮기기, 복사, 새 파일 만들기가 대기열 하나에 모입니다. 모두 또는 작업마다 일시정지할 수 있습니다. (대기열 창 [모두 일시정지], [일시정지])
 - 큰 옮기기 중간에 하드를 식힐 수 있습니다(처음 값 켬). 55도(40–75도)에서 쉬기 시작해 45도(30–65도)까지 식힌 뒤 이어 가고, 곧장 다시 시작할 수도 있습니다. (설정 › 대기열 › 하드 식히기, 대기열 창 [바로 이어서])
-- 새 파일을 언제 만들지 고를 수 있습니다. 처음 값은 뷰어창에서 영상을 닫은 뒤에 만들고, 직접 시작할 때만 만들게 할 수도 있습니다. (설정 › 대기열)
+- 새 파일을 언제 만들지 고를 수 있습니다. 처음 값은 뷰어창에서 영상을 닫은 뒤에 만들고, 직접 시작할 때만 만들게 할 수도 있습니다. (설정 › 대기열) 직접 시작하는 방식에서 [모두 시작]을 누르면 재생 중에는 천천히 만들고, 영상을 멈추거나 닫으면 제 속도로 만듭니다.
 - 재생하면서 만들 때 쓸 CPU(처음 값 5%, 1–100%)와, CPU 사용량이 넘으면 만들기를 잠시 멈출 기준(처음 값 70%, 10–100%)을 정합니다. (설정 › 대기열)
 
 ### 설정과 계산식
@@ -179,9 +233,12 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 - 연결할 수 있는 곳은 ChatGPT 구독 로그인(OpenAI 공식 'Sign in with ChatGPT'), Anthropic (Claude), OpenAI, Google Gemini, DeepSeek, Grok (xAI), OpenRouter, 직접 입력(OpenAI 호환, 로컬 Ollama 등)입니다. API 키는 Windows DPAPI로 암호화해 따로 둡니다. (설정 › AI 연결 (선택))
 - 조작법을 묻거나 말로 설정을 바꾸고, [제안 적용하기]로 반영합니다. (설정 › AI 연결 (선택) › [AI에게 바로 물어보기])
 - 연결하지 않아도 조작법, 설정, 지금 단축키를 정리한 글을 복사하거나 .md 파일로 저장해 평소 쓰는 AI에게 붙여 넣을 수 있습니다. (설정 › 처음 시작하기 › [내 AI에게 물어보기])
-- 자막을 한국어나 영어로 번역하거나 오타와 줄바꿈을 다듬어 새 .srt 파일로 저장합니다. 영상은 보내지 않고 자막 글자만 보내며, 원본 자막은 덮어쓰지 않습니다. (자막 탐색기 › [AI 번역·다듬기])
-- 자막 번역에 쓸 AI를 따로 고를 수 있습니다. 번역 전에 전체 자막을 훑어 인물, 호칭, 말투를 메모하고(처음 값 켬), 묶음마다 중간 저장합니다. (설정 › AI 연결 (선택))
-- Deepgram(nova-3, nova-2), Groq(whisper-large-v3-turbo), OpenAI Whisper(whisper-1), 직접 입력(whisper.cpp)으로 말소리에서 자막을 만듭니다. 조각마다 저장해 중간에 멈춰도 거기까지 남습니다. (자막 탐색기 › [영상에서 자막 만들기 (AI)])
+
+### 여러 파일에 AI 작업하기
+
+- 사진이나 영상을 오른쪽 클릭하고 [AI 작업하기]를 엽니다. 목록에서 원하는 작업을 고르거나 채팅으로 설명할 수 있습니다. [AI 대기열]에서 진행 상황을 확인합니다.
+- 내 PC에서는 바랜 사진 색 보정, 사진 2배 확대, 영상 사이에 장면을 채워 움직임을 부드럽게 하는 보간, 대화 소리 추출을 할 수 있습니다.
+
 - 무료 로컬 모델은 원할 때만 내려받습니다. Real-ESRGAN(MIT, 2배·4배, 약 43 MB)으로 화질을 높이고, LaMa ONNX(Apache 2.0, 약 198 MB)로 글자와 물체를 내 컴퓨터에서 지웁니다. 결과는 이름 끝에 `_업스케일`이나 `_지움`(동영상은 `_글자지움`)이 붙은 새 파일입니다. (뷰어창 화면 오른쪽 클릭 › [화질 높이기 (업스케일)], [글자·물체 지우기])
 - 동영상 글자 지우기는 주변 색으로 빠르게 채우기, 앞뒤 장면에서 배경 복원하기, 로컬 LaMa 모델, 외부 AI API 가운데 고릅니다. 앞의 세 가지는 무료이며 오프라인으로 합니다. (동영상을 보는 뷰어창 화면 오른쪽 클릭 › [글자·물체 지우기])
 - 외부 편집 API로 fal.ai, Replicate 또는 연결해 둔 OpenAI, Gemini 키를 쓸 수 있습니다. 보내기 전에 보낼 내용과 예상 비용을 먼저 보여 줍니다. (설정 › AI 연결 (선택) › 사진·영상 AI 편집 (선택))
@@ -193,7 +250,7 @@ Windows에서 사진과 영상을 관리·재생·편집하는 갤러리 겸 플
 
 ### 필요한 것
 - Windows 10(버전 2004) 이상, 64비트(x64)
-- 설치 파일(`AlbumPlayer-Setup.exe`) 약 149MB, 무설치 ZIP(`AlbumPlayer-Windows.zip`) 약 192MB, 설치·압축 해제 후 약 420MB (libmpv, FFmpeg, 얼굴 찾기 모델 포함)
+- 설치 파일(`AlbumPlayer-Setup.exe`) 약 150MB, 무설치 ZIP(`AlbumPlayer-Windows.zip`) 약 195MB, 설치·압축 해제 후 약 426MB (libmpv, FFmpeg, 얼굴 찾기 모델 포함)
 
 ### 방법 1: 설치 파일로 설치하기
 1. [AlbumPlayer-Setup.exe](https://github.com/MuDawnLab/AlbumPlayer/releases/latest/download/AlbumPlayer-Setup.exe)를 받아 실행합니다.
@@ -238,15 +295,9 @@ GitHub 배포판에는 유료 코드 서명이 없어 처음 실행할 때 Windo
 <details>
 <summary>개인정보 및 인터넷 사용 (개인정보처리방침)</summary>
 
-자세한 내용은 [개인정보처리방침](https://mudawnlab.com/privacy/)에서 확인할 수 있습니다.
+계정, 광고, 사용 기록 추적이 없으며, 기본 사용에서 사진·영상·파일 이름·폴더 경로·얼굴 정보는 이 컴퓨터 밖으로 나가지 않습니다. 인터넷은 새 버전 확인과 사용자가 누르거나 켜 둔 기능(의견 보내기, AI 모델 내려받기, 외부 AI 연결)에서만 사용합니다.
 
-- 계정, 광고, 사용 기록 추적이 없으며, 기본 사용에서 사진·영상·파일 이름·폴더 경로·얼굴 정보는 이 컴퓨터 밖으로 나가지 않습니다.
-- 인터넷은 사용자가 쓰거나 켜 둔 기능에서만 사용합니다.
-  - **새 버전 확인**: 켤 때마다 GitHub에서 최신 버전 번호만 확인합니다. 설정에서 끌 수 있습니다.
-  - **의견 보내기**: 글을 적고 [보내기]를 눌렀을 때만 입력한 내용(과 답장을 원해 적은 이메일)을 Google Forms로 보냅니다.
-  - **무료 로컬 AI 모델 내려받기**: 사용자가 직접 내려받기를 눌렀을 때만 공식 배포처(GitHub · Hugging Face)에서 모델 파일을 받습니다.
-  - **외부 AI 연결 · 자막 생성**: 사용자가 직접 연결해 실행할 때만 선택한 서버로 질문 글, 자막 텍스트, 영상 기술 정보 또는 음성(오디오)을 보냅니다.
-  - **외부 화질 높이기 · 글자 지우기 API**: 사용자가 외부 API를 선택해 실행할 때만 해당 사진 또는 짧은 영상 구간을 선택한 서버로 보냅니다.
+자세한 내용은 [PRIVACY.md](PRIVACY.md)에서 확인할 수 있습니다.
 
 </details>
 
@@ -301,7 +352,7 @@ powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Mode r2r
 # Album Player
 
 A gallery and player for organizing, playing, and editing photos and videos on Windows.
-It runs comfortably even in special setups such as older hardware or many external hard drives.
+Save several scenes from one video as thumbnails and return to each one with its own brightness and color settings.
 
 It runs offline by default. Only when you want to, you can download free local AI models or connect a ChatGPT subscription or API key for editing, subtitle generation, translation, and more.
 
@@ -317,21 +368,88 @@ You can download the installer or portable ZIP below and use it right away, or b
 
 ## About MuDawn
 
-If there is a feature you want or anything inconvenient, you can write it inside the app and press Send to have it addressed.
-
-New requests are added as options so they do not affect other users, so you can ask for anything without hesitation. Many of the existing options were added because users asked for them.
-
-If a request is not possible, the specific reason is written in the update notes.
-If you enter an email address, a reply will be sent there as well.
-
-The source code for all apps is available on GitHub.
-The formulas used in the app can be viewed inside the app, and their values can be adjusted.
+MuDawn builds apps along two tracks.<br>
+Store Edition: Verified features, stability, and UI/UX polish<br>
+GitHub Edition: Experimental features, free, and source-available
 
 ## Features
 
 The brackets at the end of each line say where the feature is. 'Settings' is the [Settings & Guide] window that F1 opens.
 
+### Save several scenes from one video
+
+![Framing a one-cell thumbnail on a portrait video, saving it, and checking it in the thumbnail strip on the right](docs/images/demo-thumbnail.webp)
+
+Press `/` or click [Set what shows as the thumbnail] while watching. Press it again at a different scene to add a second thumbnail. The short demonstrations below use the Korean interface.
+
+![Saving scenes at the three- and four-second marks](docs/images/scene-save.webp)
+
+By default, the app makes moving previews when you close the viewer. Hover over a thumbnail in the album to preview the action from that point.
+
+![Hovering over the first surfing thumbnail](docs/images/scene-hover.webp)
+
+Double-click in the album to play from the saved time. In the viewer, click a thumbnail on the right once. The second scene has brightness 0. Returning to the first restores its saved brightness of +18.
+
+![Switching between two saved times and brightness settings](docs/images/scene-return.webp)
+
+#### Choose the frame and preview interval
+
+To fit several scenes in one thumbnail, click [Make a thumbnail] or press `.` in the viewer.
+
+![Making a three-tile thumbnail from a scene in the viewer](docs/images/thumbnail-en.webp)
+
+- The frame can be [1 cell], [2 cells], [3 cells] or [Uncropped], with a preview of how it will look in the album window. (Thumbnail panel [Shape], [How it shows in your grid])
+- Drag or click the rotation bar to turn from -180° to 180° in 0.1° steps; one notch of the wheel on the bar turns 0.1°. There are also 0.1° and 90° buttons and an [Angle (-180 to 180)] box. (Thumbnail panel [Rotation])
+- Color and brightness adjustments made on a thumbnail are applied when you open the file from it (on by default). Whether rotation and zoom carry over to the viewer is set separately. (Settings › Viewer)
+- Choose on a strip of scenes what plays when the mouse rests on the thumbnail. (Thumbnail panel › [Set the part a thumbnail moves in])
+- 1–4 thumbnails per video (1 by default) are picked offline from different scenes. Scenes with the person who appears most score higher, with people named in your face records considered first. (Right-click videos or a folder in the album window › [Auto-create thumbnails to preview content])
+- Deleted thumbnails can be restored within 30 days. Making or deleting thumbnails never changes the original file. (Right-click an empty spot in a folder › [Thumbnail bin])
+- Copy a thumbnail as a JPG (2,400 px on the long side) or a moving thumbnail as an MP4 without sound, or save the framed picture as a full-quality JPG. (Right-click a thumbnail › [Copy the thumbnail], [Copy the moving thumbnail], [Save the thumbnail as a new file (original quality)])
+
+### Watch while subtitles are being made
+
+- Choose [Generate subtitles from video (AI)] in the subtitle explorer. By default, transcription starts at the beginning with the first 10 minutes, then continues in 15-minute sections. You can read the first translated lines while the app transcribes the next section.
+- To start where you are watching, change the starting point under Settings › Make & translate subtitles. The app fills in the earlier part after reaching the end. You can keep the original text, skip translation or choose a different AI for translation.
+- For several videos, right-click the files or a folder in the album and choose [AI tasks]. Transcribe, translate existing subtitles into Korean or do both. The default is three videos at once, adjustable from 1 to 20. Service limits may require processing one at a time.
+
+![Service and cost estimates for transcription alone and transcription with Korean translation](docs/images/subtitle-options.webp)
+
+- Transcription sends audio. Translation sends subtitle text and instructions. Review the estimate for each video before starting. Free transcription credit at one provider won’t cover translation by another.
+- For example, at $0.30 per million input tokens and $1.20 per million output tokens, 30,000 input and 20,000 output tokens cost $0.009 + $0.024 = $0.033. Tokens measure the amount of text. Rates and dialogue length vary. Transcription costs extra.
+- Subtitles can be translated into Korean or English, or have typos and line breaks fixed, and are saved as a new .srt. Only the subtitle text is sent, never the video, and the original subtitles are not overwritten. (Subtitle explorer › [AI translate · polish])
+- Subtitles are made from speech with Deepgram (nova-3, nova-2), Groq (whisper-large-v3-turbo), OpenAI Whisper (whisper-1) or a custom whisper.cpp server. Each chunk is saved as it is done, so stopping keeps what was made. (Subtitle explorer › [Generate subtitles from video (AI)])
+
+### Brightness and color
+
+![Raising brightness on a dark video and switching brightness types, seen live on screen](docs/images/demo-brightness.webp)
+
+![Brightening only an oval area around a face on a two-cell-wide thumbnail](docs/images/demo-local-brightness.webp)
+
+Press `5` in the viewer to see the curve on the right. Each example raises brightness from 0 to +90 on the same frame for each setting.
+
+**Candlelight.** Compare [Bright] and [See in the dark] in the shadows below the flame.
+
+![Shadow detail around the candle](docs/images/curve-light.webp)
+
+**River valley.** Watch the sky and distant ridges as the setting changes from [Bright] to [Keep highlights].
+
+![Highlight detail in the valley](docs/images/curve-river.webp)
+
+**Surf.** Compare the dark wetsuit and white foam with [Bright], [Keep shadows] and [Milky].
+
+![Three brightness settings on the same wave](docs/images/curve-surf.webp)
+
+- There are five brightness types: [Bright], [See in the dark], [Milky], [Keep highlights] and [Keep shadows]. W and E make the picture darker and brighter. (Viewer keys)
+- The 4 key opens the list of brightness types (the default). It can [Go to the next type] instead, through only the types you choose. (Settings › Viewer › Brightness, adjust & 4 key)
+- R and T change contrast, Y and U saturation, and I and O color temperature. Ctrl+R sharpens, = adjusts automatically, and Q resets all adjustments. Each key press moves 1–20 (3 by default). (Viewer keys)
+- [Bright areas], [Dark areas] and [Vibrance] are there too. Contrast, saturation, color temperature, bright areas, dark areas and vibrance go from -100 to 100, sharpness from 0 to 100. (The [Adjust] section of the adjust window, the thumbnail panel and Make a GIF › [More])
+- Adjust just the areas you choose: up to 8 [Box] or [Ellipse] areas, with [Soft edge] to blur the border. (Top of the same [Adjust] section › [Only a part])
+- The brightness curve can be changed. (5 key in the viewer › [Change the brightness formula yourself])
+- Copy the adjustments of the screen or a thumbnail and paste them onto other thumbnails. (Right-click a thumbnail › [Copy adjustments], [Paste adjustments]; Shift+C and Shift+V in the album window)
+
 ### Album window
+![Hovering over a thumbnail in the album window to preview saved scenes, then clicking to reopen one with its saved adjustments](docs/images/demo-album-hover.webp)
+
 ![The album window showing the Flowers and Pets folders together on one page, chosen in the folder tree](docs/images/together-en.webp)
 
 - Photos and videos in a folder are laid out as a grid of thumbnails. Pick [Small tiles] 88, [Medium tiles] 120, [Large tiles] 164 or [Extra large tiles] 220 px, or enter your own size from 60 to 480 px. (Album window, bottom right [Thumbnail size])
@@ -346,27 +464,16 @@ The brackets at the end of each line say where the feature is. 'Settings' is the
 - Cut, copy, paste, rename (F2), send to the Recycle Bin (Delete) and undo the last move (Ctrl+Z). Files can also go to other apps through the Windows share window. (Right-click a thumbnail, [Windows Share])
 - The installer and portable ZIP add [Open with Album Player] to File Explorer's right-click menu on first launch, and the app joins the [Open with] list for photos and videos. Your default apps are not changed, and the Explorer menu can be turned off. (Settings › Screen, language)
 
-### Making thumbnails
-![Making a three-tile thumbnail from a scene in the viewer](docs/images/thumbnail-en.webp)
-
-- Pick the scene that shows why you kept a file and make it the thumbnail. A file can have several. (Viewer bottom row [Make a thumbnail], right-click a thumbnail › [Make one more thumbnail])
-- `.` opens the thumbnail panel, and `/` makes what is on screen the thumbnail right away. (Viewer bottom row [Set what shows as the thumbnail])
-- The frame can be [1 cell], [2 cells], [3 cells] or [Uncropped], with a preview of how it will look in the album window. (Thumbnail panel [Shape], [How it shows in your grid])
-- Drag or click the rotation bar to turn from -180° to 180° in 0.1° steps; one notch of the wheel on the bar turns 0.1°. There are also 0.1° and 90° buttons and an [Angle (-180 to 180)] box. (Thumbnail panel [Rotation])
-- Color and brightness adjustments made on a thumbnail are applied when you open the file from it (on by default). Whether rotation and zoom carry over to the viewer is set separately. (Settings › Viewer)
-- Choose on a strip of scenes what plays when the mouse rests on the thumbnail. (Thumbnail panel › [Set the part a thumbnail moves in])
-- 1–4 thumbnails per video (1 by default) are picked offline from different scenes. Scenes with the person who appears most score higher, with people named in your face records considered first. (Right-click videos or a folder in the album window › [Auto-create thumbnails to preview content])
-- Deleted thumbnails can be restored within 30 days. Making or deleting thumbnails never changes the original file. (Right-click an empty spot in a folder › [Thumbnail bin])
-- Copy a thumbnail as a JPG (2,400 px on the long side) or a moving thumbnail as an MP4 without sound, or save the framed picture as a full-quality JPG. (Right-click a thumbnail › [Copy the thumbnail], [Copy the moving thumbnail], [Save the thumbnail as a new file (original quality)])
-
 ### Viewer and playback
 ![A video playing in the viewer, with its own thumbnails on the right](docs/images/player-en.webp)
 
+- Right-click in the viewer and choose [Playlists and slideshow] to set the display time per photo. Videos play to the end. You can add files from multiple folders, drag to reorder them and save the list by name.
+- [Show on TV] enters full screen and opens Windows Cast. Choosing a TV mirrors the whole screen, including other windows.
 - Space plays and pauses, K and L go to the previous and next file, and D and F step one frame back and forward. (Viewer keys)
 - ← and → skip 5 seconds, Ctrl+← and Ctrl+→ 30 seconds, Shift+← and Shift+→ 60 seconds, and Ctrl+Alt+← and Ctrl+Alt+→ 300 seconds. You can have 6–10 skips, each set from 0.1 to 3600 seconds. (Settings › Skipping)
 - Z (normal speed), X (slower), C (faster) and V (2×) change the speed from 0.2× to 4× in steps of 0.1. (Viewer keys)
 - A and S turn the picture a little (10° at a time, 1–45°), Alt+K turns it 90° to the right, and G lets you draw a line to straighten it. (Viewer keys, Settings › Viewer)
-- Every command is also a button, so the mouse alone is enough. (Right-click the viewer screen, [⋯] in the bottom row)
+- Right-click the viewer or click [⋯] in the bottom row to see common actions and their shortcuts. You can choose which rows to show, including skipping and panning, in Settings.
 - When a video ends, the viewer can [Loop], [Pause], go to the [Next file] (the default) or [Close the viewer]. Videos shorter than 3 minutes (0–60) count as GIFs and loop by default. (Settings › Viewer)
 - Shift+, / Shift+. / Shift+/ move the audio 0.1 seconds earlier, later or back to normal. Subtitle timing moves in 0.5-second steps. N makes voices clearer. (Viewer keys)
 - Subtitle files (.smi .sami .srt .ass .ssa .vtt) and subtitles inside the video are shown. The subtitle explorer lists the lines, with [Sync to the selected line], [Edit line] and [Save]. (Right-click the viewer screen › [Open the subtitle explorer])
@@ -381,26 +488,24 @@ The brackets at the end of each line say where the feature is. 'Settings' is the
 - Video playback comes first when other programs are busy (on by default), and the playing video is protected before memory runs short (1024 MB by default). (Settings › Viewer)
 - With videos playing in several windows, graphics load and read-ahead memory are shared out between the windows.
 
-### Brightness and color
-![The same scene at brightness 0 and with 'See in the dark' at +80, side by side](docs/images/brightness-en.webp)
+### Playlists and slideshows
 
-- There are five brightness types: [Bright], [See in the dark], [Milky], [Keep highlights] and [Keep shadows]. W and E make the picture darker and brighter. (Viewer keys)
-- The 4 key opens the list of brightness types (the default). It can [Go to the next type] instead, through only the types you choose. (Settings › Viewer › Brightness, adjust & 4 key)
-- R and T change contrast, Y and U saturation, and I and O color temperature. Ctrl+R sharpens, = adjusts automatically, and Q resets all adjustments. Each key press moves 1–20 (3 by default). (Viewer keys)
-- [Bright areas], [Dark areas] and [Vibrance] are there too. Contrast, saturation, color temperature, bright areas, dark areas and vibrance go from -100 to 100, sharpness from 0 to 100. (The [Adjust] section of the adjust window, the thumbnail panel and Make a GIF › [More])
-- Adjust just the areas you choose: up to 8 [Box] or [Ellipse] areas, with [Soft edge] to blur the border. (Top of the same [Adjust] section › [Only a part])
-- The brightness curve can be changed. (5 key in the viewer › [Change the brightness formula yourself])
-- Copy the adjustments of the screen or a thumbnail and paste them onto other thumbnails. (Right-click a thumbnail › [Copy adjustments], [Paste adjustments]; Shift+C and Shift+V in the album window)
+- Open [Playlists and slideshow], choose [Add current file] or [Add photos and videos], drag to reorder and save the list under a name. Choose how long each photo stays on screen. Videos play to the end.
+- Under HDR video brightness in Settings, adjust the curve to retain highlight detail. Use the display's peak brightness or enter a value manually. This applies only to HDR video.
 
 ### Video parts and photo cropping
 ![A part of a video marked on the playback bar in the viewer](docs/images/edit-en.webp)
 
-- Press once at the start and once at the end to mark a part on the playback bar; the part then repeats. (Viewer bottom row [Set a part], the `'` key, or right-click two spots on the playback bar)
+- Click [Selection] to select from the current position to the end. Drag the handles on the playback bar or enter start and end times. You can also press `'` at each end.
+- [Find gaps] marks silence, black frames and scene changes on the playback bar. Adjust thresholds in Settings.
 - Once a part is set, [Throw this part away (\)] and [Keep only this part as a new file (])] appear in the same row. After a part is thrown away, the original goes to the Recycle Bin by default. (Viewer bottom row)
-- Cutting starts as [Quality as is, right away]. You can switch to [Exactly (made again, takes long)], or press [Make it exactly] after a cut. (Settings › Saving new files)
+- Cutting starts as [Quick and exact]: it cuts right where you chose, makes again only a few seconds near each cut with the original's H.264 or HEVC, and copies the rest. A video that can't be cut that way is made [Exactly], and the notice says so. You can switch to [Quality as is, right away] or [Exactly (made again, takes long)]. (Settings › Saving new files)
 - Collect several parts and make them one file with [Join into a new file]. Several videos can be joined into one too. (Viewer bottom row [Add this part]; choose two or more videos in the album window and right-click › [Join the videos] or J)
-- Mark an area of the video with a box and save just that area with [Keep only this box as a new file]. (Right-click the viewer screen › [Draw a box])
-- For photos, choose a ratio (free, [As the photo], 1:1, 4:5, 4:3, 16:9, 9:16, [Cell shape]), then crop the original with P or save a copy with [Keep only this box as a new file]. Cropping the original works for JPG and PNG. (Viewer bottom row [Crop to a box])
+- [Save one by one] saves each added part as a new file of its own (the original name with _part1, _part2…). (The list of added parts)
+- New videos can have [Even sound] (−16 LUFS at first) and [Less noise] (12 dB at first) turned on. Both start off, and their numbers can be typed in. They also apply when a GIF is made as MP4. (Settings › Saving new files, the list of added parts, the Make a GIF window)
+- The subtitles turned on in the viewer (subtitle files and text subtitles inside the video) can be burned into the new video's picture. Off at first; every picture is made again and saved as MP4. Picture subtitles such as Blu-ray and DVD ones are not burned in. (Settings › Saving new files › [Burn subtitles into new videos])
+- With [Crop edges], drag the edges or corners of a photo or video, specify a ratio and pixel size, or use [Trim black bars] to detect dark borders.
+- [In app only] remembers the crop. [Save a copy] creates a new file. [Crop original] sends the previous file to the Recycle Bin and supports JPG and PNG photos and videos.
 - Find the sharpest frame, or stack 3–25 nearby frames (7 by default) into one photo with less noise. (Right-click the viewer screen › [Sharp frame & multi-frame stack…], thumbnail panel [Sharpest scene])
 - New files go to [A folder inside that folder] by default, or [Beside the file]. The original is kept as it is by default. (Settings › Saving new files)
 
@@ -455,7 +560,7 @@ The brackets at the end of each line say where the feature is. 'Settings' is the
 
 - Moves, copies and new files across several drives wait in one queue. Everything or each job can be paused. (Queue window [Pause all], [Pause])
 - Big moves can stop to let the drive cool (on by default): it rests at 55° (40–75°) until it cools to 45° (30–65°), then goes on. It can also start again at once. (Settings › Queue › Drive cooling, queue window [Resume now])
-- You can choose when new files are made. By default they are made after the video is closed in the viewer, and they can also wait until you start them yourself. (Settings › Queue)
+- You can choose when new files are made. By default they are made after the video is closed in the viewer, and they can also wait until you start them yourself. (Settings › Queue) In manual mode, [Start all] runs slowly during playback and returns to normal speed when paused or closed.
 - Set how much CPU making files may use while a video plays (5% by default, 1–100%) and the CPU use above which making pauses (70% by default, 10–100%). (Settings › Queue)
 
 ### Settings and formulas
@@ -477,9 +582,12 @@ The brackets at the end of each line say where the feature is. 'Settings' is the
 - You can connect a ChatGPT subscription sign-in (OpenAI's official 'Sign in with ChatGPT'), Anthropic (Claude), OpenAI, Google Gemini, DeepSeek, Grok (xAI), OpenRouter, or a custom OpenAI-compatible server such as local Ollama. API keys are encrypted with Windows DPAPI and kept apart. (Settings › AI connection (optional))
 - Ask how to do something or change settings in plain words, then apply them with [Apply suggestions]. (Settings › AI connection (optional) › [Ask AI directly])
 - Without connecting anything, a guide to the controls, settings and current shortcuts can be copied or saved as a .md file to paste into the AI you already use. (Settings › Getting started › [Ask my AI])
-- Subtitles can be translated into Korean or English, or have typos and line breaks fixed, and are saved as a new .srt. Only the subtitle text is sent, never the video, and the original subtitles are not overwritten. (Subtitle explorer › [AI translate · polish])
-- Subtitle translation can use its own AI. Before translating, the whole subtitle file is read for characters, forms of address and tone (on by default), and progress is saved batch by batch. (Settings › AI connection (optional))
-- Subtitles are made from speech with Deepgram (nova-3, nova-2), Groq (whisper-large-v3-turbo), OpenAI Whisper (whisper-1) or a custom whisper.cpp server. Each chunk is saved as it is done, so stopping keeps what was made. (Subtitle explorer › [Generate subtitles from video (AI)])
+
+### Run AI tasks on several files
+
+- Right-click photos or videos and open [AI tasks]. Choose a task or describe it in chat. Follow progress in the AI queue.
+- Local tasks include restoring faded colors, enlarging a photo 2×, interpolating frames for smoother motion and extracting dialogue.
+
 - Free local models are downloaded only when you want them: Real-ESRGAN (MIT, 2× and 4×, about 43 MB) raises quality, and LaMa ONNX (Apache 2.0, about 198 MB) erases text and objects, both on your own PC. Results are new files whose names end in `_upscale` or `_erased`. (Right-click the viewer screen › [Upscale photo / video], [Erase text or objects])
 - Text on videos can be erased by filling from surrounding colors, rebuilding the background from nearby frames, the local LaMa model, or an external AI API. The first three are free and offline. (Right-click the screen of a video in the viewer › [Erase text or objects])
 - External editing APIs can use fal.ai, Replicate, or your connected OpenAI or Gemini key. Before anything is sent, the app shows what will be sent and an estimated cost. (Settings › AI connection (optional) › Photo & video AI editing (optional))
@@ -491,7 +599,7 @@ The brackets at the end of each line say where the feature is. 'Settings' is the
 
 ### Requirements
 - Windows 10 (version 2004) or later, 64-bit (x64)
-- Installer (`AlbumPlayer-Setup.exe`) about 149 MB, portable ZIP (`AlbumPlayer-Windows.zip`) about 192 MB, about 420 MB after installation or extraction (includes libmpv, FFmpeg, and face search models)
+- Installer (`AlbumPlayer-Setup.exe`) about 150 MB, portable ZIP (`AlbumPlayer-Windows.zip`) about 195 MB, about 426 MB after installation or extraction (includes libmpv, FFmpeg, and face search models)
 
 ### Option 1: Install with the installer
 1. Download and run [AlbumPlayer-Setup.exe](https://github.com/MuDawnLab/AlbumPlayer/releases/latest/download/AlbumPlayer-Setup.exe).
@@ -536,15 +644,9 @@ Click [More info] and then click the [Run anyway] button that appears below. On 
 <details>
 <summary>Privacy &amp; Internet Use (Privacy Policy)</summary>
 
-Full details are available in the [Privacy Policy](https://mudawnlab.com/privacy/#en).
+No accounts, no ads, and no usage tracking. During normal use, photos, videos, file names, folder paths, and face data never leave your PC. The internet is used only for the update check and for features you press or turn on (feedback, AI model downloads, external AI connections).
 
-- No accounts, no ads, and no usage tracking. During normal use, photos, videos, file names, folder paths, and face data never leave your PC.
-- The internet is used only for features you trigger or leave enabled:
-  - **Update check**: Checks GitHub for the latest version number on startup. Can be disabled in settings.
-  - **Feedback**: Sends only what you write (and any optional email address you enter for a reply) to Google Forms when you click [Send].
-  - **Free local AI model download**: Downloads model files from their official sources (GitHub and Hugging Face) only when you explicitly click download.
-  - **External AI connection &amp; subtitle generation**: Sends prompt text, subtitle text, technical video metadata, or audio only to the server you connect and invoke.
-  - **External upscale &amp; erase APIs**: Sends the selected photo or short video clip only when you explicitly choose and run an external API.
+Full details are in [PRIVACY.md](PRIVACY.md#english).
 
 </details>
 

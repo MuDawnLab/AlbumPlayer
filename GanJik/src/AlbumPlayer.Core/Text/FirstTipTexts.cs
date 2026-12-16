@@ -43,9 +43,9 @@ public static class FirstTipTexts {
 
     public static readonly FirstTip ViewerCutPhoto = new(
         "viewerCutPhoto",
-        new("사진 네모로 자르기", "Crop photo to a box"),
-        new("네모 모서리를 끌어 남길 부분을 맞추고, 아래 줄에서 [이 네모만 새 파일로] 또는 [원본을 이 네모로 자르기]를 고르세요. 비율 버튼으로 9:16·1:1 등 원하는 비율도 맞출 수 있어요.",
-            "Drag the box edges to frame what to keep, then pick [Keep only this box as a new file] or [Crop the original to this box] below. Click the ratio button for presets like 9:16 or 1:1."));
+        new("사진 가장자리 자르기", "Crop photo edges"),
+        new("모서리나 변을 끌어 남길 부분을 맞추고, 아래 줄에서 [복사본으로 저장] 또는 [원본 자르기]를 고르세요. 비율 버튼으로 9:16·1:1 등 원하는 비율도 맞출 수 있어요.",
+            "Drag the box edges to frame what to keep, then pick [Save a copy] or [Crop original] below. Click the ratio button for presets like 9:16 or 1:1."));
 
     public static readonly FirstTip ViewerMoving = new(
         "viewerMoving",

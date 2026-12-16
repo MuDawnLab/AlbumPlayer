@@ -124,7 +124,7 @@ public sealed class VideoUpscaleWindow : AppWindow {
         rangePartBtn = Chip(VideoAiTexts.RangePart.Now, () => { useRange = true; SyncUi(); });
 
         double initStart = useRange ? Math.Clamp(initialStartMs!.Value / 1000.0, 0, durationSec) : 0;
-        double initEnd = useRange ? Math.Clamp(initialEndMs!.Value / 1000.0, initStart + 0.1, durationSec) : Math.Min(durationSec, 10.0);
+        double initEnd = useRange ? Math.Clamp(initialEndMs!.Value / 1000.0, initStart, durationSec) : Math.Min(durationSec, 10.0);
 
         startSecBox = NumBox(initStart);
         endSecBox = NumBox(initEnd);
@@ -394,6 +394,13 @@ public sealed class VideoUpscaleWindow : AppWindow {
         }), TaskScheduler.Default);
     }
 
+    internal void Resume(VideoPlan plan) {
+        selectedMethod = plan.ScaleMethod!.Value;
+        selectedScale = plan.Scale;
+        selectedModel = plan.Model;
+        useRange = plan.StartSec != null || plan.EndSec != null;
+        SyncUi();
+    }
     void SyncUi() {
         rangeWholeBtn.Classes.Set("chosen", !useRange);
         rangePartBtn.Classes.Set("chosen", useRange);
@@ -440,17 +447,13 @@ public sealed class VideoUpscaleWindow : AppWindow {
 
     (double Start, double End, bool Valid) ReadEffectiveRange() {
         if (!useRange) return (0, durationSec, true);
-        double s = ParseDouble(startSecBox.Text, 0);
-        double e = ParseDouble(endSecBox.Text, durationSec);
-        s = Math.Clamp(s, 0, durationSec);
-        e = Math.Clamp(e, 0, durationSec);
-        return (s, e, e > s + 0.05);
+        return CutRules.VideoRangeSeconds(durationSec, ParseDouble(startSecBox.Text, double.NaN), ParseDouble(endSecBox.Text, double.NaN));
     }
 
     void UpdateDynamicEstimates() {
         if (apiConfirmCard != null) apiConfirmCard.IsVisible = false;
         var (s, e, valid) = ReadEffectiveRange();
-        double clipSec = valid ? Math.Max(0.1, e - s) : 0;
+        double clipSec = valid ? e - s : 0;
         rangeSummaryText.Text = valid
             ? VideoAiTexts.RangeSummary.Format(TimeText.Length(clipSec * 1000))
             : VideoAiTexts.InvalidRange.Now;
@@ -560,9 +563,9 @@ public sealed class VideoUpscaleWindow : AppWindow {
 
         // External API: show what will be sent, where, and the estimated cost, and wait for a second click.
         if (apiCfg != null && !apiConfirmed) {
-            var (sizeStr, costStr, provName) = ApiEstimate(apiCfg, Math.Max(0.1, e - s), ready: true);
+            var (sizeStr, costStr, provName) = ApiEstimate(apiCfg, (e - s), ready: true);
             apiConfirmCostText!.Text = PhotoAiTexts.ConfirmCost.Format(costStr);
-            apiConfirmTransferText!.Text = VideoAiTexts.ConfirmTransfer.Format(TimeText.Length(Math.Max(0.1, e - s) * 1000), sizeStr, provName);
+            apiConfirmTransferText!.Text = VideoAiTexts.ConfirmTransfer.Format(TimeText.Length((e - s) * 1000), sizeStr, provName);
             errorText.IsVisible = false;
             apiConfirmCard!.IsVisible = true;
             return;
@@ -625,7 +628,7 @@ public sealed class VideoUpscaleWindow : AppWindow {
         MinHeight = 26,
         Padding = new Thickness(6, 2),
         VerticalAlignment = VerticalAlignment.Center,
-        Text = initial.ToString("0.0", CultureInfo.InvariantCulture),
+        Text = initial.ToString("0.0#####", CultureInfo.InvariantCulture),
     };
 
     static Button Chip(string text, Action onClick) {

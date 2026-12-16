@@ -113,6 +113,8 @@ public static class Commands {
     public static readonly CommandDef VolumeDown = A("volumeDown", "볼륨 내리기", "Volume down", KeyCode.Down, CommandGroup.Sound);
     public static readonly CommandDef Mute = Once("mute", "소리 끄기 / 켜기", "Sound off / on", KeyCode.M, CommandGroup.Sound);
     public static readonly CommandDef ClearVoice = Once("clearVoice", "목소리 또렷하게 켜기 / 끄기", "Clear voice on / off", KeyCode.N, CommandGroup.Sound);
+    public static readonly CommandDef SubtitlesShow = WasNone(M("subtitlesShow", "자막 켜기 / 끄기", "Toggle subtitles", KeyMods.Alt, KeyCode.S, CommandGroup.Subtitles, once: true));
+    public static readonly CommandDef GenerateSubtitles = WasNone(M("aiGenerateSubtitles", "자막 만들기 (AI)", "Generate subtitles (AI)", KeyMods.Ctrl | KeyMods.Shift, KeyCode.S, CommandGroup.Subtitles, once: true));
     public static readonly CommandDef SubEarlier = A("subEarlier", "자막 0.5초 빠르게", "Subtitles 0.5 s earlier", KeyCode.None, CommandGroup.Subtitles);
     public static readonly CommandDef SubLater = A("subLater", "자막 0.5초 느리게", "Subtitles 0.5 s later", KeyCode.None, CommandGroup.Subtitles);
     public static readonly CommandDef SubReset = Once("subReset", "자막 싱크 원래대로", "Subtitle timing back to normal", KeyCode.None, CommandGroup.Subtitles);
@@ -157,7 +159,7 @@ public static class Commands {
         Skip6forward, Skip7back, Skip7forward, Skip8back, Skip8forward, Skip9back, Skip9forward, Skip10back, Skip10forward, SceneBack, SceneForward,
         BrightnessReset, Darker, Brighter, ContrastDown, ContrastUp, SaturationDown, SaturationUp, Cooler, Warmer, Sharpen, AutoAdjust,
         BrightnessStyle, LightFormula, CopyLook, SpeedReset, Slower, Faster, Double, TurnLeft, TurnRight, Turn90, Turn90left, LevelLine, ZoomIn, ZoomOut, ZoomReset,
-        PanLeft, PanRight, PanUp, PanDown, PanReset, VolumeUp, VolumeDown, Mute, ClearVoice, SubEarlier, SubLater, SubReset, AudioEarlier,
+        PanLeft, PanRight, PanUp, PanDown, PanReset, VolumeUp, VolumeDown, Mute, ClearVoice, SubtitlesShow, GenerateSubtitles, SubEarlier, SubLater, SubReset, AudioEarlier,
         AudioLater, AudioReset, SaveJpg, CoverWindow, MakeCover, PartStart, PartEnd, PartCycle, PartClear, SaveGif, MovingWindow, CutPart, RemovePart, CutOriginal, PhotoUpscale, PhotoErase, Info, OnTop,
         FullScreen, Close, ReportProblem, Recycle,
     ];

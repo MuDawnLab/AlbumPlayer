@@ -21,6 +21,9 @@ public sealed partial class ViewerEngine {
     /// when the new file took the original's place (its [Undo] and Ctrl+Z put it back).</summary>
     public event Action<CutShot>? DiscardAsked;
 
+    // An unidentifiable file must never pass a later comparison with a real file.
+    FileFacts SeenForEdit => openedFile is { IsCompletedSuccessfully: true, Result: { } seen } ? seen : new(-1, 0, 0, 0);
+
     bool VideoOnScreen => index < items.Count && coverShown == null && Motion && FileKinds.IsVideo(items[index].Path);
 
     // The two buttons are in the bottom row from the moment a part is begun on a video shown as itself.
@@ -54,10 +57,11 @@ public sealed partial class ViewerEngine {
         cutting++;
         editing = true;
         ShowWork();
-        Note(CutTexts.DiscardBegun.Now);
+        var burn = BurnNow();
+        Note(CutTexts.DiscardBegun.Now + BurnWords(burn));
         dirty = true;
         Publish();
-        DiscardAsked(new CutShot(items[index].Path, part.AsPart!.Value));
+        DiscardAsked(new CutShot(items[index].Path, part.AsPart!.Value, burn, SeenForEdit));
     }
 
     bool EditableNow([NotNullWhen(true)] out ViewerItem? item) {
@@ -69,14 +73,15 @@ public sealed partial class ViewerEngine {
     }
 
     // Exports the selected crop box of a video into a new file, applying the active clip range as well when set.
-    void CutBox() {
+    void CutBox(bool? replace = null) {
         if (!EditableNow(out var item)) return;
         var box = area.Available ? enlargedArea ?? area.Area : null;
         if (box == null) { Note(PhotoCutTexts.NoBox.Now); return; }
         if (area.Editing) area.StopEditing(AreaViewNow);
-        var within = part.AsPart;
+        var within = replace.HasValue ? null : part.AsPart;
         if (EditRules.Kept([], durationMs, within).Count == 0) { Note(EditTexts.NothingLeft.Now); return; }
-        AskEdit(new EditShot(item.Path, new VideoEdit { Removed = [], Within = within, Crop = box.Crop, Turn = box.Turn }), EditTexts.BoxBegun.Now);
+        var burn = BurnNow();
+        AskEdit(new EditShot(item.Path, new VideoEdit { Removed = [], Within = within, Crop = box.Crop, Turn = box.Turn, Burn = burn }, replace), EditTexts.BoxBegun.Now + BurnWords(burn));
     }
 
     /// <summary>One more was begun from here another way ([Make it exactly]); answered with <see cref="CutEnded"/> (any thread).</summary>
@@ -101,7 +106,12 @@ public sealed partial class ViewerEngine {
         Publish();
     }
 
-    void JoinPickedNow() {
+    void JoinPickedNow() => TakePicked(oneByOne: false);
+
+    internal void PickPartForChecks() => session.Post(PickPart);
+
+    // The picked parts (and the part set now, when it has both ends) go to be joined into one new file, or saved one by one.
+    void TakePicked(bool oneByOne) {
         if (!EditableNow(out var item)) return;
         var list = new List<Part>(pickedParts);
         bool includeCurrent = PartReady && part.AsPart is { } currentPart;
@@ -113,8 +123,13 @@ public sealed partial class ViewerEngine {
             ApplyPartLoop(false);
             partSent = null;
         }
-        AskEdit(new EditShot(item.Path, new VideoEdit { Kept = list }), EditTexts.PickedBegun.Format(list.Count));
+        var burn = BurnNow();
+        AskEdit(new EditShot(item.Path, new VideoEdit { Kept = list, OneByOne = oneByOne, Burn = burn }),
+            (oneByOne ? EditTexts.SplitBegun : EditTexts.PickedBegun).Format(list.Count) + BurnWords(burn));
     }
+
+    /// <summary>Saves each picked part (plus the current complete part, if any) as a new video file of its own (any thread).</summary>
+    public void SplitPickedParts() => session.Post(() => TakePicked(oneByOne: true));
 
     /// <summary>Joins the picked parts (plus the current complete part, if any) into one new video file (any thread).</summary>
     public void JoinPickedParts() => session.Post(JoinPickedNow);
@@ -161,7 +176,7 @@ public sealed partial class ViewerEngine {
         Note(words);
         dirty = true;
         Publish();
-        EditAsked!(shot);
+        EditAsked!(shot with { Edit = shot.Edit with { Seen = SeenForEdit } });
     }
 
     /// <summary>
@@ -169,9 +184,13 @@ public sealed partial class ViewerEngine {
     /// has another ending), or put back (any thread; before the file is taken back). The list follows the path, and the file on screen
     /// opens where it was, moved by <paramref name="map"/> (the old video's times in the new one); its part goes (it was thrown away).
     /// </summary>
-    public void FileReplaced(string old, string now, Func<double, double>? map) => session.Post(() => {
-        if (!PathText.Same(old, now) && items.Any(i => PathText.Same(i.Path, old)))
-            items = items.Select(i => PathText.Same(i.Path, old) ? i with { Path = now, Name = PathText.NameOf(now) } : i).ToList();
+    public void FileReplaced(string old, string now, Func<double, double>? map, FileFacts? facts = null) => session.Post(() => {
+        // Only a successful replacement can rebind the original file, even when the name stayed the same.
+        if (items.Any(i => PathText.Same(i.Path, old)))
+            items = items.Select(i => PathText.Same(i.Path, old) ? i with {
+                Path = now, Name = PathText.NameOf(now), Size = facts?.Size ?? i.Size, Seen = facts,
+                PlaylistOriginal = i.PlaylistOriginal != null ? facts : null
+            } : i).ToList();
         if (index >= items.Count || !PathText.Same(items[index].Path, now)) return;
         if (letGo && map != null && letGoAt > 0) letGoAt = Math.Max(0, map(letGoAt));
         part.Clear();

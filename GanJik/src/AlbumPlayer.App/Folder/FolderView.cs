@@ -65,6 +65,14 @@ public sealed class FolderView {
     // The files looked at, as they were when the page of them was gone to or read again: the page does not move under the person
     // while they look at its files.
     IReadOnlyList<ViewedRecord> recentShown = [];
+    // When each file was last viewed, as it was when the page was loaded or sorted again (the order stays while the person looks).
+    IReadOnlyDictionary<string, long> viewedAt = new Dictionary<string, long>();
+    void TakeViewed() {
+        var at = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase);
+        foreach (var record in catalog.Watched.Viewed)
+            if (!at.TryGetValue(record.Path, out var seen) || record.ViewedUtc > seen) at[record.Path] = record.ViewedUtc;
+        viewedAt = at;
+    }
     public PlaceHistory History { get; } = new();
     public ViewQuery Query { get; private set; } = ViewQuery.Plain;
     public ViewResult Result { get; private set; } = ViewResult.Empty;
@@ -78,10 +86,12 @@ public sealed class FolderView {
     public bool IsCrossFolderSearch => Query.Search.Trim().Length > 0 && Query.Scope != SearchScope.CurrentFolder;
     /// <summary>True when Whole PC search fell back to remembered folders because Everything was not running.</summary>
     public bool WholePcFallback { get; private set; }
+    public bool WholePcTruncated => wholePcResult?.Truncated == true && !WholePcSearching && Query.Scope == SearchScope.WholePc;
     /// <summary>True while an asynchronous Everything query for Whole PC search is in flight.</summary>
     public bool WholePcSearching { get; private set; }
     /// <summary>True while the newest request is still being worked out.</summary>
     public bool Busy => asked != shown || WholePcSearching;
+    public bool CheckingTracks { get; private set; }
 
     /// <summary>The tiles changed. True: the page is a new one and starts from the top (or from the tile given).</summary>
     public event Action<bool, string?>? Changed;
@@ -90,10 +100,15 @@ public sealed class FolderView {
     public FolderView(Catalog catalog) {
         this.catalog = catalog;
         catalog.ListingsChanged += ListingsChanged;
+        catalog.SubtitleLinkChanged += SubtitleLinkChanged;
         catalog.ModelChanged += ModelChanged;
         catalog.ComputerChanged += ComputerChanged;
         catalog.GoingChanged += GoingChanged;
         catalog.Similar.GroupsChanged += SimilarChanged;
+    }
+
+    void SubtitleLinkChanged() {
+        if (Query.NeedsSubtitles) Rebuild();
     }
 
     // The similar-photo groups changed. During a search the tiles stay as they are (nothing jumps under the person);
@@ -121,6 +136,7 @@ public sealed class FolderView {
 
     public void Close() {
         catalog.ListingsChanged -= ListingsChanged;
+        catalog.SubtitleLinkChanged -= SubtitleLinkChanged;
         catalog.ModelChanged -= ModelChanged;
         catalog.ComputerChanged -= ComputerChanged;
         catalog.GoingChanged -= GoingChanged;
@@ -238,6 +254,13 @@ public sealed class FolderView {
 
     /// <summary>This file is being given another name: its tile stays where it is, under its new one, until the page is
     /// loaded again (the old app's RenameOriginal).</summary>
+    public void RenamingTogether(IReadOnlyList<(string From, string To)> plan) {
+        var next = new Dictionary<string, string>(namesBefore, StringComparer.OrdinalIgnoreCase);
+        foreach (var pair in plan) next.Remove(pair.From);
+        foreach (var pair in plan) next[pair.To] = namesBefore.GetValueOrDefault(pair.From, PathText.NameOf(pair.From));
+        namesBefore = next;
+    }
+
     public void Renaming(string from, string to) {
         if (PathText.Same(from, to)) return;
         var next = new Dictionary<string, string>(namesBefore, StringComparer.OrdinalIgnoreCase);
@@ -282,6 +305,7 @@ public sealed class FolderView {
         Query = Query with { Formats = fresh ? Query.Formats : visit.Formats, Search = fresh ? Query.Search : visit.Search, Filter = FilterAt(Place) };
         // A page that was left shuffled comes back with its shuffle, one left sorted sorted.
         if (!fresh && ShuffleOf?.Invoke(Place) is { } seed) Query = Query with { ShuffleSeed = seed == 0 ? null : seed };
+        TakeViewed();
         if (Place.Kind == PlaceKind.Recent) {
             recentShown = catalog.Watched.Viewed;
             if (!fresh) RecentOrder = true;
@@ -360,6 +384,15 @@ public sealed class FolderView {
     /// <summary>The page that is coming starts from its top because the person asked for another order, filter or search in this place.</summary>
     public bool TopAsked { get; private set; }
 
+    /// <summary>Sort by the current names, including files renamed while this page was open.</summary>
+    public void SortAgain() {
+        namesBefore = new(StringComparer.OrdinalIgnoreCase);
+        TakeViewed();
+        TopAsked = wantTop = true;
+        wantTile = null;
+        Rebuild();
+    }
+
     /// <param name="keep">The tile at the top of what is on screen: it stays there if it is still among the tiles. Null: from the top.</param>
     /// <param name="byPerson">False when the program chose it (the place it has just gone to for the person is to be shown so).</param>
     public void SetQuery(ViewQuery query, string? keep = null, bool byPerson = true) {
@@ -368,6 +401,7 @@ public sealed class FolderView {
         if (query == Query) return;
         if (query.Filter != Query.Filter) uncoveredSince = Clock.NowUtc();
         if (query.ShuffleSeed != Query.ShuffleSeed) arrivals = new ShuffleArrivals(Clock.NowUtc());
+        if (query.Sort == SortKind.RecentlyViewed && Query.Sort != SortKind.RecentlyViewed) TakeViewed();
         Query = query;
         TopAsked |= byPerson;
         wantTop = true;
@@ -394,7 +428,7 @@ public sealed class FolderView {
             PlaceKind.Everything or PlaceKind.Uncovered => true,
             _ => false,
         };
-        if (!mine) return;
+        if (!mine && !(Query.NeedsSubtitles && Place.Kind is PlaceKind.Covered or PlaceKind.CoverBin or PlaceKind.Tagged or PlaceKind.Recent)) return;
         Rebuild();
     }
 
@@ -416,6 +450,7 @@ public sealed class FolderView {
         using var doing = LagWatch.Doing("folder view: asking for the page");
         work?.Cancel();
         work = null;
+        CheckingTracks = false;
         int request = ++asked;
         var place = Place;
         string rawSearch = Query.Search.Trim();
@@ -493,7 +528,13 @@ public sealed class FolderView {
         if (!crossFolder && place.Kind == PlaceKind.Uncovered && catalog.UncoveredUsesComputer && AppState.Settings.Get(AppSettings.UncoveredMinSizeKb) is > 0 and var least) query = query with { LeastBytes = least * 1024L };
         IsKept = place.HasPath && model.IsKept(place.Path);
         long loaded = loadedUtc;
-        var listings = Gather(place, model, query, activeScope, out var subfolders, out var foundFolders, out var emptyState);
+        // A cross-folder search can visit every cached folder on each keystroke. Shuffle
+        // still takes its arrivals snapshot on the UI thread before the worker starts.
+        bool deferShelf = activeScope == SearchScope.AddedAll && query.ShuffleSeed == null;
+        IReadOnlyList<string> subfolders = [];
+        Func<CancellationToken, List<FoundFolder>>? folderSearch = null;
+        PageState emptyState = PageState.Tiles;
+        List<FolderListing> listings = deferShelf ? [] : Gather(place, model, query, activeScope, out subfolders, out folderSearch, out emptyState);
         loadingSoon?.Dispose();
         loadingSoon = null;
         // Going to a page that is still being read: the one before stays on screen for a moment, and when the new one comes
@@ -502,8 +543,7 @@ public sealed class FolderView {
             loadingSoon = DispatcherTimer.RunOnce(() => { loadingSoon = null; if (request == asked) Rebuild(); }, TimeSpan.FromMilliseconds(rest + 5));
             return;
         }
-        Subfolders = subfolders;
-        FoundFolders = foundFolders;
+        IReadOnlyList<FoundFolder> foundFolders = [];
         int files = 0;
         foreach (var listing in listings) files += listing.Files.Count;
         bool top = wantTop;
@@ -517,13 +557,23 @@ public sealed class FolderView {
         bool fromRecords = !crossFolder && place.Kind is PlaceKind.Covered or PlaceKind.Tagged or PlaceKind.CoverBin or PlaceKind.Recent;
         var recent = recentShown;
         if (!crossFolder && place.Kind == PlaceKind.Recent && RecentOrder) query = query with { AsGiven = true };
+        if (query.Sort == SortKind.RecentlyViewed) query = query with { Viewed = viewedAt };
         var came = arrivals;
         string madeRule = MadeShow.RuleAt(AppState.Settings, crossFolder ? PlaceKind.Everything : RuleKind(place));
         int hiddenMade = 0;
         bool shuffled = query.ShuffleSeed != null && similarGroups == null;
         var changes = shuffled && !fromRecords ? came.Note(listings, catalog.IsReading, catalog.TimesRead) : [];
 
+        var pending = new List<Tile>();
+        Made? subtitlePage = null;
         ViewResult Work(CancellationToken stop) {
+            if (deferShelf)
+                listings = Gather(place, model, query, activeScope, out subfolders, out folderSearch, out emptyState, stop);
+            if (folderSearch != null) {
+                foundFolders = folderSearch(stop);
+                stop.ThrowIfCancellationRequested();
+                subfolders = foundFolders.Select(f => f.Path).ToList();
+            }
             if (similarGroups != null) return SimilarPage(similarGroups, originals, model, drives, query, stop);
             // The session (the sorted order) is kept while the files and the records are the same ones.
             var have = made;
@@ -542,12 +592,19 @@ public sealed class FolderView {
             }
             hiddenMade = have.Hidden;
             var asks = !shuffled ? query : query with { Arrived = fromRecords ? came.In(have.Session.Source) : came.In(changes, query.NamesBefore, stop) };
+            if (asks.NeedsSubtitles) {
+                subtitlePage = have;
+                asks = asks with { Subtitles = catalog.SubtitleIndex(have.Session.Source, pending, stop) };
+            }
             lock (have) return have.Session.Apply(asks, stop);
         }
 
-        void Done(ViewResult result) {
+        void Done(ViewResult result, bool checking = false) {
             if (request != asked) return;
+            CheckingTracks = checking;
             using var showing = LagWatch.Doing("folder view: page ready");
+            Subfolders = subfolders;
+            FoundFolders = foundFolders;
             shown = request;
             // An original that is being sent to the Recycle Bin has left the page already (it comes back if it can't go).
             if (catalog.AnyGoing && result.Tiles.Any(t => catalog.IsGoing(t.Path)))
@@ -565,10 +622,12 @@ public sealed class FolderView {
             wantTop = false;
             wantTile = null;
             Changed?.Invoke(top, tile);
+            top = false;
+            tile = null;
             TopAsked = false;
         }
 
-        if (files <= SyncLimit && !fromRecords || fromRecords && model.CoverCount + model.ItemCount <= SyncLimit) {
+        if (!deferShelf && !query.NeedsSubtitles && folderSearch == null && (files <= SyncLimit && !fromRecords || fromRecords && model.CoverCount + model.ItemCount <= SyncLimit)) {
             Done(Work(CancellationToken.None));
             return;
         }
@@ -579,11 +638,35 @@ public sealed class FolderView {
         running = Task.Run(async () => {
             try { await previous.ConfigureAwait(false); } catch (Exception) { }
             if (token.IsCancellationRequested) return;
-            ViewResult result;
-            try { result = Work(token); }
+            try {
+                var result = Work(token);
+                Dispatcher.UIThread.Post(() => Done(result, pending.Count > 0), DispatcherPriority.Background);
+                if (pending.Count == 0 || subtitlePage == null) return;
+
+                // Show sidecars immediately. Probe the remaining videos one by one and publish immutable batches.
+                var dates = new Dictionary<string, SubtitleDates>(result.Query.Subtitles!, StringComparer.Ordinal);
+                long published = Environment.TickCount64;
+                bool changed = false;
+                for (int i = 0; i < pending.Count; i++) {
+                    token.ThrowIfCancellationRequested();
+                    var candidate = pending[i];
+                    if (await catalog.CheckForTrack(candidate, token).ConfigureAwait(false)) {
+                        dates[candidate.Path] = default;
+                        changed = true;
+                    }
+                    bool more = i + 1 < pending.Count;
+                    if (more && (!changed || Environment.TickCount64 - published < 500)) continue;
+                    ViewResult batch;
+                    lock (subtitlePage) batch = subtitlePage.Session.Apply(result.Query with {
+                        Subtitles = new Dictionary<string, SubtitleDates>(dates, StringComparer.Ordinal)
+                    }, token);
+                    Dispatcher.UIThread.Post(() => Done(batch, more), DispatcherPriority.Background);
+                    published = Environment.TickCount64;
+                    changed = false;
+                }
+            }
             catch (OperationCanceledException) { return; }
             catch (Exception problem) { ErrorLog.Quiet(problem); return; }
-            Dispatcher.UIThread.Post(() => Done(result), DispatcherPriority.Background);
         }, CancellationToken.None);
     }
 
@@ -602,10 +685,10 @@ public sealed class FolderView {
     }
 
     // The folder lists a place is made of, from memory only. Also says what the page is when it has no files.
-    List<FolderListing> Gather(Place place, LibraryModel model, ViewQuery query, SearchScope activeScope, out IReadOnlyList<string> subfolders, out IReadOnlyList<FoundFolder> foundFolders, out PageState empty) {
+    List<FolderListing> Gather(Place place, LibraryModel model, ViewQuery query, SearchScope activeScope, out IReadOnlyList<string> subfolders, out Func<CancellationToken, List<FoundFolder>>? folderSearch, out PageState empty, CancellationToken cancellation = default) {
         var lists = new List<FolderListing>();
         subfolders = [];
-        foundFolders = [];
+        folderSearch = null;
         empty = PageState.Tiles;
         string rawSearch = query.Search.Trim();
         var searchTerms = rawSearch.Length > 0 && !rawSearch.StartsWith('#') ? FolderSearch.Parse(rawSearch) : default;
@@ -613,13 +696,12 @@ public sealed class FolderView {
             foreach (var folder in model.OutermostShelf(forUncovered: false)) {
                 if (folder.Hidden) continue;
                 string? root = model.PathOf(folder);
-                if (root != null) lists.AddRange(catalog.Listings.Tree(root));
+                if (root != null) lists.AddRange(catalog.Listings.Tree(root, stop: cancellation));
             }
             if (model.Shelf.IsEmpty && lists.Count == 0) empty = PageState.NoFoldersAdded;
             else if (lists.Count == 0 && !catalog.RestLoaded) empty = PageState.Loading;
             if (!searchTerms.IsEmpty) {
-                foundFolders = SearchFolders(Place.Everything, model, query, searchTerms);
-                subfolders = foundFolders.Select(f => f.Path).ToList();
+                folderSearch = stop => SearchFolders(Place.Everything, model, query, searchTerms, stop, lists);
             }
             return lists;
         }
@@ -633,8 +715,7 @@ public sealed class FolderView {
                 WholePcFallback = false;
                 lists = ev.Listings;
                 if (!searchTerms.IsEmpty && ev.Folders.Count > 0) {
-                    foundFolders = SortFoundFolders(ev.Folders.ToList(), query);
-                    subfolders = foundFolders.Select(f => f.Path).ToList();
+                    folderSearch = stop => SortFoundFolders(ev.Folders.ToList(), query);
                 }
                 return lists;
             }
@@ -642,8 +723,7 @@ public sealed class FolderView {
             WholePcFallback = true;
             GatherAllRemembered(lists);
             if (!searchTerms.IsEmpty) {
-                foundFolders = SearchWholePcRememberedFolders(model, query, searchTerms);
-                subfolders = foundFolders.Select(f => f.Path).ToList();
+                folderSearch = stop => SearchWholePcRememberedFolders(model, query, searchTerms, stop);
             }
             return lists;
         }
@@ -714,15 +794,14 @@ public sealed class FolderView {
                 break;
         }
         if (!searchTerms.IsEmpty && place.Kind is PlaceKind.Folder or PlaceKind.Scope or PlaceKind.Together or PlaceKind.Everything or PlaceKind.Uncovered) {
-            foundFolders = SearchFolders(place, model, query, searchTerms);
-            subfolders = foundFolders.Select(f => f.Path).ToList();
+            folderSearch = stop => SearchFolders(place, model, query, searchTerms, stop);
         }
         return lists;
     }
 
     // Searches all deep folders under the current place from memory only (never wakes a sleeping drive), including
     // remembered folders on unplugged drives (188 &).
-    List<FoundFolder> SearchFolders(Place place, LibraryModel model, ViewQuery query, SearchTerms terms) {
+    List<FoundFolder> SearchFolders(Place place, LibraryModel model, ViewQuery query, SearchTerms terms, CancellationToken stop, List<FolderListing>? gathered = null) {
         var found = new List<FoundFolder>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var drives = catalog.Drives;
@@ -731,6 +810,7 @@ public sealed class FolderView {
         bool anyOff = forUncovered && model.Shelf.Any(f => f.OffUncovered);
 
         void AddConnected(string path, string name, long modifiedFt) {
+            stop.ThrowIfCancellationRequested();
             string clean = PathText.TrimEnd(path);
             if (clean.Length == 0 || PathText.IsRoot(clean) || !terms.Matches(name)) return;
             if (anyOff && model.ShelfFor(clean)?.OffUncovered == true) return;
@@ -740,9 +820,9 @@ public sealed class FolderView {
             found.Add(new FoundFolder(clean, name, driveKey, driveName, FolderSearch.LocationOf(clean, driveName), modifiedFt, Offline: false));
         }
 
-        void WalkConnected(string root, bool includeRoot) {
-            if (includeRoot) AddConnected(root, PathText.NameOf(root), 0);
-            foreach (var listing in catalog.Listings.Tree(root)) {
+        void Children(List<FolderListing> folders) {
+            foreach (var listing in folders) {
+                stop.ThrowIfCancellationRequested();
                 if (anyOff && model.ShelfFor(listing.Path)?.OffUncovered == true) continue;
                 foreach (var sub in listing.Folders) {
                     if (sub.Hidden || sub.System || sub.Link) continue;
@@ -753,19 +833,24 @@ public sealed class FolderView {
 
         switch (place.Kind) {
             case PlaceKind.Folder or PlaceKind.Scope:
-                WalkConnected(place.Path, includeRoot: false);
+                Children(catalog.Listings.Tree(place.Path, stop: stop));
                 break;
             case PlaceKind.Together:
-                foreach (string member in place.Members) WalkConnected(member, includeRoot: false);
+                foreach (string member in place.Members) Children(catalog.Listings.Tree(member, stop: stop));
                 break;
             case PlaceKind.Everything or PlaceKind.Uncovered: {
                 foreach (var shelf in model.OutermostShelf(forUncovered)) {
                     if (shelf.Hidden) continue;
-                    if (model.PathOf(shelf) is { } root) WalkConnected(root, includeRoot: true);
+                    if (model.PathOf(shelf) is { } root) {
+                        AddConnected(root, PathText.NameOf(root), 0);
+                        if (gathered == null) Children(catalog.Listings.Tree(root, stop: stop));
+                    }
                 }
+                if (gathered != null) Children(gathered);
                 // Remembered folders on unplugged drives (never touches a disk).
                 var seenOffline = new HashSet<StoredPath>();
                 void AddOffline(StoredPath stored, long modifiedFt) {
+                    stop.ThrowIfCancellationRequested();
                     if (!seenOffline.Add(stored)) return;
                     if (anyOff && model.ShelfFor(stored)?.OffUncovered == true) return;
                     string name = stored.Name;
@@ -805,13 +890,14 @@ public sealed class FolderView {
             if (seen.Add(PathText.TrimEnd(listing.Path))) lists.Add(listing);
     }
 
-    List<FoundFolder> SearchWholePcRememberedFolders(LibraryModel model, ViewQuery query, SearchTerms terms) {
-        var found = SearchFolders(Place.Everything, model, query, terms);
+    List<FoundFolder> SearchWholePcRememberedFolders(LibraryModel model, ViewQuery query, SearchTerms terms, CancellationToken stop) {
+        var found = SearchFolders(Place.Everything, model, query, terms, stop);
         var seen = new HashSet<string>(found.Where(f => !f.Offline).Select(f => PathText.TrimEnd(f.Path)), StringComparer.OrdinalIgnoreCase);
         var drives = catalog.Drives;
         var volumes = model.Volumes;
 
         void AddConnected(string path, string name, long modifiedFt) {
+            stop.ThrowIfCancellationRequested();
             string clean = PathText.TrimEnd(path);
             if (clean.Length == 0 || PathText.IsRoot(clean) || !terms.Matches(name)) return;
             if (!seen.Add(clean)) return;

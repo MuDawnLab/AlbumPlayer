@@ -12,8 +12,10 @@ public static class Feedback {
 
     /// <summary>The checks put a stand-in here, so nothing reaches the real form.</summary>
     public static Func<string, Task<bool>>? Sender { get; set; }
+    public static Func<string, string?, Task<bool>>? SenderWithReply { get; set; }
 
     public static async Task<bool> Send(string text, string? email = null) {
+        if (SenderWithReply != null) return await SenderWithReply(text, email).ConfigureAwait(false);
         if (Sender != null) return await Sender(text).ConfigureAwait(false);
         try {
             using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false };

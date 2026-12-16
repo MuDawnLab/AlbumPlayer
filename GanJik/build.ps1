@@ -1,7 +1,9 @@
 # Builds Album Player and puts the program the person opens at app\AlbumPlayer.exe.
 # Uses the .NET 10 SDK kept in the lab folder (no install needed, nothing written to the user profile).
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1            # distribution build into app\AlbumPlayer.exe
-#   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Personal  # personal build into app-personal\AlbumPlayer-Personal.exe
+#   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Personal  # personal build only, into app-personal\AlbumPlayer-Personal.exe
+#   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -OneEdition # distribution build only
+#   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Configuration StorePreview -Mode r2r # isolated, no product configured
 #   powershell -NoProfile -ExecutionPolicy Bypass -File build.ps1 -Only Core # one project, by name (a quick compile)
 #
 # The app is published compiled ahead of time (Native AOT). Measured at step 1 against ReadyToRun on this PC,
@@ -13,11 +15,17 @@ param(
     [string]$Configuration = "Release",
     [ValidateSet("aot", "r2r", "r2rtrim")] [string]$Mode = "aot",
     [switch]$NoAot,     # for -Only: leave the ahead-of-time analyzers out
-    [switch]$Personal   # personal edition (PERSONAL_BUILD -> app-personal\AlbumPlayer-Personal.exe)
+    [switch]$Personal,  # personal edition (PERSONAL_BUILD -> app-personal\AlbumPlayer-Personal.exe)
+    [switch]$OneEdition # distribution build only, without the personal one after it
 )
 $ErrorActionPreference = "Stop"
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
+$storePreview = $Configuration -eq "StorePreview"
+if ($storePreview -and $Personal) { throw "StorePreview cannot include personal features." }
+
 . (Join-Path $here "tools\dotnet-env.ps1")
+$albumGate = Enter-AlbumBuild
+try {
 
 Push-Location $here
 try {
@@ -27,20 +35,25 @@ try {
         if ($Personal) { $extra += "-p:PersonalBuild=true" }
         $project = Get-ChildItem -Path (Join-Path $here "src"), (Join-Path $here "tests") -Recurse -Filter "AlbumPlayer.$Only.csproj" | Select-Object -First 1
         if (-not $project) { throw "No project named AlbumPlayer.$Only" }
-        & $dotnet build $project.FullName -c $Configuration --nologo -v:q -consoleLoggerParameters:NoSummary @extra
+        & $dotnet build $project.FullName -c $Configuration --nologo -v:q -consoleLoggerParameters:NoSummary @serialBuild @extra
         exit $LASTEXITCODE
     }
     $exeName = if ($Personal) { "AlbumPlayer-Personal.exe" } else { "AlbumPlayer.exe" }
     $appDirName = if ($Personal) { "app-personal" } else { "app" }
     $stageName = if ($Personal) { "app-personal-new" } else { "app-new" }
     $oldPrefix = if ($Personal) { "app-personal-old-" } else { "app-old-" }
+    if ($storePreview) {
+        $appDirName = "out\store-preview"
+        $stageName = "store-preview-new"
+        $oldPrefix = "store-preview-old-"
+    }
     $publishExtra = @("-p:AlbumPlayerPublish=$Mode")
     if ($Personal) { $publishExtra += "-p:PersonalBuild=true" }
     # Published into a fresh folder first, so a failed build never leaves app\ half new and half old.
     $staging = Join-Path $here ("out\" + $stageName)
     if (Test-Path -LiteralPath $staging) { Remove-Item -LiteralPath $staging -Recurse -Force }
     & $dotnet publish (Join-Path $here "src\AlbumPlayer.App\AlbumPlayer.App.csproj") -c $Configuration -r win-x64 --self-contained `
-        @publishExtra -o $staging --nologo -v:q -consoleLoggerParameters:NoSummary
+        @publishExtra -o $staging --nologo -v:q -consoleLoggerParameters:NoSummary @serialBuild
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
     # The bundled FFmpeg (LGPL, shared libraries) goes into tools\ beside the program, with its license. It is
     # kept in .ffmpeg\bin on this PC and is not in the repository; without it the program still runs and makes
@@ -122,3 +135,4 @@ try {
     Write-Host ("{0}\{1}  {2:N1} MB  {3:yyyy-MM-dd HH:mm:ss}  ({4} files, {5:N1} MB in all, {6}{7})" -f `
         $appDirName, $exeName, ($exe.Length / 1MB), $exe.LastWriteTime, $files.Count, (($files | Measure-Object -Property Length -Sum).Sum / 1MB), $Mode, $editionTag)
 } finally { Pop-Location }
+} finally { Exit-AlbumBuild $albumGate }

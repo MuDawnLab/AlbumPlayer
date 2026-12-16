@@ -8,7 +8,7 @@ public enum OsdHit {
     /// a new file].</summary>
     AreaCut,
     /// <summary>A photo's [Keep only this box as a new file], and its [Shape and size].</summary>
-    AreaNew, AreaSize,
+    AreaNew, AreaSize, LocalCrop, TrimBlack, CropEdges,
     /// <summary>The line in the corner that can be clicked ("minimize the folder window now").</summary>
     Offer,
     /// <summary>The scissors in the bar: a video's part into a new file, a photo's original to a box.</summary>
@@ -22,15 +22,15 @@ public enum OsdHit {
     /// <summary>One of the five brightness types in the bar's row while their list is open: which one, <see
     /// cref="OsdLayout.StyleAt"/>.</summary>
     StyleChoice,
-    /// <summary>Compact background-queue progress chip in the top-right corner (click opens QueueWindow).</summary>
-    WorkChip,
     /// <summary>[Reduce lag] in the small window that comes up in the corner by the bar when a lag was judged.</summary>
     LagFix,
     /// <summary>The X of that small window: it goes, and does not come up again for this file.</summary>
-    LagHintClose,
+    LagHintClose, SubtitleWork,
 }
 
 /// <summary>One button of the row under a box that is being drawn.</summary>
+public enum VideoMarkKind { Quiet, Black, Scene }
+public readonly record struct VideoMark(VideoMarkKind Kind, double Start, double End);
 public readonly record struct AreaButton(OsdHit Hit, string Text, bool Chosen, bool Pale = false);
 
 /// <summary>
@@ -80,18 +80,15 @@ public sealed record OsdState {
     /// in a window. Over the picture, and in full screen, it is dark whatever the colors.</summary>
     public bool LightBar { get; init; }
     public bool TitleVisible { get; init; }
+    public string ResultTitle { get; init; } = "";
     public OsdHit Hot { get; init; }
     public OsdHit Pressed { get; init; }
     /// <summary>The name of the button under the pointer, once the pointer has rested on it.</summary>
     public string Tip { get; init; } = "";
     /// <summary>What work behind is doing ("saving…"), shown in the bar; "" for none.</summary>
+    public string SubtitleWork { get; init; } = "";
+    public string SubtitleShort { get; init; } = "";
     public string Work { get; init; } = "";
-    /// <summary>Compact non-intrusive background queue progress chip shown in the top-right corner; "" when idle.</summary>
-    public string WorkChip { get; init; } = "";
-    /// <summary>True when the unified queue is paused (changes the chip's indicator dot color).</summary>
-    public bool WorkChipPaused { get; init; }
-    /// <summary>True when finished jobs contain errors (highlights the chip in red/orange).</summary>
-    public bool WorkChipError { get; init; }
 
     public IReadOnlyList<(string Label, string Value)> Info { get; init; } = [];
     public string Note { get; init; } = "";
@@ -128,6 +125,7 @@ public sealed record OsdState {
     /// scissors, pale until <see cref="PartReady"/>.</summary>
     public bool PartButtons { get; init; }
     /// <summary>The part is whole and not the whole video: the two buttons work.</summary>
+    public IReadOnlyList<VideoMark> Marks { get; init; } = [];
     public bool PartReady { get; init; }
     /// <summary>The keys of the two buttons ("\" and "]"); "" for none.</summary>
     public string DiscardKey { get; init; } = "";
@@ -173,6 +171,7 @@ public sealed record OsdState {
     public double PreviewX { get; init; }
     /// <summary>The size of the small picture shown above the bar for that time (0: none yet).</summary>
     public SizeD PreviewPicture { get; init; }
+    public SizeD PreviewRoom { get; init; }
     /// <summary>Pixels at the left and right edges of the video covered by a column of thumbnails or made files floating over
     /// it (full screen). The small picture above the seek bar and its tip are kept out from under them.</summary>
     public double PreviewCoverLeft { get; init; }
@@ -185,7 +184,7 @@ public sealed record OsdState {
 /// <summary>Where things are inside the video: the same places are drawn and hit.</summary>
 public sealed class OsdLayout {
     public readonly List<(OsdHit Hit, RectD Rect)> Regions = new();
-    public RectD Bar, Track, VolumeTrack, TitleBar, Time, CaptionArea, Done, Offer, WorkChip;
+    public RectD Bar, Track, VolumeTrack, TitleBar, Time, CaptionArea, Done, Offer;
     /// <summary>The offer's underlined words are on a line of their own (the window is narrow).</summary>
     public bool OfferTwoLines;
     /// <summary>What is in the bar but does nothing for the file that is on (a photo's seek line, a silent video's volume).</summary>
@@ -193,6 +192,7 @@ public sealed class OsdLayout {
     public double TrackY;
     /// <summary>Where the seek-bar preview's small picture goes (the player lays it there); empty for none.</summary>
     public RectD Preview;
+    public double? SeekTipTop { get; internal set; }
     public double U = 1;
     public bool ShowVolume, ShowCaption, ShowTimeTotal;
     /// <summary>The cut button shows its word alone (wide enough); when false it shows the scissors icon alone.</summary>
@@ -327,16 +327,6 @@ public sealed class OsdRenderer {
             }
         }
 
-        if (s.WorkChip.Length > 0) {
-            double chipFont = SmallFont * u;
-            double dotRoom = Math.Round(14 * u), padX = Math.Round(12 * u), chipH = Math.Round(26 * u);
-            double maxChipW = Math.Max(Math.Round(120 * u), width * 0.48);
-            double chipW = Math.Min(maxChipW, Math.Ceiling(W(s.WorkChip, chipFont) * 1.06) + dotRoom + padX * 2);
-            double chipX = Math.Max(Math.Round(14 * u), width - Math.Round(14 * u) - chipW);
-            double chipY = Math.Round(12 * u) + (s.TitleVisible ? Math.Round(TitleHeight * u) : 0);
-            l.WorkChip = new RectD(chipX, chipY, chipW, chipH);
-            l.Regions.Add((OsdHit.WorkChip, l.WorkChip));
-        }
 
         if (s.ShowLagFix) LayoutLagHint(l, s, u, width, height, font);
 
@@ -411,9 +401,6 @@ public sealed class OsdRenderer {
             (OsdHit.CoverWindow, WithKey(CoverTexts.OpenWindow, s.CoverWindowKey)),
         };
         if (!s.CoverOpen) {
-            string cutLabel = CutText(s);
-            // Text only when wide enough (no scissors icon beside text); scissors icon only when narrow.
-            double small = iconBtnW, wide = W(cutLabel, font) + Math.Round(22 * u);
             bool AllFit(double from) {
                 foreach (var (_, words) in named) {
                     double one = W(words, font) + Math.Round(22 * u);
@@ -422,11 +409,19 @@ public sealed class OsdRenderer {
                 }
                 return true;
             }
-            double cut = !s.PartButtons && s.Picked.Count == 0 && AllFit(right - wide - gap) ? wide : small;
+            double edgeWide = W(ViewerTexts.RowArea.Now, font) + Math.Round(22 * u);
+            double selectionWide = W(s.Motion ? CutText(s) : CutTexts.Entry.Now, font) + Math.Round(22 * u);
+            bool compact = s.PartButtons || s.Picked.Count > 0;
+            double edge = !compact && AllFit(right - edgeWide - iconBtnW - 2 * gap) ? edgeWide : iconBtnW;
+            if (right - edge - gap >= rightLimit && (!s.Motion || right - edge - iconBtnW - 2 * gap >= rightLimit)) {
+                right -= edge + gap;
+                l.Regions.Add((OsdHit.CropEdges, Button(right, edge)));
+            }
+            double cut = !compact && AllFit(right - selectionWide - gap) ? selectionWide : iconBtnW;
             if (right - cut - gap >= rightLimit) {
                 right -= cut + gap;
-                l.Regions.Add((OsdHit.Cut, Button(right, cut)));
-                l.CutWords = cut == wide;
+                if (s.Motion) l.Regions.Add((OsdHit.Cut, Button(right, cut)));
+                l.CutWords = cut == selectionWide;
             }
             bool hasPicked = s.Picked.Count > 0;
             if (s.PartButtons || hasPicked) {
@@ -524,10 +519,16 @@ public sealed class OsdRenderer {
         }
 
         LayoutTrack(l, s, top, width, pad);
+        if (s.Work.Length == 0 && s.SubtitleWork.Length > 0) {
+            double w = Math.Min(width - pad, W(SubtitleLabel(s), 13 * u) + 12 * u);
+            l.Regions.Add((OsdHit.SubtitleWork, new RectD(width - pad - w, top + 22 * u, w, 14 * u)));
+        }
         return l;
     }
 
     // The seek line at the top of the bar, the parts taken out on it, and the small picture of the place pointed at above the bar.
+    static double PreviewTop(double barTop, double height, double u) => Math.Max(0, Math.Round(barTop - 8 * u - height));
+
     static void LayoutTrack(OsdLayout l, OsdState s, double top, double width, double pad) {
         double u = s.Scale;
         {
@@ -550,7 +551,7 @@ public sealed class OsdRenderer {
                 double pw = s.PreviewPicture.Width, ph = s.PreviewPicture.Height;
                 // Just the picture, above the bar, with its time inside it (the old app's SeekPreview).
                 double px = ClearOfColumns(s, s.PreviewX - pw / 2, pw, width);
-                l.Preview = new RectD(Math.Round(px), Math.Max(0, Math.Round(top - 8 * u - ph)), pw, ph);
+                l.Preview = new RectD(Math.Round(px), PreviewTop(top, ph, u), pw, ph);
             }
         }
     }
@@ -757,6 +758,7 @@ public sealed class OsdRenderer {
     }
 
     public OsdFrame Draw(OsdState s, OsdLayout l) {
+        l.SeekTipTop = null;
         Ass area = DrawArea(s, l), corner = DrawCorner(s, l);
         DrawLagHint(area, s, l);
         Ass? bar = s.BarVisible ? DrawBar(s, l) : null, title = s.TitleVisible ? DrawTitle(s, l) : null;
@@ -784,6 +786,8 @@ public sealed class OsdRenderer {
         new OsdColor(0x33, 0x3D, 0x4B), 0.6, new OsdColor(0xF4, 0xF5, 0xF7, 0.97));
 
     static OsdColor Back(BarColors c, OsdState s, OsdHit hit) => s.Pressed == hit ? c.Wash(0.26) : s.Hot == hit ? c.Wash(0.15) : c.Wash(0);
+
+    static string SubtitleLabel(OsdState s) => s.Size.Width <= 1000 * s.Scale ? s.SubtitleShort : s.SubtitleWork;
 
     Ass DrawBar(OsdState s, OsdLayout l) {
         var ass = new Ass(measure);
@@ -836,8 +840,12 @@ public sealed class OsdRenderer {
                     ass.Rect(new RectD(stays, y, b - stays, thick), Cutaway.With(0.42));
                 }
             }
+            foreach (var m in s.Marks) {
+                if (m.Kind == VideoMarkKind.Scene) ass.Circle(new PointD(X(m.Start), l.TrackY - 8 * u), 2.5 * u, Accent.With(.65));
+                else ass.Rect(new RectD(X(m.Start), l.TrackY + (m.Kind == VideoMarkKind.Black ? 5 : -9) * u, Math.Max(2, X(m.End) - X(m.Start)), 4 * u), c.Strong(.48));
+            }
             foreach (double? mark in new[] { s.PartStartMs, s.PartEndMs })
-                if (mark.HasValue) ass.RoundRect(new RectD(X(mark.Value) - Math.Round(1.5 * u), l.TrackY - Math.Round(9 * u), Math.Round(3 * u), Math.Round(18 * u)), Math.Round(1.5 * u), Accent);
+                if (mark.HasValue) ass.RoundRect(new RectD(X(mark.Value) - Math.Round(4 * u), l.TrackY - Math.Round(11 * u), Math.Round(8 * u), Math.Round(22 * u)), Math.Round(3 * u), Accent);
             ass.Circle(new PointD(l.Track.Left + l.Track.Width * part, l.TrackY), Math.Round((hot ? 8 : 6.5) * u), c.Strong(1));
         }
 
@@ -919,6 +927,11 @@ public sealed class OsdRenderer {
                     ass.Text(l.JoinPickedWords, new PointD(rect.Left + rect.Width / 2, rowY), font, Text, anchor: 5);
                     break;
                 }
+                case OsdHit.CropEdges:
+                    ass.RoundRect(rect, radius, Back(c, s, hit));
+                    if (rect.Width > W(ViewerTexts.RowArea.Now, font)) ass.Text(ViewerTexts.RowArea.Now, new PointD(rect.Left + rect.Width / 2, rowY), font, Text, anchor: 5);
+                    else Scissors(ass, new PointD(rect.Left + rect.Width / 2, rowY), u, Text);
+                    break;
                 case OsdHit.Cut: {
                     // (Pale for a file that can't be cut; it still says why, on its tip and when pressed.)
                     // Text only when wide enough; an icon only when narrow (never both together): scissors for a photo's box,
@@ -953,22 +966,27 @@ public sealed class OsdRenderer {
             double w = W(s.Work, SmallFont * u) + Math.Round(16 * u), h = Math.Round(20 * u);
             ass.Text(s.Work, new PointD(l.Bar.Right - Math.Round(14 * u), l.Bar.Top + Math.Round(34 * u)), SmallFont * u, Dim, anchor: 6);
             _ = w; _ = h;
+        } else if (s.SubtitleWork.Length > 0 && l.Of(OsdHit.SubtitleWork) is { IsEmpty: false } slot) {
+            bool hover = s.Hot == OsdHit.SubtitleWork && s.Tip.Length > 0;
+            var clip = hover ? new RectD(4 * u, slot.Top, slot.Right - 4 * u, slot.Height) : slot;
+            ass.Text(hover ? s.Tip : SubtitleLabel(s), new PointD(slot.Right - 4 * u, slot.Top + slot.Height / 2),
+                13 * u, Text, anchor: 6, clip: clip);
         }
         if (s.Tip.Length > 0 && s.Hot is OsdHit.Seek or OsdHit.Removed) {
-            // The seek line's own tip (how a part is marked on it) goes above the small picture of the place pointed at, or
-            // above the bar while that has not come (the old app's seek.ToolTip).
+            // Reserve the picture's space even before the first frame arrives.
             double w = W(s.Tip, SmallFont * u) + Math.Round(18 * u), h = Math.Round(26 * u);
-            double top = (l.Preview.Width > 0 ? l.Preview.Top : l.Bar.Top) - h - Math.Round(8 * u);
+            double top = PreviewTop(l.Bar.Top, s.PreviewRoom.Height, u) - h - Math.Round(8 * u);
             double x = ClearOfColumns(s, s.PreviewX - w / 2, w, s.Size.Width);
             if (top >= 0) {
+                if (s.Hot == OsdHit.Seek) l.SeekTipTop = top;
                 ass.RoundRect(new RectD(x, top, w, h), Math.Round(6 * u), c.TipBack);
                 ass.Text(s.Tip, new PointD(x + w / 2, top + h / 2), SmallFont * u, Text, anchor: 5);
             }
         }
-        if (s.Tip.Length > 0 && s.Hot != OsdHit.None) {
+        if (s.Tip.Length > 0 && s.Hot is not (OsdHit.None or OsdHit.SubtitleWork)) {
             // (The five types of the list are one kind of place: the tip goes over the one pointed at.)
             var over = s.Hot != OsdHit.StyleChoice ? l.Of(s.Hot) : s.HotStyle >= 0 && s.HotStyle < l.StyleBands.Count ? l.StyleBands[s.HotStyle] : RectD.Empty;
-            if (!over.IsEmpty && s.Hot is not (OsdHit.Seek or OsdHit.Removed or OsdHit.Bar or OsdHit.TitleMinimize or OsdHit.TitleWindowed or OsdHit.TitleClose or OsdHit.Offer or OsdHit.WorkChip)) {
+            if (!over.IsEmpty && s.Hot is not (OsdHit.Seek or OsdHit.Removed or OsdHit.Bar or OsdHit.TitleMinimize or OsdHit.TitleWindowed or OsdHit.TitleClose or OsdHit.Offer)) {
                 double w = W(s.Tip, SmallFont * u) + Math.Round(18 * u), h = Math.Round(26 * u);
                 double x = Math.Clamp(over.Left + over.Width / 2 - w / 2, 4 * u, Math.Max(4 * u, s.Size.Width - w - 4 * u)), y = over.Top - h - Math.Round(8 * u);
                 ass.RoundRect(new RectD(x, y, w, h), Math.Round(6 * u), c.TipBack);
@@ -1017,7 +1035,7 @@ public sealed class OsdRenderer {
             }
         }
         var clip = new RectD(0, 0, Math.Max(0, s.Size.Width - buttons - 8 * u), h);
-        ass.Text(s.FileName, new PointD(Math.Round(12 * u), h / 2), SmallFont * u, Text, anchor: 4, clip: clip);
+        ass.Text(s.ResultTitle.Length > 0 ? s.ResultTitle : s.FileName, new PointD(Math.Round(12 * u), h / 2), SmallFont * u, Text, anchor: 4, clip: clip);
         // The name of the title bar's button under the pointer, below it (the old app's title bar had the same tips).
         if (s.Tip.Length > 0 && s.Hot is (OsdHit.TitleMinimize or OsdHit.TitleWindowed or OsdHit.TitleClose) && !l.Of(s.Hot).IsEmpty) {
             var over = l.Of(s.Hot);
@@ -1092,33 +1110,6 @@ public sealed class OsdRenderer {
             y += line;
         }
         if (s.Status.Length > 0) ass.Text(s.Status, new PointD(x, y), font, OsdColor.White.With(0.78), anchor: 7, outline: outline);
-        if (s.WorkChip.Length > 0 && !l.WorkChip.IsEmpty) {
-            var chip = l.WorkChip;
-            bool hotChip = s.Hot == OsdHit.WorkChip || s.Pressed == OsdHit.WorkChip;
-            var chipBg = s.WorkChipError
-                ? (s.Pressed == OsdHit.WorkChip ? new OsdColor(0x4A, 0x1A, 0x1D, 0.96)
-                    : hotChip ? new OsdColor(0x40, 0x17, 0x1A, 0.94)
-                    : new OsdColor(0x32, 0x13, 0x16, 0.88))
-                : (s.Pressed == OsdHit.WorkChip ? new OsdColor(0x1E, 0x22, 0x2A, 0.94)
-                    : hotChip ? new OsdColor(0x1A, 0x1E, 0x25, 0.90)
-                    : new OsdColor(0x10, 0x12, 0x15, 0.78));
-            var dotColor = s.WorkChipError ? new OsdColor(0xF0, 0x52, 0x52, 0.98)
-                : s.WorkChipPaused ? new OsdColor(0xF5, 0xA6, 0x23, 0.96)
-                : Accent.With(0.96);
-            ass.RoundRect(chip, chip.Height / 2, chipBg);
-            double dotX = chip.Left + Math.Round(12 * u), cy = chip.Top + chip.Height / 2;
-            ass.Circle(new PointD(dotX, cy), Math.Round(3.5 * u), dotColor);
-            double textLeft = dotX + Math.Round(9 * u);
-            var clip = new RectD(textLeft, chip.Top, Math.Max(1, chip.Right - Math.Round(10 * u) - textLeft), chip.Height);
-            ass.Text(s.WorkChip, new PointD(textLeft, cy), SmallFont * u, Text, anchor: 4, clip: clip);
-            if (s.Tip.Length > 0 && s.Hot == OsdHit.WorkChip) {
-                double tw = W(s.Tip, SmallFont * u) + Math.Round(18 * u), th = Math.Round(26 * u);
-                double tx = Math.Clamp(chip.Right - tw, 4 * u, Math.Max(4 * u, s.Size.Width - tw - 4 * u));
-                double ty = chip.Bottom + Math.Round(6 * u);
-                ass.RoundRect(new RectD(tx, ty, tw, th), Math.Round(6 * u), new OsdColor(0x1A, 0x1C, 0x20, 0.94));
-                ass.Text(s.Tip, new PointD(tx + tw / 2, ty + th / 2), SmallFont * u, Text, anchor: 5);
-            }
-        }
         if (s.Unopened.Length > 0) DrawUnopened(ass, s, l);
         return ass;
     }
@@ -1211,7 +1202,7 @@ public sealed class OsdRenderer {
             else ass.Text(button.Text, middle, font, done ? new OsdColor(0x10, 0x12, 0x15) : button.Pale ? Text.With(0.45) : Text, anchor: 5, bold: done);
         }
         var over = l.Of(s.Hot);
-        if (s.Tip.Length == 0 || over.IsEmpty || s.Hot is not (OsdHit.AreaOne or OsdHit.AreaTwo or OsdHit.AreaThree or OsdHit.AreaFree or OsdHit.AreaMore or OsdHit.AreaCut or OsdHit.AreaNew or OsdHit.AreaSize)) return;
+        if (s.Tip.Length == 0 || over.IsEmpty || s.Hot is not (OsdHit.AreaOne or OsdHit.AreaTwo or OsdHit.AreaThree or OsdHit.AreaFree or OsdHit.AreaMore or OsdHit.LocalCrop or OsdHit.TrimBlack or OsdHit.AreaCut or OsdHit.AreaNew or OsdHit.AreaSize)) return;
         double w = W(s.Tip, SmallFont * u) + Math.Round(18 * u), h = Math.Round(26 * u);
         double x = Math.Clamp(over.Left + over.Width / 2 - w / 2, 4 * u, Math.Max(4 * u, s.Size.Width - w - 4 * u)), y = l.Done.Bottom + Math.Round(6 * u);
         if (y + h > s.Size.Height - 2) y = l.Done.Top - h - Math.Round(6 * u);

@@ -16,6 +16,16 @@ namespace AlbumPlayer.Core;
 /// so it is an MP4 whatever the original was.
 /// </summary>
 public static class CutRules {
+    // Intersect the requested interval with the source. Do not extend a short
+    // selection into neighboring footage or replace an invalid range with the full file.
+    public static (double Start, double End, bool Valid) VideoRangeSeconds(double duration, double? start, double? end) {
+        if (!double.IsFinite(duration) || duration <= 0 || !double.IsFinite(start ?? 0) || !double.IsFinite(end ?? duration))
+            return (0, 0, false);
+        double from = Math.Max(0, start ?? 0);
+        double until = Math.Min(duration, end ?? duration);
+        return (from, until, until > from);
+    }
+
     static readonly CultureInfo Inv = CultureInfo.InvariantCulture;
 
     // Writers that keep the notes of the original (the date it was taken, the place) only when asked to: the MP4 family.
@@ -40,9 +50,10 @@ public static class CutRules {
     /// into <paramref name="temp"/>, a file that is there already, empty and hidden ("-truncate 0": Windows refuses to make a
     /// hidden file again over itself, and opening it without that is allowed). The kind of file is the temp file's ending,
     /// which is the original's. The date and other notes go with it; rotation is copied with the video stream.</summary>
-    public static string CopyArguments(string source, string temp, double startMs, double endMs, int way) =>
+    /// <param name="sound">The sound's filters (<see cref="SoundRules"/>; "": the sound is copied too).</param>
+    public static string CopyArguments(string source, string temp, double startMs, double endMs, int way, string sound = "") =>
         "-v error -nostdin -y -ss " + Seconds(startMs) + " -i " + Quote(source) + " -t " + Seconds(endMs - startMs) + " " + Maps(way) +
-        " -c copy -ignore_unknown -map_metadata 0" + (MovFamily.Contains(Path.GetExtension(temp)) ? " -movflags use_metadata_tags" : "") +
+        " -c copy" + SoundRules.CopyOrMake(sound, temp) + " -ignore_unknown -map_metadata 0" + (MovFamily.Contains(Path.GetExtension(temp)) ? " -movflags use_metadata_tags" : "") +
         " -avoid_negative_ts make_zero -truncate 0 -progress pipe:1 -nostats " + Quote(temp);
 
     /// <summary>How many stream-mapping ways lossless audio sync copy tries (with subtitles/attachments, then video+audio only).</summary>
@@ -60,9 +71,10 @@ public static class CutRules {
 
     /// <summary>Exactly: made again from the very start to the end, as an MP4. <paramref name="encoder"/> is the encoder's part of the
     /// command line (<see cref="H264.Arguments"/>). Subtitles are not taken: an MP4 holds only one kind of them.</summary>
-    public static string ExactArguments(string source, string temp, double startMs, double endMs, string chain, string encoder) =>
+    public static string ExactArguments(string source, string temp, double startMs, double endMs, string chain, string encoder, string sound = "") =>
         "-v error -nostdin -y -ss " + Seconds(startMs) + " -i " + Quote(source) + " -t " + Seconds(endMs - startMs) +
-        " -map 0:V:0 -map 0:a? -sn -dn -vf " + Quote(chain) + " " + encoder + " -c:a aac -b:a 192k -map_metadata 0 -movflags use_metadata_tags" +
+        " -map 0:V:0 -map 0:a? -sn -dn -vf " + Quote(chain) + " " + encoder + " -c:a aac -b:a 192k" + (sound.Length > 0 ? " -af " + Quote(sound) : "") +
+        " -map_metadata 0 -movflags use_metadata_tags" +
         " -truncate 0 -progress pipe:1 -nostats -f mp4 " + Quote(temp);
 
     /// <summary>What the pictures go through before Windows' encoder: an even size (it takes no odd one), the matrix the player reads
@@ -117,5 +129,5 @@ public static class CutRules {
         fileBytes <= 0 || fileMs <= 0 ? 0 : (long)(fileBytes * Math.Clamp(partMs / fileMs, 0, 1) * 1.02);
 
     static string Seconds(double ms) => Math.Max(0, ms / 1000).ToString("0.######", Inv);
-    static string Quote(string argument) => "\"" + argument.Replace("\"", "\\\"") + "\"";
+    internal static string Quote(string argument) => "\"" + argument.Replace("\"", "\\\"") + "\"";
 }

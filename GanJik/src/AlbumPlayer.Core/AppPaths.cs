@@ -36,6 +36,8 @@ public sealed class AppPaths {
     public string PlayCopiesDir => Path.Combine(Root, "playcopies");
     /// <summary>The programs lowered for a video (GiveWay), put back at the next start when this run could not.</summary>
     public string GiveWayFile => Path.Combine(Root, "give-way.txt");
+    /// <summary>The subtitle files this program made, known by what is in them.</summary>
+    public string SubtitlesMadeFile => Path.Combine(Root, "subtitles-made.txt");
     public string CoversDir => Path.Combine(Root, "covers");
     public string TilesDir => Path.Combine(Root, "tiles");
     public string WorkDir => Path.Combine(Root, "work");

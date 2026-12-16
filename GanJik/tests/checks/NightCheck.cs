@@ -28,7 +28,7 @@ public static class NightCheck {
         string media = Path.Combine(data, "media");
         Directory.CreateDirectory(media);
         AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, language));
-        var opened = await MadeUp.Open(data, last);
+        var opened = await MadeUp.Open(data, last, catalog => MadeCheck.OnlyOwnDrive(catalog, data));
         AppState.UseForChecks(opened.Paths);
         AppState.UseForChecks(opened.Catalog);
         ErrorLog.Use(data);
@@ -269,15 +269,15 @@ public static class NightCheck {
             var before = view.Status;
             var poseBefore = engine.PoseNow;
             view.OpenControlsForChecks(new PixelPoint(300, 200));
-            await Until(() => view.ControlsForChecks is { IsVisible: true }, 5000);
+            await Until(() => view.ControlsForChecks is { IsOpen: true }, 5000);
             var controls = view.ControlsForChecks!;
-            await Settle(controls, 200);
-            string Label(string command) => AlbumPlayer.App.Shell.KeyWords.Of(controls.ButtonsForChecks.First(b => b.Button.Command == command).Text);
+            await Settle(view, 200);
+            string Label(string command) => controls.WordsForChecks(command);
 
             view.Run("speedReset", button: true);
             await Wait();
             Check(Math.Abs(view.Status.Speed - 1) < 0.001 && view.Status.CanUndoSpeed, $"speed: [Reset] makes it 1.0 and the button says \"{Label("speedReset")}\"");
-            await Snap(controls, "235-controls-undo");
+            await Snap(controls.WindowForChecks!, "235-controls-undo");
             view.Run("speedReset", button: true);
             await Wait();
             Check(Math.Abs(view.Status.Speed - before.Speed) < 0.001 && !view.Status.CanUndoSpeed, $"pressed again it is {view.Status.Speed:0.0} as before, and the button says \"{Label("speedReset")}\"");

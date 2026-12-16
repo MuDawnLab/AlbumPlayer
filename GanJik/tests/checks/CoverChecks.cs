@@ -102,7 +102,7 @@ public static class CoverChecks {
             var pictures = await Task.Run(CoverPictures);
             long bytes = pictures.Sum(p => new FileInfo(p).Length);
             Say($"      {pictures.Count} different covers cut from the test photos, {bytes / 1024.0 / pictures.Count:F0} KB each on average (JPEG quality {CoverRender.JpegQuality})");
-            var first = await MadeUp.Open(data);
+            var first = await MadeUp.Open(data, before: MadeUp.NoDrives);
             await FillCovers(first.Library, first.Paths, 1000, pictures);
             await MadeUp.Close(first.Catalog, first.Library, first.Cache);
 
@@ -126,8 +126,7 @@ public static class CoverChecks {
             });
             Check(unread == 0, $"every cover reads at every size from 60 to 2,400 ({unread} did not)");
 
-            var again = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered);
-            MadeUpDrive(again.Catalog);
+            var again = await MadeUp.Open(data, AlbumPlayer.Core.Place.Covered, c => { MadeUp.NoDrives(c); MadeUpDrive(c); });
             await again.Catalog.AfterFirstScreen();
             using var watch = new LagWatch(work => Dispatcher.UIThread.Post(work, DispatcherPriority.Input));
             var window = new FolderWindow(again.Catalog, AlbumPlayer.Core.Place.Covered);
@@ -175,6 +174,46 @@ public static class CoverChecks {
                     $"every picture in view was there in {ready * 100 / Math.Max(1, frames)}% of the frames, and {caughtUp:F0} ms after stopping; {lag}");
             }
             Say($"      memory after it all: {PrivateMb()} MB of the program's own, {again.Catalog.Tiles.HeldBytes / (1024 * 1024)} MB of it tile pictures ({again.Catalog.Tiles.HeldCount})");
+            window.Tiles.TileSize = 220;
+            await Settle(window);
+            foreach (bool lead in new[] { false, true }) {
+                AppState.Change(AppSettings.LeadScroll, lead ? "1" : "0");
+                window.Tiles.ScrollForChecks(0);
+                again.Catalog.Tiles.DropAll();
+                await MadeUp.Until(() => window.Tiles.PicturesInViewReady());
+                var reads = new System.Collections.Concurrent.ConcurrentBag<(string Key, long Bytes)>();
+                void Read(TileWant want) { if (!want.InView) reads.Add((want.Key, new FileInfo(want.SavedFile!).Length)); }
+                again.Catalog.Tiles.SavedRead += Read;
+                var seen = new HashSet<string>();
+                var clock = Stopwatch.StartNew();
+                double highest = 0;
+                int maxMissing = 0, frames = 0, blank = 0;
+                while (clock.Elapsed.TotalSeconds < 4) {
+                    double t = clock.Elapsed.TotalSeconds;
+                    double y = 3000 * Math.Min(t, 4 - t);
+                    window.Tiles.ScrollForChecks(y);
+                    await Frames(window, 1);
+                    var layout = window.Tiles.Layout;
+                    var missing = window.Tiles.MissingInViewForChecks();
+                    maxMissing = Math.Max(maxMissing, missing.Missing);
+                    if (missing.Missing > 0) blank++;
+                    frames++;
+                    for (int row = layout.RowAt(y); row <= layout.RowAt(y + window.Tiles.Bounds.Height) && row < layout.Rows; row++)
+                        for (int i = layout.RowStart(row); i < layout.RowEnd(row); i++)
+                            seen.Add(Catalog.MemoryKeyOf(window.Tiles.Tiles[layout.Placements[i].Tile]));
+                    highest = Math.Max(highest, again.Catalog.Tiles.HeldBytes / 1048576d);
+                }
+                window.Tiles.ScrollForChecks(0);
+                clock.Restart();
+                Check(await MadeUp.Until(() => window.Tiles.PicturesInViewReady()), "reversal returns to the first row");
+                double elapsed = clock.Elapsed.TotalMilliseconds;
+                again.Catalog.Tiles.SavedRead -= Read;
+                var unused = reads.Where(r => !seen.Contains(r.Key)).ToArray();
+                Say($"reverse lead={lead} missing {blank}/{frames} max {maxMissing}, settle {elapsed:F0} ms, prefetch {reads.Count}, not seen {unused.Length} ({unused.Sum(r => r.Bytes)} compressed file bytes), peak held {highest:F1} MiB");
+            }
+            long held = again.Catalog.Tiles.HeldBytes;
+            again.Catalog.Tiles.DropAll();
+            Say($"tile drop {held} to {again.Catalog.Tiles.HeldBytes} bytes, private {PrivateMb()} MiB");
             await Snap(window, "covers-1000");
             window.Close();
             await MadeUp.Close(again.Catalog, again.Library, again.Cache);

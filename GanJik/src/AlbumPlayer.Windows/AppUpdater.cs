@@ -20,6 +20,9 @@ public sealed class UpdateFile {
 public sealed class UpdateNoteItem {
     public string Group { get; init; } = "better";
     public string Icon { get; init; } = "";
+    public bool Star { get; init; }
+    public string TryKo { get; init; } = "";
+    public string TryEn { get; init; } = "";
     public string TitleKo { get; init; } = "";
     public string TitleEn { get; init; } = "";
     public string TextKo { get; init; } = "";
@@ -173,6 +176,9 @@ public static partial class AppUpdater {
                     var entry = new UpdateNoteItem {
                         Group = (string?)item.Attribute("group") ?? "better",
                         Icon = (string?)item.Attribute("icon") ?? "",
+                        Star = (string?)item.Attribute("star") is "1" or "true",
+                        TryKo = (string?)item.Attribute("tryKo") ?? "",
+                        TryEn = (string?)item.Attribute("tryEn") ?? "",
                         TitleKo = (string?)item.Attribute("titleKo") ?? "",
                         TitleEn = (string?)item.Attribute("titleEn") ?? "",
                         TextKo = (string?)item.Attribute("textKo") ?? "",

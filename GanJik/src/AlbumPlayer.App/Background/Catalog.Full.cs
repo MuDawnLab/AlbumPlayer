@@ -45,7 +45,7 @@ public sealed partial class Catalog {
     /// </summary>
     /// <param name="native">The upright source at its own size, handed over (it is disposed here); null to read the file.</param>
     /// <param name="sourceFile">The picture file to read when there is no <paramref name="native"/>; "" when there is none to read (a video).</param>
-    void QueueFull(CoverRecord cover, CropFraction crop, double turn, AdjustValues adjust, AdjustSpots spots, SKBitmap? native, int sourceWidth, int sourceHeight, string sourceFile) {
+    Task QueueFull(CoverRecord cover, CropFraction crop, double turn, AdjustValues adjust, AdjustSpots spots, SKBitmap? native, int sourceWidth, int sourceHeight, string sourceFile) {
         var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         lock (fullWorkGate) fullWork = Task.WhenAll(fullWork, done.Task);
         Interlocked.Increment(ref fullWaiting);
@@ -63,6 +63,7 @@ public sealed partial class Catalog {
         }) { IsBackground = true, Priority = ThreadPriority.Lowest, Name = "GanJik full picture" };
         BehindThreads.Add(thread);
         thread.Start();
+        return done.Task;
     }
 
     // "" when it was made; else why not.
@@ -166,11 +167,15 @@ public sealed partial class Catalog {
     /// "clip-3.mp4"), for the clipboard. Kept in the working folder with the copies of pictures; null when the thumbnail
     /// has none (it does not move, or they are still being made).
     /// </summary>
-    public Task<string?> NamedClipCopy(CoverRecord cover, string originalName) => Task.Run(() => {
+    public Task<string?> NamedClipCopy(CoverRecord cover, string originalName) =>
+        Task.Run(() => CopyClipOnWorker(cover, originalName));
+
+    internal string? CopyClipOnWorker(CoverRecord cover, string originalName) {
+        IoGuard.AssertOffUi();
         try {
             if (!cover.HasClip) return null;
             string source = paths.ClipFile(cover.Id, cover.Revision);
             return File.Exists(source) ? ShareCopy(source, originalName, ".mp4") : null;
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); return null; }
-    });
+    }
 }

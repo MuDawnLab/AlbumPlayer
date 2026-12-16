@@ -31,32 +31,11 @@ if (-not $AllowDirty) {
     if ((Get-Item -LiteralPath $exe).LastWriteTime -lt $codeTime) { throw "app\AlbumPlayer.exe is older than the last change to the code ($codeTime). Run build.ps1 first." }
 }
 
-# What may go in from app\, by folder and name.
-function Allowed([string]$relative) {
-    $folder = Split-Path -Parent $relative
-    $name = Split-Path -Leaf $relative
-    switch ($folder) {
-        "" {
-            return $name -eq "AlbumPlayer.exe" -or $name -like "*.dll" -or $name -like "*-LICENSE*.txt" -or $name -like "*-README*.txt"
-        }
-        "tools" {
-            return $name -in @("ffmpeg.exe", "ffprobe.exe", "ffmpeg-LICENSE.txt") -or $name -like "*.dll"
-        }
-        "ai" {
-            return $name -like "*.onnx" -or $name -eq "onnxruntime.dll" -or $name -like "LICENSE-*.txt" -or $name -like "ThirdPartyNotices-*.txt"
-        }
-        default { return $false }
-    }
-}
-
+. (Join-Path $PSScriptRoot 'release-files.ps1')
 $take = @()
-$left = @()
-foreach ($file in Get-ChildItem -LiteralPath $app -Recurse -File -Force) {
-    $relative = $file.FullName.Substring($app.Length + 1)
-    if (Allowed $relative) { $take += [pscustomobject]@{ File = $file; Relative = $relative } } else { $left += $relative }
-}
-foreach ($must in @("AlbumPlayer.exe", "libSkiaSharp.dll", "libHarfBuzzSharp.dll", "av_libglesv2.dll", "e_sqlite3.dll", "libmpv-2.dll")) {
-    if (-not ($take | Where-Object { $_.Relative -eq $must })) { throw "app\$must is missing. Run build.ps1 first." }
+foreach ($relative in Get-AlbumReleaseFiles) {
+    $file = Get-Item -LiteralPath (Join-Path $app $relative) -Force
+    $take += [pscustomobject]@{ File = $file; Relative = $relative }
 }
 
 # Add LICENSE, THIRD-PARTY-NOTICES.md, START-HERE.txt at ZIP root.
@@ -66,6 +45,13 @@ foreach ($extraName in @("LICENSE", "THIRD-PARTY-NOTICES.md", "START-HERE.txt"))
     $take += [pscustomobject]@{ File = (Get-Item -LiteralPath $extraPath); Relative = $extraName }
 }
 
+Assert-AlbumReleaseFiles $take.Relative
+foreach ($entry in $take) {
+    $file = $entry.File
+    if ($file.PSIsContainer -or (($file.Attributes -bor $file.Directory.Attributes -bor (Get-Item $app).Attributes) -band [IO.FileAttributes]::ReparsePoint)) {
+        throw "Not a regular release file: $($entry.Relative)"
+    }
+}
 if (-not $OutputPath) {
     $OutputPath = Join-Path $githubDir "release\AlbumPlayer-Windows.zip"
 }
@@ -88,7 +74,6 @@ Move-Item -LiteralPath $part -Destination $zip -Force
 $size = (Get-Item -LiteralPath $zip).Length
 $hash = (Get-FileHash -LiteralPath $zip -Algorithm SHA256).Hash
 Write-Host ("{0} files in ZIP root (version {1})" -f $take.Count, $version)
-if ($left.Count -gt 0) { Write-Host "Left out:"; $left | ForEach-Object { Write-Host "  app\$_" } } else { Write-Host "Left out: nothing" }
 Write-Host ("ZIP      {0}" -f $zip)
 Write-Host ("Size     {0:N0} bytes ({1:N1} MB)" -f $size, ($size / 1MB))
 Write-Host ("SHA-256  {0}" -f $hash)

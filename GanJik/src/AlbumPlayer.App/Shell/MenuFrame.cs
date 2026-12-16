@@ -13,7 +13,10 @@ namespace AlbumPlayer.App.Shell;
 public sealed record MenuEntry(string Label, Action? Run = null) {
     public bool Marked { get; init; }
     public bool Enabled { get; init; } = true;
+    public bool Bold { get; init; }
     public IReadOnlyList<MenuEntry>? Under { get; init; }
+    /// <summary>A line most people do not need: it goes into the [더 보기] submenu at the end of our own lines.</summary>
+    public bool Advanced { get; init; }
     /// <summary>What the line does, in a sentence or two. It is said beside the menu while the line is the chosen one.</summary>
     public string? About { get; init; }
     /// <summary>The same words, asked for at the moment the line is chosen, where they depend on something that is found out
@@ -47,8 +50,23 @@ public static class MenuFrame {
     /// <summary>For the checks: when the lines that came late began to go in (on the clock of the lag watch).</summary>
     internal static double LastArrivedAtForChecks { get; private set; }
 
+    /// <summary>The lines marked <see cref="MenuEntry.Advanced"/> go, in their order, into one [더 보기] submenu at the end; with none,
+    /// there is no such line.</summary>
+    internal static IReadOnlyList<MenuEntry> Folded(IReadOnlyList<MenuEntry> entries) {
+        if (!entries.Any(e => e.Advanced)) return entries;
+        var kept = entries.Where(e => !e.Advanced).ToList();
+        // (A divider left at the end, or two in a row, by what went.)
+        for (int i = kept.Count - 1; i >= 0; i--)
+            if (kept[i].IsDivider && kept[i].Under == null && (i == kept.Count - 1 || i == 0 || kept[i - 1].IsDivider)) kept.RemoveAt(i);
+        kept.Add(new MenuEntry(MoreText.Now) { Under = entries.Where(e => e.Advanced).ToList() });
+        return kept;
+    }
+
+    public static readonly LocalText MoreText = new("더 보기", "More");
+
     public static ContextMenu Show(Control at, IReadOnlyList<MenuEntry> entries, Func<Task<IReadOnlyList<MenuEntry>>>? more = null, Action? closed = null, MenuEntry? footer = null) {
         IoGuard.AssertOnUi();
+        entries = Folded(entries);
         // A menu of the person's own: the one opened ahead is not needed any more (and must not be in its way).
         opened = true;
         EndAhead();
@@ -170,9 +188,13 @@ public static class MenuFrame {
             var key = new TextBlock { Text = entry.Label[(tab + 1)..], FontSize = 12, Margin = new Avalonia.Thickness(28, 0, 0, 0), VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center, Classes = { "subtle" } };
             DockPanel.SetDock(key, Dock.Right);
             row.Children.Add(key);
-            row.Children.Add(new TextBlock { Text = entry.Label[..tab], VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
+            row.Children.Add(new TextBlock { Text = entry.Label[..tab], MaxWidth = 260, TextWrapping = Avalonia.Media.TextWrapping.Wrap, VerticalAlignment = Avalonia.Layout.VerticalAlignment.Center });
             item.Header = row;
         }
+        else if (entry.Label.Length > 24) item.Header = new TextBlock {
+            Text = entry.Label, MaxWidth = 320, TextWrapping = Avalonia.Media.TextWrapping.Wrap
+        };
+        if (entry.Bold) item.FontWeight = Avalonia.Media.FontWeight.Bold;
         if (entry.Marked) item.Icon = new TextBlock { Text = "✓", FontSize = 12 };
         else if (marks) item.Icon = MarkRoom();
         if (entry.Under != null) foreach (var under in entry.Under) item.Items.Add(Item(under));
@@ -380,6 +402,7 @@ public static class MenuFrame {
     /// </summary>
     public static void OpenOneAhead(Control at, IReadOnlyList<MenuEntry>? lines = null) {
         IoGuard.AssertOnUi();
+        if (lines != null) lines = Folded(lines);
         if (opened || TopLevel.GetTopLevel(at) is not { } top) return;
         opened = true;
         ContextMenu? menu = null;

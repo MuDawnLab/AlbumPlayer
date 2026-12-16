@@ -56,7 +56,7 @@ public sealed class StackedFrameResult : IDisposable {
 public static class SharpFrameEngine {
     const int ScoreMaxSide = 640;
 
-    readonly record struct RawBgrFrame(int Width, int Height, byte[] Pixels);
+    internal readonly record struct RawBgrFrame(int Width, int Height, byte[] Pixels);
 
     /// <summary>
     /// Searches around <paramref name="centerSec"/> within ±searchRadiusSec for the sharpest frame
@@ -270,10 +270,11 @@ public static class SharpFrameEngine {
             int coarseStep = Math.Max(2, Math.Max(w, h) / 320);
             var refCoarse = DownsampleLuma(refFrame, coarseStep, out int cw, out int ch);
 
+            var fine = ReferenceSamples(refFrame, maxRadius);
             for (int k = 0; k < frames.Count; k++) {
                 stop.ThrowIfCancellationRequested();
                 if (k == refIdx) continue;
-                var (dx, dy) = AlignToReference(refFrame, refCoarse, cw, ch, frames[k], coarseStep, maxRadius);
+                var (dx, dy) = AlignToReference(refFrame, refCoarse, cw, ch, frames[k], coarseStep, maxRadius, fine);
                 shifts[k] = (dx, dy);
                 totalShiftMag += Math.Sqrt(dx * dx + dy * dy);
                 progress?.Invoke(0.40 + 0.25 * ((k + 1) / (double)frames.Count));
@@ -417,7 +418,7 @@ public static class SharpFrameEngine {
     /// <summary>Exposure weight (0.25..1.0): gently penalizes overly dark (&lt;25) or blown-out (&gt;235) frames.</summary>
     public static double ExposureWeight(double meanY) => 0.25 + 0.75 * AutoCoverAnalyzer.BrightnessScore(meanY);
 
-    static byte[] DownsampleLuma(RawBgrFrame frame, int step, out int cw, out int ch) {
+    internal static byte[] DownsampleLuma(RawBgrFrame frame, int step, out int cw, out int ch) {
         cw = Math.Max(1, frame.Width / step);
         ch = Math.Max(1, frame.Height / step);
         byte[] luma = new byte[cw * ch];
@@ -434,14 +435,40 @@ public static class SharpFrameEngine {
         return luma;
     }
 
-    static (int Dx, int Dy) AlignToReference(
+    internal static byte[] ReferenceSamples(RawBgrFrame frame, int radius) {
+        int w = frame.Width, h = frame.Height;
+        int stride = Math.Max(2, Math.Max(w, h) / 240);
+        int mx = Math.Max(radius + 2, w / 10), my = Math.Max(radius + 2, h / 10);
+        int columns = Math.Max(0, (w - 2 * mx + stride - 1) / stride);
+        int rows = Math.Max(0, (h - 2 * my + stride - 1) / stride);
+        var samples = new byte[columns * rows];
+        byte[] pixels = frame.Pixels;
+        int i = 0;
+        for (int y = my; y < h - my; y += stride)
+            for (int x = mx; x < w - mx; x += stride) {
+                int p = (w * y + x) * 3;
+                samples[i++] = (byte)((29 * pixels[p] + 150 * pixels[p + 1] + 77 * pixels[p + 2]) >> 8);
+            }
+        return samples;
+    }
+
+    internal static (int Dx, int Dy) AlignToReference(
         RawBgrFrame refFull,
         byte[] refCoarse,
         int cw,
         int ch,
         RawBgrFrame candFull,
         int coarseStep,
-        int maxRadius) {
+        int maxRadius, byte[]? fine = null) {
+        static IEnumerable<(int X, int Y)> Candidates(int left, int right, int top, int bottom) {
+            if (left <= 0 && right >= 0 && top <= 0 && bottom >= 0) yield return (0, 0);
+            for (int y = top; y <= bottom; y++)
+                for (int x = left; x <= right; x++)
+                    if (x != 0 || y != 0) yield return (x, y);
+        }
+        static bool Better(long score, int dx, int dy, long best, int bx, int by) =>
+            score < best || score == best && dx * dx + dy * dy < bx * bx + by * by;
+
         // Level 1: Coarse search on downsampled grayscale image.
         var candCoarse = DownsampleLuma(candFull, coarseStep, out _, out _);
         int coarseR = Math.Max(1, (maxRadius + coarseStep - 1) / coarseStep);
@@ -451,21 +478,20 @@ public static class SharpFrameEngine {
         long bestCSad = long.MaxValue;
 
         if (cw > marginX * 2 + 2 && ch > marginY * 2 + 2) {
-            for (int dy = -coarseR; dy <= coarseR; dy++) {
-                for (int dx = -coarseR; dx <= coarseR; dx++) {
-                    long sad = 0;
-                    for (int y = marginY; y < ch - marginY; y++) {
-                        int rOff = y * cw;
-                        int cOff = (y + dy) * cw + dx;
-                        for (int x = marginX; x < cw - marginX; x++) {
-                            sad += Math.Abs(refCoarse[rOff + x] - candCoarse[cOff + x]);
-                        }
+            foreach (var (dx, dy) in Candidates(-coarseR, coarseR, -coarseR, coarseR)) {
+                long sad = 0;
+                for (int y = marginY; y < ch - marginY && sad <= bestCSad; y++) {
+                    int rOff = y * cw;
+                    int cOff = (y + dy) * cw + dx;
+                    for (int x = marginX; x < cw - marginX; x++) {
+                        sad += Math.Abs(refCoarse[rOff + x] - candCoarse[cOff + x]);
                     }
-                    if (sad < bestCSad) {
-                        bestCSad = sad;
-                        bestCDx = dx;
-                        bestCDy = dy;
-                    }
+                }
+                if (Better(sad, dx, dy, bestCSad, bestCDx, bestCDy)) {
+                    bestCSad = sad;
+                    bestCDx = dx;
+                    bestCDy = dy;
+                    if (sad == 0 && dx == 0 && dy == 0) break;
                 }
             }
         }
@@ -486,30 +512,28 @@ public static class SharpFrameEngine {
 
         if (w <= fMarginX * 2 + stride || h <= fMarginY * 2 + stride) return (estDx, estDy);
 
-        byte[] rPix = refFull.Pixels;
+        fine ??= ReferenceSamples(refFull, maxRadius);
         byte[] cPix = candFull.Pixels;
         int bestDx = estDx, bestDy = estDy;
         long bestSad = long.MaxValue;
 
-        for (int dy = fineMinDy; dy <= fineMaxDy; dy++) {
-            for (int dx = fineMinDx; dx <= fineMaxDx; dx++) {
-                long sad = 0;
-                for (int y = fMarginY; y < h - fMarginY; y += stride) {
-                    int rRow = y * rowBytes;
-                    int cRow = (y + dy) * rowBytes;
-                    for (int x = fMarginX; x < w - fMarginX; x += stride) {
-                        int rp = rRow + x * 3;
-                        int cp = cRow + (x + dx) * 3;
-                        int rl = (29 * rPix[rp] + 150 * rPix[rp + 1] + 77 * rPix[rp + 2]) >> 8;
-                        int cl = (29 * cPix[cp] + 150 * cPix[cp + 1] + 77 * cPix[cp + 2]) >> 8;
-                        sad += Math.Abs(rl - cl);
-                    }
+        foreach (var (dx, dy) in Candidates(fineMinDx, fineMaxDx, fineMinDy, fineMaxDy)) {
+            long sad = 0;
+            int sample = 0;
+            for (int y = fMarginY; y < h - fMarginY && sad <= bestSad; y += stride) {
+                int cRow = (y + dy) * rowBytes;
+                for (int x = fMarginX; x < w - fMarginX; x += stride) {
+                    int cp = cRow + (x + dx) * 3;
+                    int rl = fine[sample++];
+                    int cl = (29 * cPix[cp] + 150 * cPix[cp + 1] + 77 * cPix[cp + 2]) >> 8;
+                    sad += Math.Abs(rl - cl);
                 }
-                if (sad < bestSad) {
-                    bestSad = sad;
-                    bestDx = dx;
-                    bestDy = dy;
-                }
+            }
+            if (Better(sad, dx, dy, bestSad, bestDx, bestDy)) {
+                bestSad = sad;
+                bestDx = dx;
+                bestDy = dy;
+                if (sad == 0 && dx == 0 && dy == 0) break;
             }
         }
 
@@ -533,20 +557,25 @@ public static class SharpFrameEngine {
         int height = Math.Abs(rawHeight);
         if (width <= 0 || height <= 0 || bpp != 24 || fileSize < 54 || pixelOffset < 54) return false;
 
-        int remaining = fileSize - 54;
-        byte[] body = new byte[remaining];
-        if (!ReadExact(stream, body, 0, remaining)) return false;
-
-        int bmpRowBytes = (width * 3 + 3) & ~3;
-        int dataStart = pixelOffset - 54;
-        if (dataStart < 0 || dataStart + bmpRowBytes * height > body.Length) return false;
-
-        byte[] packed = new byte[width * height * 3];
+        long stride = ((long)width * 3 + 3) & ~3L;
+        if (stride > int.MaxValue || pixelOffset + stride * height > fileSize) return false;
         int dstRowBytes = width * 3;
-        for (int y = 0; y < height; y++) {
-            int srcY = bottomUp ? (height - 1 - y) : y;
-            Buffer.BlockCopy(body, dataStart + srcY * bmpRowBytes, packed, y * dstRowBytes, dstRowBytes);
+        byte[] packed = new byte[dstRowBytes * height];
+        // Consume row padding and any metadata without retaining a second full frame.
+        bool Skip(int bytes) {
+            while (bytes > 0) {
+                int n = Math.Min(header.Length, bytes);
+                if (!ReadExact(stream, header, 0, n)) return false;
+                bytes -= n;
+            }
+            return true;
         }
+        if (!Skip(pixelOffset - 54)) return false;
+        for (int y = 0; y < height; y++) {
+            int dst = bottomUp ? height - 1 - y : y;
+            if (!ReadExact(stream, packed, dst * dstRowBytes, dstRowBytes) || !Skip((int)stride - dstRowBytes)) return false;
+        }
+        if (!Skip(fileSize - pixelOffset - (int)stride * height)) return false;
 
         frame = new RawBgrFrame(width, height, packed);
         return true;

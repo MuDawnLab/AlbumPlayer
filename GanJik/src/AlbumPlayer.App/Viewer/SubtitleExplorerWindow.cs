@@ -8,7 +8,9 @@ using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Platform.Storage;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AlbumPlayer.App.Shell;
+using AlbumPlayer.App.Background;
 using AlbumPlayer.Core;
 using AlbumPlayer.Media.Mpv;
 
@@ -46,6 +48,11 @@ public sealed class SubtitleExplorerWindow : AppWindow {
     void GoTo(Row row) => viewer.Engine?.Seek(Math.Max(0, row.Cue.StartMs + viewer.Status.SubtitleDelay * 1000));
 
     readonly ViewerWindow viewer;
+    readonly Button extract;
+    CancellationTokenSource? extracting;
+    string? extractingVideo;
+    internal Button ExtractButton => extract;
+    internal Button SaveButton => save;
     readonly ListBox list = new() { Classes = { "tree" } };
     readonly TextBox search = new() { Classes = { "plain" }, Width = 190 };
     readonly TextBlock info = new() { FontSize = 12, Classes = { "subtle" }, Margin = new Thickness(10, 4, 10, 6), TextTrimming = TextTrimming.CharacterEllipsis };
@@ -53,12 +60,12 @@ public sealed class SubtitleExplorerWindow : AppWindow {
     readonly TextBlock empty = new() { TextWrapping = TextWrapping.Wrap, MaxWidth = 420, TextAlignment = TextAlignment.Center, HorizontalAlignment = HorizontalAlignment.Center, LineHeight = 21, Classes = { "subtle" } };
     readonly StackPanel emptyPanel = new() { Spacing = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(16), IsVisible = false };
     readonly WrapPanel emptyActions = new() { Orientation = Orientation.Horizontal, ItemSpacing = 8, LineSpacing = 6, HorizontalAlignment = HorizontalAlignment.Center };
-    readonly Button emptyOpenBtn, emptyAiGenBtn;
-    readonly Button jumpNow, sync, syncMore, undo, save, edit, visible, open, language, aiGenSub, aiSub, fontSmaller, fontLarger;
+    readonly Button emptyOpenBtn, emptyAiGenBtn, emptyChooseBtn;
+    readonly Button jumpNow, sync, syncMore, undo, save, edit, visible, open, language, aiGenSub, aiGenChoose, aiSub, fontSmaller, fontLarger;
     readonly StackPanel fontRow;
     readonly TextBox fontSizeBox = new() { Classes = { "number" }, Width = 42, MinWidth = 0, MinHeight = 26, Padding = new Thickness(4, 2), FontSize = 12.5, MaxLength = 2, HorizontalContentAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
     int fontSize;
-    bool sttBusy, aiSubBusy;
+    bool aiSubBusy;
     readonly StackPanel editor = new() { IsVisible = false, Margin = new Thickness(8, 4, 8, 4), Spacing = 4 };
     readonly TextBox editBox = new() { AcceptsReturn = true, TextWrapping = TextWrapping.Wrap, MinHeight = 54, MaxHeight = 120 };
     readonly DockPanel confirm = new() { IsVisible = false, Margin = new Thickness(8, 4, 8, 4) };
@@ -69,6 +76,18 @@ public sealed class SubtitleExplorerWindow : AppWindow {
     string shownSearch = "", shownGroup = "";
     List<Row> rows = new();
     SubtitleCue? editing;
+    SubtitleFile? editingFile;
+    bool applying;
+    internal bool PendingLine => applying || editing != null && editBox.Text != editing.Text;
+
+    internal void FocusLine() {
+        Activate();
+        editBox.Focus();
+        Ask(L.P("수정한 줄을 저장할까요?", "Save the edited line?"),
+            (ViewerTexts.Save.Now, () => { HideConfirm(); Save(false, null); }),
+            (L.P("수정 취소", "Discard line edit"), () => { HideConfirm(); EndEdit(false); }),
+            (ViewerTexts.KeepEditing.Now, HideConfirm));
+    }
     bool gone;
 
     public SubtitleExplorerWindow(ViewerWindow viewer) : base(false) {
@@ -94,9 +113,15 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         ToolTip.SetTip(open, TextRules.KeepWords(L.P("다른 .srt·.ass·.vtt 자막 파일을 열어요", "Open another .srt, .ass, or .vtt subtitle file")));
         language = Tool("", OpenLanguages);
         ToolTip.SetTip(language, TextRules.KeepWords(L.P("자막 파일에 들어 있는 다른 언어 트랙을 골라요", "Switch to another language track in this subtitle file")));
-        aiGenSub = Tool(AiConnectTexts.SttExplorerButton, StartGenerateSubtitles, AiConnectTexts.SttMenuTip);
+        aiGenSub = Tool(AiConnectTexts.SttExplorerButton, () => StartMakeSubtitles(), AiConnectTexts.SttMenuTip);
+        aiGenChoose = Tool("▾", () => StartMakeSubtitles(choose: true));
+        aiGenChoose.Padding = new Thickness(6, 3, 6, 4);
+        ToolTip.SetTip(aiGenChoose, TextRules.KeepWords(AiConnectTexts.SttChooseButton.Now + "\n" + AiConnectTexts.SttChooseTip.Now));
+        Avalonia.Automation.AutomationProperties.SetName(aiGenChoose, AiConnectTexts.SttChooseButton.Now);
         aiSub = Tool(AiConnectTexts.SubButton, OpenAiSubtitleMenu, AiConnectTexts.SubTip);
-        foreach (var button in new[] { jumpNow, sync, syncMore, undo, save, edit, visible, open, language, aiGenSub, aiSub }) bar.Children.Add(button);
+        extract = Tool(L.P("영상 안의 자막 꺼내기", "Extract embedded subtitles"), () => _ = ReadEmbedded());
+        ToolTip.SetTip(extract, TextRules.KeepWords(L.P("영상 파일은 바뀌지 않습니다. [저장]을 누르면 영상 옆에 SRT 파일이 생깁니다.", "Leaves the video intact. Save to create an SRT beside it.")));
+        foreach (var button in new[] { jumpNow, sync, syncMore, undo, save, edit, visible, open, extract, language, aiGenSub, aiGenChoose, aiSub }) bar.Children.Add(button);
         search.PlaceholderText = ViewerTexts.SubtitleSearch.Now;
         search.TextChanged += (_, _) => Fill(viewer.Status);
         search.KeyDown += (_, e) => { if (e.Key == Key.Escape) { search.Text = ""; list.Focus(); e.Handled = true; } else if (e.Key is Key.Enter or Key.Down) { list.Focus(); e.Handled = true; } };
@@ -139,6 +164,18 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             ApplyFontSize(fontSize + (e.Delta.Y > 0 ? 1 : -1), save: true);
             e.Handled = true;
         }, Avalonia.Interactivity.RoutingStrategies.Tunnel);
+        // The person moving the list themself (wheel, scroll bar, dragging) stops the following for a while; the mouse only
+        // resting on the list does not.
+        list.AddHandler(PointerWheelChangedEvent, (_, e) => { if ((e.KeyModifiers & KeyModifiers.Control) == 0) HandMoved(); },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        list.AddHandler(PointerPressedEvent, (_, e) => {
+            if (OnScrollBar(e.Source as Visual)) { handHolding = true; HandMoved(); }
+        }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        list.AddHandler(PointerReleasedEvent, (_, _) => { if (handHolding) { handHolding = false; HandMoved(); } },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        list.AddHandler(PointerCaptureLostEvent, (_, _) => { if (handHolding) { handHolding = false; HandMoved(); } },
+            Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        list.AddHandler(InputElement.ScrollGestureEvent, (_, _) => HandMoved(), Avalonia.Interactivity.RoutingStrategies.Bubble, handledEventsToo: true);
         // One click only selects; a double click goes to that scene.
         list.DoubleTapped += (_, _) => { if (list.SelectedItem is Row row) GoTo(row); };
         list.SelectionChanged += (_, _) => Buttons(viewer.Status);
@@ -147,6 +184,9 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         var cancelEdit = new Button { Classes = { "plain" }, Content = ViewerTexts.Cancel.Now };
         applyEdit.Click += (_, _) => EndEdit(true);
         cancelEdit.Click += (_, _) => EndEdit(false);
+        editBox.TextChanged += (_, _) => {
+            if (!applying && Editing) viewer.Engine?.HoldSubtitleDraft(PendingLine ? editingFile : null);
+        };
         editBox.KeyDown += (_, e) => {
             if (e.Key == Key.Escape) { EndEdit(false); e.Handled = true; }
             else if (e.Key == Key.Enter && (e.KeyModifiers & KeyModifiers.Control) != 0) { EndEdit(true); e.Handled = true; }
@@ -177,9 +217,14 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         emptyOpenBtn = new Button { Classes = { "plain" }, Content = ViewerTexts.OpenSubtitleFile.Now, MinHeight = 30, Padding = new Thickness(12, 3) };
         emptyOpenBtn.Click += (_, _) => ChooseFile();
         emptyAiGenBtn = new Button { Classes = { "plain", "chosen" }, Content = L.P("AI로 자막 만들기", "Generate subtitles with AI"), MinHeight = 30, Padding = new Thickness(12, 3) };
-        emptyAiGenBtn.Click += (_, _) => StartGenerateSubtitles();
+        emptyAiGenBtn.Click += (_, _) => StartMakeSubtitles();
+        ToolTip.SetTip(emptyAiGenBtn, TextRules.KeepWords(AiConnectTexts.SttMenuTip.Now));
+        emptyChooseBtn = new Button { Classes = { "plain" }, Content = AiConnectTexts.SttChooseButton.Now, MinHeight = 30, Padding = new Thickness(12, 3) };
+        emptyChooseBtn.Click += (_, _) => StartMakeSubtitles(choose: true);
+        ToolTip.SetTip(emptyChooseBtn, TextRules.KeepWords(AiConnectTexts.SttChooseTip.Now));
         emptyActions.Children.Add(emptyOpenBtn);
         emptyActions.Children.Add(emptyAiGenBtn);
+        emptyActions.Children.Add(emptyChooseBtn);
         emptyPanel.Children.Add(empty);
         emptyPanel.Children.Add(emptyActions);
 
@@ -191,12 +236,19 @@ public sealed class SubtitleExplorerWindow : AppWindow {
 
         viewer.StatusChanged += Refresh;
         AppState.SettingsChanged += RefreshSettingsFromAnyThread;
+        viewer.Catalog.SubtitleMakingChanged += RefreshMakingFromAnyThread;
         AiConnectionNotice.Changed += RefreshAiLabelFromAnyThread;
-        Closing += (_, _) => RememberPlace();
+        Closing += (_, e) => {
+            if (PendingLine && viewer.Engine != null) { e.Cancel = true; FocusLine(); return; }
+            RememberPlace();
+        };
         Closed += (_, _) => {
             gone = true;
+            viewer.Engine?.HoldSubtitleDraft(null);
+            extracting?.Cancel();
             viewer.StatusChanged -= Refresh;
             AppState.SettingsChanged -= RefreshSettingsFromAnyThread;
+            viewer.Catalog.SubtitleMakingChanged -= RefreshMakingFromAnyThread;
             AiConnectionNotice.Changed -= RefreshAiLabelFromAnyThread;
         };
         RefreshAiLabel();
@@ -254,6 +306,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
 
     void Refresh(ViewerStatus status) {
         if (gone) return;
+        if (extractingVideo is { } video && (viewer.SubtitleVideo is not { } on || !PathText.Same(video, on))) extracting?.Cancel();
         Fill(status);
         Buttons(status);
         if (confirm.IsVisible && confirmFile != null && !ReferenceEquals(status.Subtitle, confirmFile)) HideConfirm();
@@ -263,15 +316,48 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         Row? now = null;
         if (status.Motion && rows.Count > 0) {
             double at = status.PositionMs - status.SubtitleDelay * 1000;
-            int last = rows.FindLastIndex(r => r.Cue.StartMs <= at);
-            for (int i = last; i >= 0 && i >= last - 3; i--) if (rows[i].Cue.EndMs > at) { now = rows[i]; break; }
+            now = rows.FindLast(r => r.Cue.StartMs <= at && r.Cue.EndMs > at);
         }
         if (!ReferenceEquals(now, nowRow)) {
             if (nowRow != null) ShowNow(nowRow, false);
             nowRow = now;
             if (now != null) ShowNow(now, true);
         }
-        if (now != null && !status.Paused && !list.IsPointerOver && editing == null && (search.Text ?? "").Length == 0) list.ScrollIntoView(now);
+        if (now != null && !status.Paused && editing == null && (search.Text ?? "").Length == 0 && !HandResting()) KeepInMiddle(now);
+    }
+
+    // When the person last moved the list themself, and whether the scroll bar is held now.
+    long handMovedAt = long.MinValue / 2;
+    bool handHolding;
+
+    void HandMoved() => handMovedAt = Environment.TickCount64;
+
+    bool HandResting() => handHolding
+        || Environment.TickCount64 - handMovedAt < AppState.Settings.Get(AppSettings.SubtitleExplorerFollowPause) * 1000L;
+
+    static bool OnScrollBar(Visual? from) {
+        for (var at = from; at != null; at = at.GetVisualParent()) {
+            if (at is ScrollBar) return true;
+            if (at is ListBoxItem) return false;
+        }
+        return false;
+    }
+
+    // The line is brought near the middle of the list (not left at its very edge). Nothing moves when it is there already.
+    void KeepInMiddle(Row row) {
+        list.ScrollIntoView(row);
+        if (!Center(row)) Dispatcher.UIThread.Post(() => { if (!gone) Center(row); }, DispatcherPriority.Loaded);
+    }
+
+    bool Center(Row row) {
+        if (list.Scroll is not ScrollViewer scroll || list.ContainerFromItem(row) is not Control box || box.Bounds.Height <= 0) return false;
+        if (box.TranslatePoint(new Point(0, 0), scroll) is not { } top) return false;
+        double viewport = scroll.Viewport.Height;
+        if (viewport <= 0) return false;
+        double delta = top.Y + box.Bounds.Height / 2 - viewport / 2;
+        double to = Math.Clamp(scroll.Offset.Y + delta, 0, Math.Max(0, scroll.Extent.Height - viewport));
+        if (Math.Abs(to - scroll.Offset.Y) > 2) scroll.Offset = new Vector(scroll.Offset.X, to);
+        return true;
     }
 
     void Fill(ViewerStatus status) {
@@ -290,6 +376,12 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         rows = file == null ? new List<Row>() : file.Cues.OrderBy(c => c.StartMs)
             .Where(c => wanted.Length == 0 || c.Text.Contains(wanted, StringComparison.CurrentCultureIgnoreCase))
             .Select(c => new Row(c, Stamp(c.StartMs), c.Text.Replace("\n", "  ⏎  "))).ToList();
+        if (scrolled != null) {
+            var positions = new Dictionary<SubtitleCue, int>(ReferenceEqualityComparer.Instance);
+            if (list.ItemsSource is List<Row> before)
+                for (int i = 0; i < before.Count; i++) positions.TryAdd(before[i].Cue, i);
+            rows = rows.OrderBy(r => positions.GetValueOrDefault(r.Cue, int.MaxValue)).ToList();
+        }
         list.ItemsSource = rows;
         if (keep != null) { int at = rows.FindIndex(r => ReferenceEquals(r.Cue, keep)); if (at >= 0) list.SelectedIndex = at; }
         if (scrolled is { } offset && offset.Y > 0) {
@@ -305,7 +397,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         empty.Text = TextRules.KeepWords((file == null ? status.HasOwnSubtitle ? ViewerTexts.SubtitleOwn : ViewerTexts.SubtitleNoFile : ViewerTexts.SubtitleNoMatch).Now);
         if (file == null) { info.Text = ""; Title = ViewerTexts.SubtitleExplorer.Now; return; }
         string moved = file.MovedMs != 0 ? " · " + ViewerTexts.SubtitleMoved.Format(file.MovedMs / 1000.0) : "";
-        info.Text = PathText.NameOf(file.Path) + " · " + ViewerTexts.SubtitleLines.Format(rows.Count.ToString("N0", L.Culture)) + moved + (file.Dirty ? " · " + ViewerTexts.NotSavedYet.Now : "");
+        info.Text = PathText.NameOf(file.Path) + " · " + ViewerTexts.SubtitleLines.Format(rows.Count.ToString("N0", L.Culture)) + moved + (file.Dirty || file.Extracted ? " · " + ViewerTexts.NotSavedYet.Now : "");
         Title = (file.Dirty ? "• " : "") + ViewerTexts.SubtitleExplorer.Now;
     }
 
@@ -317,13 +409,16 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         jumpNow.IsVisible = sync.IsVisible = syncMore.IsVisible = undo.IsVisible = save.IsVisible = edit.IsVisible = aiSub.IsVisible = search.IsVisible = fontRow.IsVisible = has;
         visible.IsVisible = has || status.HasOwnSubtitle;
         jumpNow.IsEnabled = status.Motion && has;
-        sync.IsEnabled = syncMore.IsEnabled = edit.IsEnabled = chosen;
-        undo.IsEnabled = file?.CanUndo == true;
-        save.IsEnabled = file?.Dirty == true;
+        sync.IsEnabled = syncMore.IsEnabled = edit.IsEnabled = chosen && !Editing;
+        undo.IsEnabled = !Editing && file?.CanUndo == true;
+        save.IsEnabled = !applying && (Editing || file is { Dirty: true } or { Extracted: true });
+        extract.IsVisible = status.HasOwnSubtitle && viewer.SubtitleVideo is { } path && System.IO.Path.IsPathFullyQualified(path);
+        extract.IsEnabled = extracting == null && file is not { Dirty: true } && !Editing;
         visible.Content = (status.SubtitlesVisible ? ViewerTexts.HideSubtitles : ViewerTexts.ShowSubtitles).Now;
         visible.IsEnabled = has || status.HasOwnSubtitle;
-        open.IsEnabled = emptyOpenBtn.IsEnabled = status.Motion;
-        aiGenSub.IsEnabled = emptyAiGenBtn.IsEnabled = status.Motion && !sttBusy;
+        open.IsEnabled = emptyOpenBtn.IsEnabled = status.Motion && !Editing;
+        bool making = status.Motion && viewer.Catalog.IsMakingSubtitles(viewer.SubtitleVideo);
+        aiGenSub.IsEnabled = aiGenChoose.IsEnabled = emptyAiGenBtn.IsEnabled = emptyChooseBtn.IsEnabled = status.Motion && !making;
         aiSub.IsEnabled = has && !aiSubBusy;
         language.IsVisible = file is { Groups.Count: > 1 };
         if (file != null && language.IsVisible) language.Content = file.GroupLabel(file.ActiveGroup) + "  ▾";
@@ -389,12 +484,14 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             ShowNow(target, true);
         }
         list.SelectedItem = target;
-        list.ScrollIntoView(target);
+        // (Asked for: the following starts again at once.)
+        handMovedAt = long.MinValue / 2;
+        KeepInMiddle(target);
         if (clearedSearch) {
             var targetRef = target;
             Dispatcher.UIThread.Post(() => {
                 if (!gone && ReferenceEquals(list.SelectedItem, targetRef)) {
-                    list.ScrollIntoView(targetRef);
+                    KeepInMiddle(targetRef);
                     if (ReferenceEquals(nowRow, targetRef)) ShowNow(targetRef, true);
                 }
             }, DispatcherPriority.Loaded);
@@ -403,9 +500,12 @@ public sealed class SubtitleExplorerWindow : AppWindow {
 
     // The chosen line starts at the scene on screen: the whole subtitle moves with it, or only this line and after.
     void Sync(bool onlyFromHere) {
-        if (list.SelectedItem is not Row row) return;
+        if (Editing || shown == null || list.SelectedItem is not Row row) return;
+        var target = shown;
         var cue = row.Cue;
-        viewer.Engine?.EditSubtitle((file, now) => file.SyncTo(cue, now, onlyFromHere));
+        viewer.Engine?.EditSubtitle((file, now) => {
+            if (ReferenceEquals(file, target)) file.SyncTo(cue, now, onlyFromHere);
+        });
     }
 
     void OpenSyncMenu() {
@@ -414,6 +514,50 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         rowsHere.Children.Add(Folder.Icons.Row(ViewerTexts.MoveAll.Now, () => { flyout.Hide(); Sync(false); }, withMarkColumn: false));
         rowsHere.Children.Add(Folder.Icons.Row(ViewerTexts.MoveAfter.Now, () => { flyout.Hide(); Sync(true); }, withMarkColumn: false));
         flyout.ShowAt(syncMore);
+    }
+
+    async Task ReadEmbedded(EmbeddedTrack? chosen = null) {
+        if (extracting != null || viewer.SubtitleVideo is not { } video || Editing || viewer.Status.SubtitleDirty) return;
+        var previous = viewer.Status.Subtitle;
+        using var stop = new CancellationTokenSource();
+        extracting = stop;
+        extractingVideo = video;
+        extract.IsEnabled = false;
+        Ask(L.P("영상 안의 자막을 읽고 있습니다.", "Reading embedded subtitles."), (ViewerTexts.Cancel.Now, stop.Cancel));
+        try {
+            if (chosen == null) {
+                var tracks = await viewer.Catalog.Tracks(video, stop.Token);
+                stop.Token.ThrowIfCancellationRequested();
+                if (tracks.Length == 0) throw new System.IO.IOException();
+                if (tracks.Length > 1) {
+                    HideConfirm();
+                    var rowsHere = new StackPanel { MinWidth = 180 };
+                    var flyout = new Flyout { Content = new ScrollViewer { Content = rowsHere, MaxHeight = 360 } };
+                    foreach (var track in tracks)
+                        rowsHere.Children.Add(Folder.Icons.Row(track.Label, () => { flyout.Hide(); _ = ReadEmbedded(track); }, withMarkColumn: false));
+                    flyout.ShowAt(extract);
+                    return;
+                }
+                chosen = tracks[0];
+            }
+            if (!PathText.Same(video, chosen.Video.Path)) { HideConfirm(); return; }
+            if (chosen.Picture) {
+                Ask(L.P("그림으로 된 자막이라 꺼낼 수 없어요", "Picture subtitles cannot be extracted as text."), (ViewerTexts.Close.Now, HideConfirm));
+                return;
+            }
+            var file = await viewer.Catalog.ExtractTrack(chosen, stop.Token);
+            stop.Token.ThrowIfCancellationRequested();
+            HideConfirm();
+            if (!gone && !Editing) viewer.Engine?.ShowExtractedSubtitle(video, file, previous);
+        } catch (OperationCanceledException) { HideConfirm(); }
+        catch (Exception problem) {
+            ErrorLog.Quiet(problem);
+            if (!gone) Ask(ViewerTexts.SubtitleFailed.Now, (ViewerTexts.Close.Now, HideConfirm));
+        } finally {
+            extracting = null;
+            extractingVideo = null;
+            if (!gone) Buttons(viewer.Status);
+        }
     }
 
     void OpenLanguages() {
@@ -428,31 +572,59 @@ public sealed class SubtitleExplorerWindow : AppWindow {
     }
 
     void BeginEdit() {
-        if (list.SelectedItem is not Row row) return;
+        if (Editing || shown == null || list.SelectedItem is not Row row) return;
+        editingFile = shown;
         editing = row.Cue;
         editBox.Text = row.Cue.Text;
         editor.IsVisible = true;
+        Buttons(viewer.Status);
         Layouts.Renew(editor);
         Dispatcher.UIThread.Post(() => { editBox.Focus(); editBox.SelectAll(); }, DispatcherPriority.Input);
     }
 
-    void EndEdit(bool apply) {
-        var cue = editing;
-        editing = null;
-        editor.IsVisible = false;
+    void EndEdit(bool apply, Action? then = null) {
+        if (applying) return;
+        void Finish() {
+            editing = null;
+            editingFile = null;
+            viewer.Engine?.HoldSubtitleDraft(null);
+            editor.IsVisible = false;
+            HideConfirm();
+            Buttons(viewer.Status);
+            list.Focus();
+            then?.Invoke();
+        }
+        if (!apply || !PendingLine) { Finish(); return; }
         string text = editBox.Text ?? "";
-        if (apply && cue != null) viewer.Engine?.EditSubtitle((file, _) => file.SetText(cue, text));
-        list.Focus();
+        if (string.IsNullOrWhiteSpace(text)) {
+            Ask(L.P("자막 내용을 입력하거나 수정을 취소하세요.", "Enter subtitle text or cancel the edit."), (ViewerTexts.Close.Now, HideConfirm));
+            return;
+        }
+        if (viewer.Engine is not { } player || editing is not { } cue || editingFile is not { } file) return;
+        applying = true;
+        editBox.IsReadOnly = true;
+        player.ApplySubtitleLine(file, cue, text, ok => Dispatcher.UIThread.Post(() => {
+            applying = false;
+            editBox.IsReadOnly = false;
+            if (gone) return;
+            if (ok) Finish();
+            else Ask(L.P("자막이 바뀌어 적용하지 못했습니다. 입력한 글은 복사할 수 있습니다.", "The subtitle changed. You can still copy your text."), (ViewerTexts.Close.Now, HideConfirm));
+        }));
     }
 
     /// <summary>Writes the subtitle over its file (behind); <paramref name="then"/> runs once it is saved.</summary>
     void Save(bool evenIfChanged, Action? then, SubtitleFile? only = null, bool evenEarly = false) {
+        if (Editing) {
+            var target = editingFile;
+            EndEdit(true, () => Save(evenIfChanged, then, target, evenEarly));
+            return;
+        }
         var engine = viewer.Engine;
         var file = only ?? viewer.Status.Subtitle;
         // An answer given for one file is not used on another opened meanwhile; with no subtitle there is nothing to save.
         if (engine == null || file == null || !ReferenceEquals(file, viewer.Status.Subtitle)) { HideConfirm(); return; }
         // Nothing changed (Ctrl+S once more): nothing is written, and nothing is said to have been.
-        if (!viewer.Status.SubtitleDirty) { HideConfirm(); then?.Invoke(); return; }
+        if (!file.Dirty && !file.Extracted) { HideConfirm(); then?.Invoke(); return; }
         engine.SaveSubtitle(evenIfChanged, evenEarly, file, problem => Dispatcher.UIThread.Post(() => {
             if (gone) return;
             if (problem == null) { viewer.Say(ViewerTexts.SubtitleSaved.Now); HideConfirm(); then?.Invoke(); return; }
@@ -460,6 +632,10 @@ public sealed class SubtitleExplorerWindow : AppWindow {
             if (problem == "early") {
                 Ask(ViewerTexts.SubtitleEarly.Format(file.LinesBeforeZero), (ViewerTexts.SaveAnyway.Now, () => Save(evenIfChanged, then, file, true)), (ViewerTexts.Cancel.Now, HideConfirm));
                 confirmFile = file;
+                return;
+            }
+            if (problem == "taken") {
+                Ask(L.P("같은 이름의 파일이 생겨 저장하지 않았습니다. 그 파일을 옮긴 뒤 다시 저장할 수 있습니다.", "A file with this name now exists. Move it before saving."), (ViewerTexts.Close.Now, HideConfirm));
                 return;
             }
             if (problem == "changed") {
@@ -492,40 +668,39 @@ public sealed class SubtitleExplorerWindow : AppWindow {
 
     internal void OpenAiMenuFromViewer() => Dispatcher.UIThread.Post(OpenAiSubtitleMenu, DispatcherPriority.Loaded);
 
-    void StartGenerateSubtitles() {
-        if (!viewer.Status.Motion || sttBusy) return;
-        if (!AlbumPlayer.Windows.SttClient.IsAnyReady(AppState.Settings, AppState.Paths)) {
-            Ask(AiConnectTexts.SttNeedKey.Now,
-                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai.stt", AppSettings.SttProvider.Key); }),
-                (ViewerTexts.Close.Now, HideConfirm));
-            return;
-        }
-        viewer.StartGenerateSubtitles(
-            onExplorerProgress: msg => {
-                if (!gone && sttBusy) confirmText.Text = TextRules.KeepWords(msg);
-            },
-            onExplorerDone: outcome => {
-                if (gone) return;
-                sttBusy = false;
-                Buttons(viewer.Status);
-                if (outcome.Ok && outcome.SrtPath != null) {
-                    Ask(AiConnectTexts.SttDone.Format(PathText.NameOf(outcome.SrtPath)), (ViewerTexts.Close.Now, HideConfirm));
-                } else if (outcome.SrtPath != null && !string.IsNullOrWhiteSpace(outcome.Error)) {
-                    Ask(outcome.Error, (ViewerTexts.Close.Now, HideConfirm));
-                } else if (outcome.Cancelled) {
-                    Ask(AiConnectTexts.SttCancelled.Now, (ViewerTexts.Close.Now, HideConfirm));
-                } else if (!string.IsNullOrWhiteSpace(outcome.Error)) {
-                    Ask(outcome.Error, (ViewerTexts.Close.Now, HideConfirm));
+    /// <summary>A line is being written: the list must not be read again under it.</summary>
+    internal bool Editing => editing != null;
+
+    void StartMakeSubtitles(bool choose = false) {
+        if (viewer.SubtitleVideo is not { } video || viewer.Catalog.IsMakingSubtitles(video)) return;
+        // (How it goes is said here while this video is the one on; the line closed by the person stays closed.)
+        bool opened = false, ended = false;
+        viewer.StartMakeSubtitles(choose, this,
+            said: words => {
+                if (gone || ended || viewer.SubtitleVideo is not { } on || !PathText.Same(on, video)) return;
+                if (!opened) {
+                    opened = true;
+                    Ask(words,
+                        (WorkTexts.OpenQueue.Now, () => Windows.QueueWindow.Show(viewer.Catalog, this, true)),
+                        (ViewerTexts.Close.Now, HideConfirm));
+                    makingWords = confirmText.Text;
+                } else if (confirm.IsVisible && confirmText.Text == makingWords) {
+                    confirmText.Text = TextRules.KeepWords(words);
+                    makingWords = confirmText.Text;
                 }
             },
-            dialogOwner: this,
-            onStarted: () => {
+            ended: outcome => {
+                ended = true;
                 if (gone) return;
-                sttBusy = true;
                 Buttons(viewer.Status);
-                Ask(AiConnectTexts.SttExtracting.Now, (ViewerTexts.Close.Now, HideConfirm));
+                if (viewer.SubtitleVideo is not { } on || !PathText.Same(on, video)) return;
+                if (confirm.IsVisible && confirmText.Text == makingWords) HideConfirm();
             });
     }
+    // What the line at the foot last said about the making: another question there meanwhile is left alone.
+    string? makingWords;
+
+    void RefreshMakingFromAnyThread() => Dispatcher.UIThread.Post(() => { if (!gone) Buttons(viewer.Status); });
 
     void RefreshSettingsFromAnyThread() => Dispatcher.UIThread.Post(() => {
         if (gone) return;
@@ -538,16 +713,10 @@ public sealed class SubtitleExplorerWindow : AppWindow {
 
     void RefreshAiLabel() {
         if (gone) return;
-        if (AlbumPlayer.Windows.AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
-            string summary = AlbumPlayer.Windows.AiClient.SubtitleDisplaySummary(AppState.Settings, AppState.Paths);
-            if (!string.IsNullOrWhiteSpace(summary)) {
-                aiSubInfo.Text = AiConnectTexts.SubAiCurrentLabel.Format(summary);
-                aiSubInfo.IsVisible = true;
-                return;
-            }
-        }
-        aiSubInfo.Text = "";
-        aiSubInfo.IsVisible = false;
+        // (No translation AI chosen: the line says the general AI translates instead.)
+        string line = AlbumPlayer.Windows.AiClient.SubtitleAiLine(AppState.Settings, AppState.Paths);
+        aiSubInfo.Text = line;
+        aiSubInfo.IsVisible = line.Length > 0;
     }
 
     void OpenAiSubtitleMenu() {
@@ -560,19 +729,20 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         }
         if (!AlbumPlayer.Windows.AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
             Ask(AiConnectTexts.SubNeedAi.Now,
-                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai.chat", AppSettings.SubAiProvider.Key); }),
+                (AiConnectTexts.OpenSettings.Now, () => { HideConfirm(); Windows.OptionsWindow.Open(this, "ai.subtitle", AppSettings.SubAiProvider.Key); }),
                 (ViewerTexts.Close.Now, HideConfirm));
             return;
         }
         var menu = new StackPanel { MinWidth = 230 };
-        string summary = AlbumPlayer.Windows.AiClient.SubtitleDisplaySummary(AppState.Settings, AppState.Paths);
-        if (!string.IsNullOrWhiteSpace(summary)) {
+        string aiLine = AlbumPlayer.Windows.AiClient.SubtitleAiLine(AppState.Settings, AppState.Paths);
+        if (aiLine.Length > 0) {
             menu.Children.Add(new TextBlock {
-                Text = AiConnectTexts.SubAiCurrentLabel.Format(summary),
+                Text = aiLine,
                 FontSize = 11.5,
                 Classes = { "subtle" },
                 Margin = new Thickness(10, 6, 10, 4),
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.Wrap,
+                MaxWidth = 320,
             });
             var sep = new Border { Height = 1, Margin = new Thickness(6, 2, 6, 4) };
             sep[!Border.BackgroundProperty] = sep.GetResourceObservable("Line").ToBinding();
@@ -608,23 +778,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
                 if (gone) return;
                 aiSubBusy = false;
                 Buttons(viewer.Status);
-                if (outcome.Cancelled) {
-                    string cancelMsg = !string.IsNullOrEmpty(outcome.NewPath) && !string.IsNullOrWhiteSpace(outcome.Error)
-                        ? outcome.Error
-                        : AiConnectTexts.SubCancelled.Now;
-                    Ask(cancelMsg, (ViewerTexts.Close.Now, HideConfirm));
-                    return;
-                }
-                if (!outcome.Ok || string.IsNullOrEmpty(outcome.NewPath)) {
-                    Ask(string.IsNullOrWhiteSpace(outcome.Error) ? L.P("자막 처리 중 오류가 났어요.", "Subtitle processing failed.") : outcome.Error,
-                        (ViewerTexts.Close.Now, HideConfirm));
-                    return;
-                }
-                string fileName = PathText.NameOf(outcome.NewPath);
-                string doneMsg = outcome.KeptOriginalChunks > 0
-                    ? AiConnectTexts.SubDonePartial.Format(fileName, outcome.KeptOriginalChunks)
-                    : AiConnectTexts.SubDone.Format(fileName);
-                Ask(doneMsg, (ViewerTexts.Close.Now, HideConfirm));
+                if (ReferenceEquals(confirmFile, file)) HideConfirm();
             });
         if (!started) {
             aiSubBusy = false;
@@ -651,7 +805,7 @@ public sealed class SubtitleExplorerWindow : AppWindow {
         bool typing = e.Source is TextBox;
         bool control = (e.KeyModifiers & KeyModifiers.Control) != 0;
         if (control && e.Key == Key.F) { search.Focus(); search.SelectAll(); e.Handled = true; return; }
-        if (control && e.Key == Key.S && !typing) { Save(false, null); e.Handled = true; return; }
+        if (control && e.Key == Key.S && (!typing || Editing)) { Save(false, null); e.Handled = true; return; }
         if (!typing) {
             if (e.Key == Key.Enter && list.SelectedItem is Row row) { GoTo(row); e.Handled = true; return; }
             if (e.Key == Key.F2) { BeginEdit(); e.Handled = true; return; }

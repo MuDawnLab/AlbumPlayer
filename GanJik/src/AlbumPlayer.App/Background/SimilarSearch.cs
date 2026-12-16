@@ -143,6 +143,7 @@ public sealed class SimilarSearch {
     public void SetLevel(int level) {
         if (level < 0 || level > 2 || level == Level) return;
         Level = level;
+        groupingStop?.Cancel();
         SaveSettings();
         Regroup();
     }
@@ -237,7 +238,10 @@ public sealed class SimilarSearch {
         } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException) { ErrorLog.Quiet(problem); }
         var kept = new Dictionary<SimilarFile, StoredPath>();
         foreach (var f in all) {
-            lock (knownGate) if (known.TryGetValue(KnownKey(f), out var before) && before.SameAs(f)) { SimilarCache.Take(before, f); continue; }
+            lock (knownGate) if (known.TryGetValue(KnownKey(f), out var before) && before.SameAs(f)) {
+                SimilarCache.Take(before, f);
+                if (!f.HasHash || f.BrightnessSpread.HasValue) continue;
+            }
             // (The cache tells names apart regardless of case: files of a case-sensitive folder are not kept there.)
             if (f.CaseExact || !model.Volumes.TryStore(f.Path, out var place) || model.ShelfFor(f.Folder) == null) continue;
             kept[f] = place;
@@ -308,7 +312,8 @@ public sealed class SimilarSearch {
             Dispatcher.UIThread.Post(() => { files = partial; Regroup(); }, DispatcherPriority.Background);
 
             // 2) Fingerprints of the pictures not read before.
-            var todo = all.Where(f => f.IsPicture && !f.HasHash && !f.Failed && !f.Moving).OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+            // Older cache rows stored only the verdict. Refresh those once on the next full scan.
+            var todo = all.Where(f => f.IsPicture && (!f.HasHash || !f.BrightnessSpread.HasValue) && !f.Failed && !f.Moving).OrderBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
             ReadPictures(todo, touched, Save, token);
             readMs = clock.Elapsed.TotalMilliseconds - listMs - exactMs;
         } finally {
@@ -356,6 +361,7 @@ public sealed class SimilarSearch {
             }
             // (Quick: only what the cache kept is shown, and nothing is kept about a folder that is not added.)
             if (quick) continue;
+            bool trustIds = AlbumPlayer.Windows.FileIdentity.IdsTrusted(root);
             var pending = new Stack<string>();
             pending.Push(root);
             var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -364,7 +370,7 @@ public sealed class SimilarSearch {
                 string folder = pending.Pop();
                 if (!visited.Add(PathText.TrimEnd(folder))) continue;
                 FolderListing listing;
-                try { listing = FolderReader.Read(folder, trustFileIds: false, token); }
+                try { listing = FolderReader.Read(folder, trustIds, token); }
                 catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Security.SecurityException) { continue; }
                 Take(listing);
                 if (!inside) continue;
@@ -492,7 +498,7 @@ public sealed class SimilarSearch {
             }
             return null;
         }
-        string folder = Path.Combine(Path.GetTempPath(), "GanJik-similar-" + Guid.NewGuid().ToString("N"));
+        string folder = Path.Combine(catalog.Paths.WorkDir, "similar-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(folder);
         try {
             string list = Path.Combine(folder, "list.txt"), output = Path.Combine(folder, "found.txt");
@@ -525,6 +531,7 @@ public sealed class SimilarSearch {
         lock (SimilarFiles.Gate) {
             if (read.Width > 0) { file.Width = read.Width; file.Height = read.Height; }
             file.Flat = read.Flat;
+            file.BrightnessSpread = read.BrightnessSpread;
             file.Moving = read.Moving;
             if (read.HasHash) { file.Hash = read.Hash; file.HasHash = true; }
             else if (read.Failed) file.Failed = true;
@@ -532,7 +539,7 @@ public sealed class SimilarSearch {
     }
 
     // The helper: this same program with --similar. True when it ended well.
-    static bool RunHelper(string list, string output, int threads, Action<int> progress, CancellationToken token) {
+    bool RunHelper(string list, string output, int threads, Action<int> progress, CancellationToken token) {
         var start = new ProcessStartInfo(Environment.ProcessPath!) {
             UseShellExecute = false, CreateNoWindow = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardOutputEncoding = System.Text.Encoding.UTF8, StandardErrorEncoding = System.Text.Encoding.UTF8,
@@ -542,6 +549,7 @@ public sealed class SimilarSearch {
             threads.ToString(CultureInfo.InvariantCulture),
             MathParams.Current.SimilarFlatStd.ToString("0.###", CultureInfo.InvariantCulture),
         }) start.ArgumentList.Add(a);
+        ChildJobs.UsePaths(start, catalog.Paths);
         using var process = new Process { StartInfo = start };
         process.OutputDataReceived += (_, e) => {
             if (e.Data == null || !e.Data.StartsWith("progress ", StringComparison.Ordinal)) return;
@@ -563,6 +571,7 @@ public sealed class SimilarSearch {
     // ----- groups -----
 
     bool grouping, groupAgain;
+    CancellationTokenSource? groupingStop;
     int version;
     /// <summary>The groups are being made again.</summary>
     public bool Grouping => grouping || groupAgain;
@@ -570,10 +579,12 @@ public sealed class SimilarSearch {
     /// <summary>The groups are made again (on a worker) with what is newest; one at a time.</summary>
     public void Regroup() {
         IoGuard.AssertOnUi();
+        int mine = ++version;
         if (grouping) { groupAgain = true; return; }
         grouping = true;
         groupAgain = false;
-        int mine = ++version;
+        var cancel = groupingStop = new CancellationTokenSource();
+        var stop = cancel.Token;
         var snapshot = files;
         var model = catalog.Model;
         // What the person judged to be different photos; and an original is not matched with a file made from it (they are
@@ -596,11 +607,13 @@ public sealed class SimilarSearch {
                 f.HasCover = id != 0 && model.ShownCoversOf(id).Count > 0;
             }
             var e = SimilarGroups.Exact(snapshot);
-            var n = SimilarGroups.Near(snapshot, most, apart);
+            var n = SimilarGroups.Near(snapshot, most, apart, stop);
             // The dates shown on the tiles are read now, off the screen thread (a photo's "taken" date is in the file).
             foreach (var f in e.Concat(n).SelectMany(g => g.Files)) ReadDates(f);
             return (e, n, clock.Elapsed.TotalMilliseconds);
-        }).ContinueWith(task => Dispatcher.UIThread.Post(() => {
+        }, stop).ContinueWith(task => Dispatcher.UIThread.Post(() => {
+            groupingStop = null;
+            cancel.Dispose();
             grouping = false;
             if (task.IsCompletedSuccessfully && mine == version) {
                 (exact, near, double ms) = task.Result;

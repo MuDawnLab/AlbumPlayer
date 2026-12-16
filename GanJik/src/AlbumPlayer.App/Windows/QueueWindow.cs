@@ -24,7 +24,8 @@ public sealed partial class QueueWindow : AppWindow {
     static QueueWindow? open;
 
     readonly Catalog catalog;
-    readonly TransferEngine engine;
+    readonly TransferEngine? transfers;
+    TransferEngine engine => transfers ?? throw new InvalidOperationException();
     readonly StackPanel list = new() { Margin = new Thickness(10, 0, 6, 10) };
     readonly TextBlock summary = new() { FontSize = 13, VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis };
     readonly Button pauseAll = new() { Classes = { "plain" }, Margin = new Thickness(6, 0, 0, 0) }, clear = new() { Classes = { "plain" }, Margin = new Thickness(6, 0, 0, 0) };
@@ -45,7 +46,6 @@ public sealed partial class QueueWindow : AppWindow {
     /// <summary>Opens the queue window (or brings the open one up). It is a window of its own, not owned by a folder
     /// window: it stays when that one is closed.</summary>
     public static QueueWindow? Show(Catalog catalog, Window? near, bool activate) {
-        if (catalog.Files == null) return null;
         if (open == null) {
             open = new QueueWindow(catalog, catalog.Files) { ShowActivated = activate };
             if (near != null) {
@@ -62,13 +62,14 @@ public sealed partial class QueueWindow : AppWindow {
 
     public static void CloseIfOpen() => open?.Close();
 
-    internal QueueWindow(Catalog catalog, TransferEngine engine) : base(false) {
+    internal QueueWindow(Catalog catalog) : this(catalog, catalog.Files) => ShowActivity();
+    internal QueueWindow(Catalog catalog, TransferEngine? transfers) : base(false) {
         this.catalog = catalog;
-        this.engine = engine;
-        SetBaseSize(720, 560, 380, 220);
+        this.transfers = transfers;
+        SetBaseSize(720, 560, 380, 345);
         var top = new DockPanel { Margin = new Thickness(14, 10, 14, 8), LastChildFill = true };
-        var buttons = new StackPanel { Orientation = Orientation.Horizontal };
-        DockPanel.SetDock(buttons, Dock.Right);
+        var buttons = new WrapPanel { LineSpacing = 5 };
+        DockPanel.SetDock(buttons, Dock.Top);
         pauseAll.Click += (_, _) => { if (Working) engine.PauseAll(); else engine.ResumeAll(); };
         clear.Click += (_, _) => { engine.ClearEnded(); catalog.Jobs.ClearFinished(); };
         buttons.Children.Add(pauseAll);
@@ -81,11 +82,12 @@ public sealed partial class QueueWindow : AppWindow {
         DockPanel.SetDock(top, Dock.Top);
         whole.Children.Add(top);
         whole.Children.Add(new ScrollViewer { Content = list, Focusable = false, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        Body = whole;
+        SetupPages(whole);
         list.Children.Add(attention);
         BuildMaking();
         list.Children.Add(makingCard);
         emptyPanel.Children.Add(empty);
+        list.Children.Add(emptyPanel);
         catalog.FileWorkChanged += Refresh;
         tick.Tick += (_, _) => Refresh();
         tick.Start();
@@ -97,12 +99,14 @@ public sealed partial class QueueWindow : AppWindow {
         };
         KeyDown += (_, e) => { if (e.Key == Key.Escape && !e.Handled) { e.Handled = true; Close(); } };
         // Runs at once too (Tx.Follow does): only now, when the parts on top are in the list, so the cards come after them.
-        Tx.Follow(this, w => { w.Title = WorkTexts.QueueTitle.Now; Refresh(); });
+        Tx.Follow(this, w => { w.Title = L.P("대기열", "Queue"); Refresh(); });
     }
 
-    bool Working => engine.Batches.Any(b => b.State is BatchState.Running or BatchState.Waiting);
+    bool Working => transfers?.Batches.Any(b => b.State is BatchState.Running or BatchState.Waiting) == true;
 
     void Refresh() {
+        RefreshPages();
+        if (transfers == null) return;
         using var doing = LagWatch.Doing("queue window: refresh");
         var batches = engine.Batches;
         if (batches.Count != cards.Count || batches.Where((b, i) => !ReferenceEquals(cards[i].Batch, b)).Any()) {
@@ -119,6 +123,7 @@ public sealed partial class QueueWindow : AppWindow {
             }
             if (batches.Count == 0) list.Children.Add(emptyPanel);
         }
+
         empty.Text = TextRules.KeepWords(WorkTexts.QueueEmpty.Now);
         if (!Equals(settings.Content, WorkTexts.QueueSettings.Now)) settings.Content = WorkTexts.QueueSettings.Now;
         for (int i = 0; i < cards.Count; i++) cards[i].Update(i, cards.Count);
@@ -134,6 +139,7 @@ public sealed partial class QueueWindow : AppWindow {
             if (paused > 0) parts.Add(WorkTexts.QueuePaused.Format(paused));
             words = string.Join(" · ", parts);
         }
+        summary.IsVisible = words.Length > 0;
         if (summary.Text != words) { summary.Text = words; ToolTip.SetTip(summary, words); }
         bool working = running || waiting > 0;
         string pauseWords = (working ? WorkTexts.PauseAll : WorkTexts.ResumeAll).Now;

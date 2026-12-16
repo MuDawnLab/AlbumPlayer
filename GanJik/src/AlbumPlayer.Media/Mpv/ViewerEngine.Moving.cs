@@ -148,6 +148,7 @@ public sealed partial class ViewerEngine {
         fitCropPose = s.FitCropPose;
         speed = s.Speed;
         session.Set("speed", speed);
+        RateChanged();
         if (!live.PartDropped) {
             part.Clear();
             if (s.PartStart is { } a) part.Mark(true, a, PartGap);
@@ -209,6 +210,7 @@ public sealed partial class ViewerEngine {
         if (first || Math.Abs(targetSpeed - speed) > 0.001) {
             speed = targetSpeed;
             session.Set("speed", speed);
+            RateChanged();
         }
 
         // 3. Adjustments & spots

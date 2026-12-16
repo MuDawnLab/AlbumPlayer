@@ -90,7 +90,7 @@ public sealed partial class Catalog {
             var toBin = coversToBin && coversTo == null && ItemOf(file) is { } own ? model.AllCoversOf(own.Id).Where(c => c.TrashedUtc == 0).Select(c => c.Id).ToList() : [];
             // Whatever goes wrong from here, covers handed over come back unless the file really went.
             RecycleReport? report = null;
-            try { report = await RecycleOriginals([file.Path], new Dictionary<string, (long, long)>(StringComparer.OrdinalIgnoreCase) { [file.Path] = (file.Size, file.ModifiedFt) }).ConfigureAwait(false); }
+            try { report = await RecycleOriginals([file.Path], new Dictionary<string, FileFacts> { [file.Path] = new(file.Size, file.ModifiedFt, file.CreatedFt, file.FileId) }).ConfigureAwait(false); }
             catch (Exception failed) { ErrorLog.Quiet(failed); }
             bool gone = report != null && report.Recycled.Count == 1;
             int covers = gone ? handed?.What.Covers.Count ?? 0 : 0;

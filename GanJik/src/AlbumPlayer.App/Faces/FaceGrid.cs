@@ -23,6 +23,7 @@ internal sealed class FaceGrid : Control {
     internal interface IOwner {
         FacePictures Pictures { get; }
         bool IsChosen(FaceInfo face);
+        bool IsExcluded(FaceInfo face);
         void Toggle(FaceInfo face);
         void Open(FaceInfo face);
         /// <summary>The mouse is on a face (its place in the window's list); null: on none.</summary>
@@ -51,7 +52,7 @@ internal sealed class FaceGrid : Control {
             view = e.EffectiveViewport;
             InvalidateVisual();
         };
-        Tx.Follow(this, g => { AutomationProperties.SetName(g, FaceTexts.Faces.Format(faces.Count)); g.InvalidateVisual(); });
+        Tx.Follow(this, g => { g.NameFaces(); g.InvalidateVisual(); });
     }
 
     bool More => faces.Count > shown;
@@ -67,7 +68,7 @@ internal sealed class FaceGrid : Control {
 
     protected override Size MeasureOverride(Size available) {
         double width = double.IsInfinity(available.Width) ? 10 * Pitch : available.Width;
-        return new Size(Math.Min(width, Places * Pitch - Gap), HeightFor(faces.Count, shown, width));
+        return new Size(Math.Min(width, Math.Max(0, Places * Pitch - Gap)), HeightFor(faces.Count, shown, width));
     }
 
     Rect PlaceOf(int index) {
@@ -80,10 +81,29 @@ internal sealed class FaceGrid : Control {
         int per = PerRow(Bounds.Width), column = (int)(at.X / Pitch), row = (int)(at.Y / Pitch);
         if (column >= per || at.X - column * Pitch > Cell || at.Y - row * Pitch > Cell) return -1;
         int index = row * per + column;
-        return index < Places ? index : -1;
+        return Available(index) ? index : -1;
     }
 
     IBrush Brush(string key) => this.TryFindResource(key, ActualThemeVariant, out object? found) && found is IBrush brush ? brush : Brushes.Gray;
+
+    bool Available(int i) => i >= 0 && i < Places && (i == shown || !owner.IsExcluded(faces[i]));
+    int SkipEmpty(int i, int step) {
+        while (i >= 0 && i < Places && !Available(i)) i += step;
+        return i;
+    }
+
+    void NameFaces() => AutomationProperties.SetName(this, FaceTexts.Faces.Format(faces.Count(f => !owner.IsExcluded(f))));
+
+    public void AfterRemoval() {
+        if (current >= 0 && !Available(current)) {
+            int next = SkipEmpty(current, 1);
+            current = next < Places ? next : SkipEmpty(current, -1);
+        }
+        pressed = -1;
+        Hover(-1);
+        NameFaces();
+        InvalidateVisual();
+    }
 
     public override void Render(DrawingContext context) {
         // (Something to be under the mouse everywhere, between the faces too.)
@@ -94,6 +114,7 @@ internal sealed class FaceGrid : Control {
         IBrush line = Brush("Line"), focus = Brush("FocusLine"), strong = Brush("StrongLine"), panel = Brush("Raised"), text = Brush("Text");
         for (int row = firstRow; row <= lastRow; row++)
             for (int i = row * per; i < Math.Min(Places, (row + 1) * per); i++) {
+                if (!Available(i)) continue;
                 var place = PlaceOf(i);
                 if (i == shown) {
                     context.DrawRectangle(panel, new Pen(i == hover ? strong : line), place.Deflate(0.5), 6, 6);
@@ -169,6 +190,7 @@ internal sealed class FaceGrid : Control {
     }
 
     void Do(int index) {
+        if (!Available(index)) return;
         if (index == shown && More) ShowMore();
         else if (index >= 0 && index < shown) { owner.Toggle(faces[index]); InvalidateVisual(); }
     }
@@ -188,12 +210,12 @@ internal sealed class FaceGrid : Control {
         if (e.Handled || e.KeyModifiers != KeyModifiers.None || Places == 0) return;
         int per = PerRow(Bounds.Width), to = current;
         switch (e.Key) {
-            case Key.Left: to--; break;
-            case Key.Right: to++; break;
-            case Key.Up: to -= per; break;
-            case Key.Down: to += per; break;
-            case Key.Home: to = 0; break;
-            case Key.End: to = Places - 1; break;
+            case Key.Left: to = SkipEmpty(current - 1, -1); break;
+            case Key.Right: to = SkipEmpty(current + 1, 1); break;
+            case Key.Up: to = SkipEmpty(current - per, -per); break;
+            case Key.Down: to = SkipEmpty(current + per, per); break;
+            case Key.Home: to = SkipEmpty(0, 1); break;
+            case Key.End: to = SkipEmpty(Places - 1, -1); break;
             case Key.Space or Key.Enter: e.Handled = true; Do(current); return;
             default: return;
         }
@@ -205,7 +227,7 @@ internal sealed class FaceGrid : Control {
         InvalidateVisual();
     }
 
-    protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); if (current < 0) current = 0; InvalidateVisual(); }
+    protected override void OnGotFocus(FocusChangedEventArgs e) { base.OnGotFocus(e); if (current < 0) current = SkipEmpty(0, 1); InvalidateVisual(); }
     protected override void OnLostFocus(FocusChangedEventArgs e) { base.OnLostFocus(e); InvalidateVisual(); }
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e) {

@@ -56,7 +56,7 @@ public sealed partial class Catalog {
     string CutFolder => Path.Combine(paths.WorkDir, CutFolderName);
 
     /// <summary>Cuts the original of this photo to the box, in place. Behind; the task ends when it is over.</summary>
-    public Task<PhotoCutOutcome> CutOriginal(string path, DrawnArea box) => Task.Run(async () => {
+    public Task<PhotoCutOutcome> CutOriginal(string path, DrawnArea box, FileFacts? seen = null) => Task.Run(async () => {
         if (!canWrite || closed || files is not { } engine) return new PhotoCutOutcome(PhotoCutTexts.Failed.Now);
         var kind = PhotoCut.KindOf(path);
         if (kind == PhotoCut.Kind.None) return new PhotoCutOutcome(PhotoCutTexts.NotThisKind.Format(Path.GetExtension(path).TrimStart('.').ToUpperInvariant()));
@@ -65,14 +65,14 @@ public sealed partial class Catalog {
         if (engine.Batches.Any(b => b.State is BatchState.Waiting or BatchState.Running)) return new PhotoCutOutcome(PhotoCutTexts.QueueBusy.Now);
         using var hold = Guard.Take(path, 0, PhotoCutTexts.Working.Now);
         using var marked = MarkCutting(path);
-        var ready = PrepareCut(path, kind, box, out string? why);
+        var ready = PrepareCut(path, kind, box, out string? why, seen);
         if (ready == null) return new PhotoCutOutcome(why ?? PhotoCutTexts.Failed.Now);
         var (letGo, viewers) = await LetGoInViewers(path, PhotoCutTexts.Working.Now).ConfigureAwait(false);
         try {
             if (!letGo) { DeleteCutFolder(Path.GetDirectoryName(ready.Temp)); return new PhotoCutOutcome(PhotoCutTexts.Unsaved.Now); }
             cutBins[path] = "";
             var queued = await engine.Enqueue(new TransferRequest {
-                Items = [new TransferItem { From = ready.Temp, TargetFolder = PathText.Parent(path) ?? "", Decided = ConflictChoice.Replace, SeenSize = ready.Before.Size, SeenModifiedFt = ready.Before.ModifiedFt }],
+                Items = [new TransferItem { From = ready.Temp, TargetFolder = PathText.Parent(path) ?? "", Decided = ConflictChoice.Replace, SeenSize = ready.Before.Size, SeenModifiedFt = ready.Before.ModifiedFt, SeenFileId = ready.Before.FileId }],
                 Copy = true, Verify = true, Title = PhotoCutTexts.Job.Format(PathText.NameOf(path)), Cropped = ready.Crop,
             }).ConfigureAwait(false);
             if (queued.Batch is not { } batch) {
@@ -84,11 +84,17 @@ public sealed partial class Catalog {
             if (file.Outcome != FileOutcome.Copied) {
                 // (Paused in the list of work: the view has its photo back; the batch goes on or stops as the person says there.)
                 string reason = file.Why is { Length: > 0 } said ? said : ended.State == BatchState.Paused ? PhotoCutTexts.Paused.Now : "";
-                return new PhotoCutOutcome(reason.Length > 0 ? PhotoCutTexts.Failed.Now + " · " + reason : PhotoCutTexts.Failed.Now);
+                return new PhotoCutOutcome(reason.Length > 0 ? ReplaceTexts.Failed.Now + " · " + reason : ReplaceTexts.Failed.Now);
             }
             string binned = cutBins.TryGetValue(path, out string? where) ? where : "";
-            if (binned.Length > 0 && FileIdentity.Of(path) is { IsFolder: false } now)
-                lock (undoGate) lastCut = new CutDone(path, ready.Crop, binned, ready.Before, now);
+            if (file.Arrived is not { } destination || file.ArrivalStamp is not { } expected)
+                return new PhotoCutOutcome(ReplaceTexts.CheckArrival.Format(path));
+            if (!string.Equals(destination, path, StringComparison.Ordinal))
+                return new PhotoCutOutcome(ReplaceTexts.OtherName.Format(destination));
+            if (FileIdentity.Of(path) is not { IsFolder: false } now || !now.Matches(expected))
+                return new PhotoCutOutcome(ReplaceTexts.CheckArrival.Format(path));
+            if (binned.Length > 0) lock (undoGate) lastCut = new CutDone(path, ready.Crop, binned, ready.Before, now);
+            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(path, path, null, now.Facts);
             return new PhotoCutOutcome(null, ready.Widened);
         } finally {
             cutBins.TryRemove(path, out _);
@@ -97,10 +103,11 @@ public sealed partial class Catalog {
     });
 
     // Steps 1 and 2: the cut, made and written to the work folder. Null, with why, when it can't be (nothing is left behind then).
-    PreparedCut? PrepareCut(string path, PhotoCut.Kind kind, DrawnArea box, out string? why) {
+    PreparedCut? PrepareCut(string path, PhotoCut.Kind kind, DrawnArea box, out string? why, FileFacts? seen) {
         using var behind = BehindThreads.Enter();
         why = null;
         if (FileIdentity.Of(path) is not { IsFolder: false } before) { why = FileTexts.NotThere.Now; return null; }
+        if (seen is { } expected && !before.Matches(expected)) { why = PhotoCutTexts.ChangedMeanwhile.Now; return null; }
         if (before.Size > int.MaxValue / 2) { why = PhotoCutTexts.TooBig.Now; return null; }
         byte[] bytes;
         try {
@@ -108,7 +115,7 @@ public sealed partial class Catalog {
             bytes = new byte[stream.Length];
             stream.ReadExactly(bytes);
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); why = PhotoCutTexts.Unreadable.Now; return null; }
-        if (FileIdentity.Of(path) is not { } read || read.Size != before.Size || read.ModifiedFt != before.ModifiedFt || bytes.Length != before.Size) {
+        if (FileIdentity.Of(path) is not { } read || !read.Matches(before) || bytes.Length != before.Size) {
             why = PhotoCutTexts.ChangedMeanwhile.Now;
             return null;
         }
@@ -171,11 +178,11 @@ public sealed partial class Catalog {
         using var hold = Guard.Take(path, 0, PhotoCutTexts.Undo.Now);
         using var marked = MarkCutting(path);
         void Forget() { lock (undoGate) if (ReferenceEquals(lastCut, cut)) lastCut = null; }
-        if (FileIdentity.Of(path) is not { } now || now.Size != cut.New.Size || now.ModifiedFt != cut.New.ModifiedFt || now.FileId != cut.New.FileId) {
+        if (FileIdentity.Of(path) is not { } now || !now.Matches(cut.New)) {
             Forget();
             return (false, PhotoCutTexts.UndoChanged.Now);
         }
-        if (FileIdentity.Of(cut.Binned) is not { } old || old.Size != cut.Old.Size || old.ModifiedFt != cut.Old.ModifiedFt) {
+        if (FileIdentity.Of(cut.Binned) is not { } old || !old.Matches(cut.Old)) {
             Forget();
             return (false, PhotoCutTexts.UndoGone.Now);
         }
@@ -183,19 +190,19 @@ public sealed partial class Catalog {
         try {
             if (!letGo) return (false, PhotoCutTexts.Unsaved.Now);
             string cutBinned;
-            try { cutBinned = await StaWorker.Run(() => ShellCalls.Recycle(path), "GanJik recycle").ConfigureAwait(false); }
+            try { cutBinned = SendToBin(path, now); }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or COMException) {
                 // Nothing has changed.
                 ErrorLog.Quiet(problem);
                 return (false, problem.Message);
             }
-            try { File.Move(cut.Binned, path); }
+            try { FileIdentity.RenameChecked(cut.Binned, path, old); }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) {
                 ErrorLog.Quiet(problem);
                 // The place is not left empty: the cut one comes back out of the bin.
                 try {
                     if (cutBinned.Length == 0) throw new IOException("not told where it went");
-                    File.Move(cutBinned, path);
+                    FileIdentity.RenameChecked(cutBinned, path, now);
                     DropBinNote(cutBinned);
                 } catch (Exception worse) when (worse is IOException or UnauthorizedAccessException) {
                     ErrorLog.Quiet(worse);
@@ -206,6 +213,7 @@ public sealed partial class Catalog {
             }
             DropBinNote(cut.Binned);
             Forget();
+            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(path, path, null, cut.Old.Facts);
             if (FileIdentity.Of(path) is { } back && model.Volumes.TryStore(path, out var place) && model.ItemAt(place) is { } item) {
                 var facts = new FileFacts(back.Size, back.ModifiedFt, back.CreatedFt, FileIdentity.IdsTrusted(path) ? back.FileId : 0);
                 try {

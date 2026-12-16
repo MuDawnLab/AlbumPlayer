@@ -90,59 +90,38 @@ public class ViewerUiTests(HeadlessFixture app) {
     }
 
     [Fact]
-    public async Task The_controls_window_fits_the_work_area_with_every_button_whole() {
+    public async Task The_right_click_menu_has_a_line_for_every_command_in_each_size_and_language() {
         var world = await MadeUpWorld.Make();
         try {
             app.Run(() => {
                 foreach (int percent in Percents)
                     foreach (bool korean in new[] { true, false }) {
                         var viewer = Open(world, percent, korean);
+                        var defaults = AppState.Settings;
+                        foreach (bool expanded in new[] { false, true })
                         foreach (var work in WorkAreas)
                             foreach (var status in new[] { Video, Photo }) {
+                                AppState.UseForChecks(expanded ? defaults.With(AppSettings.MenuRows, "skip,move") : defaults);
                                 string where = Where(percent, korean, work) + (status.Motion ? ", a video" : ", a photo");
-                                var controls = new ControlsWindow(viewer);
-                                Lay(controls, viewer, work, status);
-                                Assert.True(controls.ClientSize.Width <= work.W + 0.5 && controls.ClientSize.Height <= work.H + 0.5, $"the controls window is {controls.ClientSize}; {where}");
-                                NothingCut(controls, where);
-                                // A button for every command, whatever is playing (the rows that do not apply are only hidden).
-                                var missing = Commands.Viewer.Where(c => SkipSlots.Exists(c, AppState.Settings) && !controls.ButtonsForChecks.Any(b => b.Button.Command == c.Id || b.Button.Wears == c.Id)).Select(c => c.Id).ToList();
-                                Assert.True(missing.Count == 0, "no button for " + string.Join(", ", missing) + "; " + where);
-                                Assert.All(controls.ButtonsForChecks.Where(b => b.Control.IsEffectivelyVisible), b => Assert.False(string.IsNullOrWhiteSpace(KeyWords.Of(b.Text)), b.Button.Command));
-                                Assert.True(controls.ButtonsForChecks.First(b => b.Button.Command == "play").Control.IsEffectivelyVisible);
-                                Assert.Equal(status.Motion, controls.ButtonsForChecks.First(b => b.Button.Command == "play").Control.IsEnabled);
-                                controls.Close();
+                                var controls = new ControlsMenu(viewer);
+                                controls.ShowStatusForChecks(status);
+                                // Check both the default rows and the optional skip and pan rows: every command is a line of the menu.
+                                // Fine adjustments and GIF export open their own tools.
+                                var expected = ControlsList.Rows(AppState.Settings).SelectMany(r => r.Buttons).Select(b => b.Command).ToHashSet();
+                                var lines = controls.LinesForChecks.Where(l => l.Node.Kind == MenuNodeKind.Command).ToList();
+                                var shown = lines.Select(l => l.Node.Button!.Command).ToHashSet();
+                                Assert.True(expected.SetEquals(shown), where);
+                                Assert.Contains("openAdjust", shown);
+                                Assert.Contains("movingWindow", shown);
+                                Assert.Equal(expanded, shown.Contains("back"));
+                                Assert.Equal(expanded, shown.Contains("panLeft"));
+                                Assert.All(lines.Where(l => l.Item.IsVisible), l => Assert.False(string.IsNullOrWhiteSpace(controls.WordsForChecks(l.Node.Button!.Command)), l.Node.Button!.Command));
+                                Assert.Equal(status.Motion, controls.LineForChecks("play")!.IsVisible);
                                 Dispatcher.UIThread.RunJobs();
                             }
                         viewer.Close();
                         Dispatcher.UIThread.RunJobs();
                     }
-            });
-        } finally { await world.Close(app); }
-    }
-
-    [Fact]
-    public async Task The_controls_window_made_a_few_rows_at_a_time_is_the_same_window() {
-        var world = await MadeUpWorld.Make();
-        try {
-            app.Run(() => {
-                var viewer = Open(world, 100, true);
-                var whole = new ControlsWindow(viewer);
-                var slow = new ControlsWindow(viewer, all: false);
-                Assert.Empty(slow.ButtonsForChecks);
-                int steps = 0;
-                while (slow.BuildSome(2)) steps++;
-                Assert.True(steps > 3);
-                Assert.False(slow.BuildSome(2));
-                Assert.Equal(whole.ButtonsForChecks.Select(b => b.Button.Command), slow.ButtonsForChecks.Select(b => b.Button.Command));
-                // One asked for before it was ready is finished on the spot.
-                var early = new ControlsWindow(viewer, all: false);
-                early.BuildSome(1);
-                early.ShowAt(new PixelPoint(40, 40), ToolWindow.Anchor.Pointer);
-                Dispatcher.UIThread.RunJobs();
-                Assert.Equal(whole.ButtonsForChecks.Count, early.ButtonsForChecks.Count);
-                foreach (var window in new[] { whole, slow, early }) window.Close();
-                viewer.Close();
-                Dispatcher.UIThread.RunJobs();
             });
         } finally { await world.Close(app); }
     }

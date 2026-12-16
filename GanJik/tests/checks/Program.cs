@@ -21,6 +21,7 @@ using AlbumPlayer.Checks;
 //   mpvsubs     step 3: where subtitles are drawn when the video leaves black bars
 //   real        step 3: the large view with local sample test media (no sound; override folder via GANJIK_REAL)
 //   viewer      step 3: the large view with the real player (made-up videos; lag numbers count in tools\check-aot.ps1 viewer)
+//   seekhover   measure seek previews while sweeping the pointer over short, hour-long and 4K videos
 //   steps       D and F in the large view: one picture at a time, a time, the ends, a key held down (made-up videos)
 //   broken      a thumbnail whose file is damaged: what stands in for it in the grid and in the large view (made-up files)
 //   reveal      [save as new file] into the folder a window shows: the file is chosen there and in view (made-up files)
@@ -49,29 +50,52 @@ using AlbumPlayer.Checks;
 //   facescreen   the same window with very many made-up faces (GANJIK_FACES; numbers count in tools\check-aot.ps1)
 //   faceold      names of faces LoveMyShelf knows, from records made by its own code in a folder of the check's own
 //   facewords    the card of the guide and the licenses of what finds faces, pictures in out
+//   submake     making subtitles from a video's sound: pieces, translation, names, stopping, several at once (a made-up server; made-up files)
 //   titleback   the title bar after full screen: its words and buttons, also with the mouse at the top line (120; made-up files)
-//   storepictures-ko, storepictures-en  Store listing screenshots, Korean and English (no check; local sample test media, virtual drives)
+//   storepictures-ko, storepictures-en  README and Store pictures, Korean and English (no check; the demo collection named in .demo-media.txt, virtual drives)
 // Windows never show. The exit code is the number of failed checks.
 internal static class Entry {
     [STAThread]
     static int Main(string[] args) {
         // The helper that reads pictures for "similar photos" is this program started again with --similar, as in the app.
-        if (args.Length > 0 && args[0] is AlbumPlayer.Core.StartArgs.SimilarSwitch or AlbumPlayer.Core.StartArgs.FacesSwitch) return AlbumPlayer.App.Background.ChildJobs.Run(AlbumPlayer.Core.StartArgs.Parse(args));
+        if (args.Length > 0 && args[0] is AlbumPlayer.Core.StartArgs.SimilarSwitch or AlbumPlayer.Core.StartArgs.FacesSwitch) {
+            var worker = AlbumPlayer.Core.StartArgs.Parse(args);
+            if (worker.DataRoot == null) return AlbumPlayer.App.Background.ChildJobs.NotThereYet;
+            var paths = new AlbumPlayer.Core.AppPaths(worker.DataRoot);
+            if (!string.Equals(System.IO.Path.TrimEndingDirectorySeparator(System.IO.Path.GetTempPath()), paths.WorkDir, StringComparison.OrdinalIgnoreCase))
+                return AlbumPlayer.App.Background.ChildJobs.NotThereYet;
+            AlbumPlayer.Core.ErrorLog.Use(paths.Root);
+            AlbumPlayer.Core.ErrorLog.WatchCrashes();
+            return AlbumPlayer.App.Background.ChildJobs.Run(worker);
+        }
         Console.OutputEncoding = System.Text.Encoding.UTF8;
+        if (args is ["--seed-export", "--data", var root]) return Harness.Run(() => SharingCheck.Seed(root));
         var names = args.Length == 0 || args[0] == "all" ? new[] { "hidden", "scale", "frame", "lag" } : args;
         if (args.Length > 0 && args[0] == "probe") return AotProbe.Run(args.Skip(1).ToArray());
         return Harness.Run(async () => {
             foreach (string name in names) {
                 switch (name) {
+                    case "foldshots": await FoldShotsCheck.Run(); break;
+                    case "settingsorder": await SettingsOrderCheck.Run(); break;
+                    case "controlsmenu": await ControlsMenuCheck.Run(); break;
+                    case "seekshot": await SeekShotCheck.Run(); break;
                     case "hidden": await HiddenWindowCheck.Run(); break;
                     case "scale": await ScaleCheck.Run(); break;
                     case "frame": await FrameCheck.Run(); break;
+                    case "appearance": await AppearanceCheck.Run(); break;
                     case "look": await LookCheck.Run(); break;
+                    case "formulaeffects": await FormulaEffects.Run(); break;
+                    case "formulas": await OptionsCheck.Formulas(); break;
+                    case "playbackmath": await OptionsCheck.Run(playbackOnly: true); break;
+                    case "optionslayout": await OptionsCheck.Run(layoutOnly: true); break;
                     case "options": await OptionsCheck.Run(); break;
                     case "gifover": await GifSizeCheck.Run(onlyOver: true); break;
                     case "gifsize": await GifSizeCheck.Run(); break;
                     case "optionsnumbers": await OptionsLiveCheck.OnlyNumbers(); break;
                     case "tree": await TreeCheck.Run(); break;
+                    case "albums": await AlbumRecordsCheck.Run(); break;
+                    case "hdr": await HdrCheck.Run(); break;
+                    case "hdrsubset": await HdrCheck.Run(skipDv: true); break;
                     case "optionslive": await OptionsLiveCheck.Run(); break;
                     case "lag": await LagCheck.Run(); break;
                     case "sleep": await SleepingDriveCheck.Run(); break;
@@ -83,7 +107,10 @@ internal static class Entry {
                     case "mpvaudio": await MpvProbe.Audio(); break;
                     case "mpvsubs": await MpvProbe.Subtitles(); break;
                     case "mpvkeep": await MpvProbe.KeepSpeaker(); break;
+                    case "slides": await ViewerChecks.Slides(); break;
+                    case "playlist": await PlaylistCheck.Run(); break;
                     case "viewer": await ViewerChecks.Run(); break;
+                    case "seekhover": await SeekHoverCheck.Run(); break;
                     case "steps": await StepCheck.Run(); break;
                     case "broken": await NightCheck.Broken(); break;
                     case "reveal": await NightCheck.Reveal(); break;
@@ -108,6 +135,13 @@ internal static class Entry {
                     case "fullmin": await DuskCheck.FullMin(); break;
                     case "partend": await DuskCheck.PartEnd(); break;
                     case "textlook": await DuskCheck.TextLook(); break;
+                    case "sharingoptions": await OptionsCheck.Run(sharingOnly: true); break;
+                    case "sharing": await SharingCheck.Run(); break;
+                    case "exportwait": await SharingCheck.Waiting(); break;
+                    case "autoresume": await SubtitleMakeCheck.AutoRestart(); break;
+                    case "makequeue": await SubtitleMakeCheck.MakeQueue(); break;
+                    case "sharemenus": await SharingCheck.Menus(); break;
+                    case "exportprocess": await SharingCheck.ProcessRestart(); break;
                     case "coverfull": await DuskCheck.CoverFull(); break;
                     case "barmoving": await BarMovingCheck.Run(); break;
                     case "full": await FullCheck.Run(); break;
@@ -128,6 +162,11 @@ internal static class Entry {
                     case "facegroups": await FaceCheck.Groups(); break;
                     case "facemany": await FaceCheck.Many(); break;
                     case "dragmany": await DragManyCheck.Run(); break;
+                    case "workspace": await WorkspaceCheck.Run(); break;
+                    case "compact": await SelectionCheck.Compact(); break;
+                    case "selection": await SelectionCheck.Run(); break;
+                    case "edits": await EditCheck.Run(); break;
+                    case "editui": await EditCheck.Run(screen: true); break;
                     case "recycletop": await RecycleTopCheck.Run(); break;
                     case "eject": await EjectCheck.Run(); break;
                     case "moving": await MovingCheck.Run(); break;
@@ -145,7 +184,27 @@ internal static class Entry {
                     case "movingviewer": await MovingFeelCheck.Viewer(); break;
                     case "movingoptions": await MovingFeelCheck.Options(); break;
                     case "movingmore": await MovingFeelCheck.More(); break;
+                    case "makingswitches": await MovingFeelCheck.Switches(); break;
+                    case "prescan": await PreScanCheck.Run(); break;
+                    case "news": await NewsCheck.Run(); break;
+                    case "aimenu": await AiMenuCheck.Run(); break;
+                    case "aichat": await AiChatCheck.Run(); break;
+                    case "aiactions": await AiActionCheck.Run(); break;
+                    case "aiprepare": await AiPrepareCheck.Run(); break;
+                    case "aidrafts": await AiDraftCheck.Run(); break;
+                    case "submake-ui": await SubtitleMakeCheck.Run(picturesOnly: true); break;
+                    case "subresume": await SubtitleMakeCheck.ResumeChecks(); break;
+                    case "submake": await SubtitleMakeCheck.Run(); break;
+                    case "subpress":
+                        await SubtitleMakeCheck.Run(playbackOnly: true);
+                        await SubtitleMakeCheck.Watch();
+                        break;
+                    case "subwatch": await SubtitleMakeCheck.Watch(); break;
+                    case "subreview": await SubtitleMakeCheck.ReviewChecks(); break;
+                    case "subresults": await SubtitleMakeCheck.ResultChecks(); break;
+                    case "subview": await SubtitleViewCheck.Run(); break;
                     case "basics": await BasicsCheck.Run(); break;
+                    case "realrates": await RealFilesCheck.Run(ratesOnly: true); break;
                     case "real": await RealFilesCheck.Run(); break;
                     case "mpvscene": await MpvProbe.Scenes(); break;
                     case "mpvaspect": await MpvProbe.Aspect(); break;
@@ -156,9 +215,13 @@ internal static class Entry {
                     case "cliplength": await ClipLengthCheck.Run(); break;
                     case "coverpane": await CoverPaneCheck.Run(); break;
                     case "coverflow": await CoverFlowCheck.Run(); break;
+                    case "coverturn": await CoverFlowCheck.Turned(); break;
+                    case "coverscenes": await CoverFlowCheck.Scenes(); break;
                     case "firstscene": await CoverChecks.FirstScene(); break;
                     case "files": await FileWorkChecks.Files(); break;
                     case "filesleep": await FileWorkChecks.Sleeping(); break;
+                    case "workloadmedia": await WorkloadCheck.Media(); break;
+                    case "workloads": WorkloadCheck.Run(); break;
                     case "similar": await SimilarChecks.Run(); break;
                     case "similarflow": await SimilarChecks.Flow(); break;
                     case "hashprobe": await HashProbe.Run(); break;
@@ -166,6 +229,7 @@ internal static class Entry {
                     case "similarreal": await SimilarRealChecks.Real(); break;
                     case "storepictures-ko": await StorePictures.Run(korean: true); break;
                     case "storepictures-en": await StorePictures.Run(korean: false); break;
+                    case "demoreel": await DemoReel.Run(); break;
                     default: Harness.Fail("no check named " + name); break;
                 }
             }

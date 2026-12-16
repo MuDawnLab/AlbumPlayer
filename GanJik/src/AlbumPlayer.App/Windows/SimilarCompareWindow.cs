@@ -500,7 +500,7 @@ public sealed class SimilarCompareWindow : AppWindow {
 
     // The next group of the same kind with a file not shown yet in this window.
     SimilarGroup? NextCandidate() {
-        foreach (var g in (exact ? catalog.Similar.Exact : catalog.Similar.Near).ToList()) {
+        foreach (var g in exact ? owner.VisibleExactGroups() : catalog.Similar.Near.ToList()) {
             var here = g.Files.Where(f => !going.Contains(f) && !catalog.IsGoing(f.Path) && (exact || f.IsPicture)).ToList();
             if (here.Count < 2 || here.All(seen.Contains)) continue;
             return g;
@@ -1261,6 +1261,7 @@ public sealed class SimilarCompareWindow : AppWindow {
     internal SimilarFile?[] SlotsForChecks => slots;
     internal bool ReadyForChecks => ready[0] && (exact || ready[1]);
     internal void ChooseForChecks(int side) => Choose(side);
+    internal Task KeepBothForChecks() { bothAnswer = 1; return KeepBoth(); }
     internal void PointerForChecks(Point at) { lastPointer = at; Bars(at); }
     internal void ToggleInfoForChecks() => ToggleInfo();
     internal void PickForChecks(int number) { if (number < copies.Count) { Pick(copies[number]); calmUntil = DateTime.MinValue; TidyChosen(); } }

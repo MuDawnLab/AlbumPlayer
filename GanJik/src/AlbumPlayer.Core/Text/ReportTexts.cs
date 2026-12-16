@@ -78,7 +78,7 @@ public static class ReportTexts {
     public static readonly LocalText NotOpened = new("파일을 열지 못함", "file not opened");
     public static readonly LocalText OpenNow = new("열린 칸: {0}", "open: {0}");
     public static readonly LocalText NothingOpen = new("없음", "nothing");
-    public static readonly LocalText Box = new("네모 그리기", "drawing a box");
+    public static readonly LocalText Box = new("남길 부분 선택", "drawing a box");
     public static readonly LocalText SpotsDrawing = new("부분 보정", "adjusting parts");
     public static readonly LocalText OnTop = new("항상 위", "always on top");
     public static readonly LocalText Views = new("뷰어창 {0}개", "{0} viewers");

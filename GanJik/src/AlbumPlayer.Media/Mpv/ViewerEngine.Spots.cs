@@ -60,7 +60,7 @@ public sealed partial class ViewerEngine {
         try {
             string folder = Path.Combine(host.WorkFolder, "shaders"), file = Path.Combine(folder, name);
             Directory.CreateDirectory(folder);
-            if (!File.Exists(file) || new FileInfo(file).Length != System.Text.Encoding.UTF8.GetByteCount(text)) File.WriteAllText(file, text);
+            EnsurePlayerFile(file, System.Text.Encoding.UTF8.GetBytes(text), folder);
             spotFiles.Add(name);
             return true;
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); return false; }

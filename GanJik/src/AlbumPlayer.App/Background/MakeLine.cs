@@ -25,14 +25,20 @@ public sealed class MakeEntry {
     /// <summary>Its original's drive is plugged in (asked of what is known in memory only).</summary>
     internal Func<bool> Ready { get; }
     /// <summary>What is written in the list of what waits, so that it is made at the next start too (null: it is not kept).</summary>
-    public string? Stored { get; init; }
+    public string? Stored { get; internal set; }
     /// <summary>Made only while no video plays, whatever the making settings say (a copy to play a 4K video from).</summary>
     public bool NeverWhilePlaying { get; set; }
     /// <summary>Supports cooperative pause between chunks/steps via <see cref="MakeTurn.WaitWhilePausedAsync"/> without restarting from scratch.</summary>
     public bool CooperativePause { get; set; }
-    /// <summary>Started at once from a menu: it does not wait for [Start all], for [Stop all] or behind the others that wait, but it
+    /// <summary>Started at once from a menu: it does not wait for [Start all] or behind the others that wait, but it
     /// still rests while a video plays as <see cref="AppSettings.MakeWhen"/> says (unlike [Make now]).</summary>
     public bool Straight { get; init; }
+    /// <summary>Work that mostly waits for a server (subtitles made and translated): it goes beside the one being made, several at
+    /// once (<see cref="AppSettings.SubAtOnce"/>), videos playing or not. [Stop all] rests the ones there at that moment.</summary>
+    public bool Beside { get; init; }
+    internal bool External { get; init; }
+    /// <summary>A paused service request resumes only when chosen individually.</summary>
+    internal bool Rested;
     /// <summary>Optional live subtitle progress log (memo, streamed lines, partial .srt path) shown in QueueWindow.</summary>
     public SubtitleLiveLog? LiveLog { get; set; }
     /// <summary>Told why it waits or how it goes, whenever that changes ("" while it is simply made). Any thread.</summary>
@@ -44,6 +50,8 @@ public sealed class MakeEntry {
     internal TaskCompletionSource<MakeTurn>? Asking;
     internal string Why = "";
     internal MakeLine.Said Saying;
+    internal long Notice;
+    internal bool Begun;
 
     /// <summary>It is being made now (it may stand still where it is meanwhile).</summary>
     public bool Running => Turn != null;
@@ -70,23 +78,50 @@ public sealed class MakeEntry {
 /// plays from waits until the video ends. [Make now] makes that one at once, video or not (no share is taken from it,
 /// the graphics card is still left alone). [Stop all] holds the one being made where it is and starts nothing until
 /// [Start all]. Where Windows would not make the group or set its share, the one being made is stopped instead and
-/// made again from its start when it may (as a thumbnail's few seconds always were).
+/// made again from its start when it may (as a thumbnail's few seconds always were). What is marked <see cref="MakeEntry.Beside"/>
+/// (subtitles) neither takes that one place nor waits for it.
 /// </summary>
 public sealed class MakeLine {
-    const double CpuEmaAlpha = 0.35, PiMinCap = 5.0, PiIntegralLimit = 50.0;
+    readonly EncodingBudget budget = new();
     static volatile int lastPiCap;
     /// <summary>Current PI-controlled CPU cap (%) while encoding slowly beside a playing video; 0 when inactive.</summary>
     public static int LastPiCap => lastPiCap;
+
+    internal sealed record Playback(object Owner, string? Path, Func<double?> Position, Func<bool> Dragging);
+    internal volatile Playback? Watching;
+
+    internal void Watch(Playback? playback) {
+        var previous = Watching;
+        if (playback?.Owner == previous?.Owner && playback?.Path == previous?.Path) return;
+        Watching = playback;
+        Arrange();
+    }
+
+    internal bool Current(MakeEntry e) => Watching?.Path is { } path && e.Source() is { } source && PathText.Same(path, source);
 
     readonly PlayGate playing;
     readonly Lock gate = new();
     readonly List<MakeEntry> entries = new();
     readonly ProcessorUse use = new();
     readonly Timer clock;
-    bool clockOn, resting, piActive;
-    double smoothCpu = -1, piIntegral, piCap;
+    bool clockOn;
     long order, nowOrder;
     bool heldAll, started, finishing;
+    int pressLimit;
+    bool dropped;
+    int PlaybackLimit(string mode, bool active, bool advance = false) {
+        int start = AppState.Settings.Get(AppSettings.MakeCpu);
+        if (!active || mode != AppSettings.MakeOnPress) {
+            pressLimit = 0;
+            dropped = false;
+            return active ? start : 0;
+        }
+        int ceiling = AppState.Settings.Get(AppSettings.PressCpu);
+        if (pressLimit == 0) pressLimit = start;
+        else if (advance && !dropped && !budget.Resting) pressLimit++;
+        if (advance) dropped = false;
+        return pressLimit = Math.Min(ceiling, pressLimit);
+    }
 
     /// <summary>Anything about the line changed (one came, went, began, waits for another reason). Any thread.</summary>
     public event Action? Changed;
@@ -102,12 +137,13 @@ public sealed class MakeLine {
     void OnVideoFrameDrop() {
         bool changed;
         lock (gate) {
-            if (!piActive) return;
-            double next = Math.Max(PiMinCap, piCap * 0.5);
-            changed = Math.Abs(next - piCap) >= 0.5;
-            piCap = next;
-            if (piIntegral > 0) piIntegral = 0;
-            lastPiCap = (int)Math.Round(piCap);
+            int before = budget.Limit;
+            budget.Dropped();
+            if (pressLimit > 0 && before > 0 && !budget.Resting) {
+                dropped = true;
+                pressLimit = Math.Max(1, budget.Limit);
+            }
+            changed = budget.Limit != before;
         }
         if (changed) Arrange();
     }
@@ -123,12 +159,18 @@ public sealed class MakeLine {
     internal IReadOnlyList<MakeEntry> GoingOnWhenClosed() {
         lock (gate) {
             bool kept = Mode == AppSettings.MakeOnPress && !started;
-            return Ordered().Where(e => e.Asked && e.Stored != null && (e.Now || (e.Straight || !heldAll && !kept) && e.Ready())).ToList();
+            return Ordered().Where(e => e.Asked && e.Stored != null && !Stopped(e) && e.Ready() && !e.Job.Stop.IsCancellationRequested && (e.Now || e.Begun || e.Straight || !kept)).ToList();
         }
     }
 
     /// <summary>It can't go on now by itself: stopped with [Stop all], or its drive is not plugged in.</summary>
-    internal bool Stuck(MakeEntry entry) { lock (gate) return entry.Turn == null && !entry.Now && (heldAll && !entry.Straight || !entry.Ready()); }
+    internal bool Stuck(MakeEntry entry) { lock (gate) return Stopped(entry) || !entry.Ready(); }
+
+    // [Stop all] is for it.
+    bool Stopped(MakeEntry e) => e.External ? e.Rested : heldAll;
+
+    /// <summary>It stands still because of [Stop all].</summary>
+    public bool StoppedFor(MakeEntry entry) { lock (gate) return Stopped(entry); }
 
     /// <summary>[Stop all] was pressed (and is kept in the list of what waits).</summary>
     public bool HeldAll { get { lock (gate) return heldAll; } }
@@ -140,8 +182,8 @@ public sealed class MakeLine {
     /// <param name="stored">What is written for it in the list of what waits (null: it is not kept for the next start).</param>
     /// <param name="kept">It was kept from the last run. (Anything else that comes to an empty line finds it not stopped: [Stop all]
     /// was for what was on it then.)</param>
-    public MakeEntry Add(JobRegistry.Handle job, bool asked, string title, Func<string?> source, Func<bool>? ready = null, string? stored = null, bool kept = false, bool straight = false) {
-        var entry = new MakeEntry(job, asked, title, source, ready ?? (() => true)) { Stored = stored, Straight = straight };
+    public MakeEntry Add(JobRegistry.Handle job, bool asked, string title, Func<string?> source, Func<bool>? ready = null, string? stored = null, bool kept = false, bool straight = false, bool beside = false, bool external = false) {
+        var entry = new MakeEntry(job, asked, title, source, ready ?? (() => true)) { Stored = stored, Straight = straight, Beside = beside, CooperativePause = beside, External = beside || external };
         lock (gate) {
             if (entries.Count == 0 && !kept) heldAll = false;
             entry.Order = ++order;
@@ -153,6 +195,7 @@ public sealed class MakeLine {
 
     /// <summary>Waits for its turn. Cancelled with <paramref name="stop"/> while it waits.</summary>
     public async Task<MakeTurn> Take(MakeEntry entry, CancellationToken stop) {
+        stop.ThrowIfCancellationRequested();
         Task<MakeTurn> asked;
         lock (gate) {
             if (!entries.Contains(entry)) { entry.Order = ++order; entries.Add(entry); }
@@ -199,8 +242,22 @@ public sealed class MakeLine {
 
     // ----- the queue window's buttons -----
 
-    public void StartAll() { lock (gate) { heldAll = false; started = true; } Arrange(); }
-    public void HoldAll() { lock (gate) { heldAll = true; started = false; } Arrange(); }
+    public void StartAll() {
+        lock (gate) { heldAll = false; started = true; }
+        Arrange();
+    }
+    public void HoldAll() {
+        lock (gate) { heldAll = true; started = false; foreach (var e in entries) e.Rested = e.External; }
+        Arrange();
+    }
+    internal void ResumeExternal(long id) {
+        lock (gate) {
+            if (entries.Find(e => e.Id == id) is not { External: true } entry) return;
+            entry.Rested = false;
+            if (!entry.Beside) entry.NowOrder = ++nowOrder;
+        }
+        Arrange();
+    }
 
     /// <summary>[Make now]: this one first, video or not.</summary>
     public void MakeNow(long id) {
@@ -216,7 +273,7 @@ public sealed class MakeLine {
             int to = at + Math.Sign(by);
             if (at < 0 || to < 0 || to >= line.Count) return;
             var (one, other) = (line[at], line[to]);
-            if (one.Asked != other.Asked || one.Now != other.Now || one.Straight != other.Straight) return;
+            if (one.Asked != other.Asked || one.Now != other.Now || one.Straight != other.Straight || one.Beside != other.Beside) return;
             if (one.Now) (one.NowOrder, other.NowOrder) = (other.NowOrder, one.NowOrder);
             else (one.Order, other.Order) = (other.Order, one.Order);
         }
@@ -231,19 +288,21 @@ public sealed class MakeLine {
     // May it go now, and if not, why.
     bool MayGo(MakeEntry e, string mode, bool busy, IReadOnlyList<string> files, out string why) {
         why = "";
+        if (e.Job.Stop.IsCancellationRequested) return false;
         if (!e.Ready()) { why = MakeTexts.NeedsDrive.Now; return false; }
-        if (heldAll && !e.Straight) { why = MakeTexts.Held.Now; return false; }
-        if (e.Now) return true;
-        if (mode == AppSettings.MakeOnPress && !started && !e.Straight) { why = MakeTexts.Kept.Now; return false; }
+        if (Stopped(e)) { why = MakeTexts.Held.Now; return false; }
+        if (e.Now || e.Beside) return true;
+        if (mode == AppSettings.MakeOnPress && (!started || e.External) && !e.Straight && !e.Begun) { why = MakeTexts.Kept.Now; return false; }
         // (While the program closes, only what the person asked for is finished.)
         if (finishing) { if (e.Asked) return true; why = MakeTexts.Behind.Now; return false; }
         if (!busy) return true;
         if (mode == AppSettings.MakeWhenClosed) { why = MakeTexts.WhileOpen.Now; return false; }
-        if (mode != AppSettings.MakeSlowly || e.NeverWhilePlaying) { why = MakeTexts.WhilePlaying.Now; return false; }
+        if (mode is not (AppSettings.MakeSlowly or AppSettings.MakeOnPress) || e.NeverWhilePlaying) { why = MakeTexts.WhilePlaying.Now; return false; }
         // (While a 4K video plays, all of it rests.)
+        if (mode == AppSettings.MakeOnPress) { if (budget.Resting) { why = MakeTexts.ComputerBusy.Now; return false; } return true; }
         if (playing.Heavy && AppState.Settings.Get(AppSettings.RestOthers) == AppSettings.FourKAuto) { why = MakeTexts.While4K.Now; return false; }
         if (e.Source() is { } source && SameDrive(source, files)) { why = MakeTexts.SameDrive.Now; return false; }
-        if (resting) { why = MakeTexts.ComputerBusy.Now; return false; }
+        if (budget.Resting) { why = MakeTexts.ComputerBusy.Now; return false; }
         return true;
     }
 
@@ -258,37 +317,36 @@ public sealed class MakeLine {
 
     // Who goes, who stands still, who starts, and why the others wait. Run whenever anything changes, and each second while anything
     // is on the line (a setting changed, the computer got busy).
-    void Arrange() {
-        var said = new List<(MakeEntry Entry, string Why, Said How)>();
+    internal void Arrange() {
+        var said = new List<(MakeEntry Entry, string Why, long Notice, bool Waiting)>();
         string shape;
         lock (gate) {
             string mode = Mode;
             // (Once no video is open: a video open in a large view, paused too, counts as one playing.)
             bool busy = playing.Busy || mode == AppSettings.MakeWhenClosed && playing.Open;
             var files = busy ? playing.Files : [];
-            int cap = AppState.Settings.Get(AppSettings.MakeCpu);
-            int cMax = Math.Max((int)PiMinCap, cap);
-            bool slowly = busy && mode == AppSettings.MakeSlowly && !finishing;
-            if (!slowly) {
-                resting = false;
-                piActive = false;
-                smoothCpu = -1;
-                piIntegral = 0;
-                piCap = 0;
-                lastPiCap = 0;
-            } else {
-                resting = false;
-                if (!piActive) { piActive = true; piCap = cMax; piIntegral = 0; smoothCpu = -1; }
-                else piCap = Math.Clamp(piCap, PiMinCap, cMax);
-                lastPiCap = (int)Math.Round(piCap);
-            }
-            int activeCap = slowly ? (int)Math.Clamp(Math.Round(piCap), PiMinCap, cMax) : 0;
-            var line = Ordered().ToList();
+            bool slowly = busy && mode is (AppSettings.MakeSlowly or AppSettings.MakeOnPress) && !finishing;
+            bool eligible = entries.Any(e => !e.Beside && !e.Now && !Stopped(e) && (mode != AppSettings.MakeOnPress || started || e.Straight || e.Begun));
+            budget.Configure(PlaybackLimit(mode, slowly && eligible), AppState.Settings.Get(AppSettings.MakeRestAbove));
+            int activeCap = budget.Limit;
+            lastPiCap = budget.Resting ? 0 : activeCap;
+            var line = Ordered().OrderByDescending(e => e.Beside && Current(e)).ToList();
             MakeEntry? working = null;
+            // (The ones that go beside the rest are counted apart.)
+            int beside = 0, besideMost = AppState.Settings.Get(AppSettings.SubAtOnce);
+            var selected = line.Where(e => e.Beside && (e.Turn != null || e.Asking != null) &&
+                MayGo(e, mode, busy, files, out _)).Take(besideMost).ToHashSet();
             // The ones being made: the first that may go goes (with or without a share), the others stand still.
             foreach (var e in line.Where(e => e.Turn != null)) {
                 bool may = MayGo(e, mode, busy, files, out string why);
-                if (may && working == null) {
+                if (e.Beside) {
+                    if (selected.Contains(e)) { beside++; e.Turn!.Go(0); }
+                    else {
+                        e.Turn!.Hold();
+                        if (may) why = MakeTexts.Behind.Now;
+                        if (e.Turn.Busy) beside++;
+                    }
+                } else if (may && working == null) {
                     working = e;
                     e.Turn!.Go(slowly && !e.Now ? activeCap : 0);
                     why = slowly && !e.Now ? MakeTexts.Slowly.Now : "";
@@ -301,15 +359,17 @@ public sealed class MakeLine {
             // A new one starts only while none is being made. (One that has not asked for its turn yet is getting ready: nothing is said.)
             foreach (var e in line.Where(e => e.Turn == null && e.Asking is { Task.IsCompleted: false })) {
                 bool may = MayGo(e, mode, busy, files, out string why);
-                if (may && working == null) {
-                    working = e;
+                if (may && (e.Beside ? beside < besideMost && selected.Contains(e) : working == null)) {
+                    bool share = slowly && !e.Now && !e.Beside;
+                    if (e.Beside) beside++; else working = e;
                     var turn = new MakeTurn(this, e);
                     var asking = e.Asking!;
+                    e.Begun = true;
                     e.Turn = turn;
                     e.Asking = null;
-                    turn.Go(slowly && !e.Now ? activeCap : 0);
+                    turn.Go(share ? activeCap : 0);
                     asking.TrySetResult(turn);
-                    Note(e, slowly && !e.Now ? MakeTexts.Slowly.Now : "", Said.Began);
+                    Note(e, share ? MakeTexts.Slowly.Now : "", Said.Began);
                     continue;
                 }
                 if (may) why = MakeTexts.Behind.Now;
@@ -318,7 +378,7 @@ public sealed class MakeLine {
             shape = string.Join(",", line.Select(e => e.Id + (e.Turn != null ? (e.Held ? "h" : "r") : "") + (e.Now ? "n" : ""))) + (heldAll ? "|held" : "") + (started ? "|started" : "");
             bool any = entries.Count > 0;
             // (Kept until started: once all of them are made, the next ones are kept again.)
-            if (!any) started = false;
+            if (started && !entries.Any(e => !e.Beside)) started = false;
             if (any != clockOn) {
                 clockOn = any;
                 clock.Change(any ? 1000 : Timeout.Infinite, any ? 1000 : Timeout.Infinite);
@@ -328,14 +388,13 @@ public sealed class MakeLine {
                 if (how != Said.Began && why == e.Why && how == e.Saying) return;
                 e.Why = why;
                 e.Saying = how;
-                said.Add((e, why, how));
+                said.Add((e, why, ++e.Notice, how == Said.Waiting || e.Held));
             }
         }
         // (Outside the lock: the list of work tells the screen.)
-        foreach (var (entry, why, how) in said) {
-            if (how == Said.Waiting) entry.Job.Waiting(why);
-            else if (how == Said.Began) { if (why.Length > 0) entry.Job.Say(why); }
-            else if (why.Length > 0) entry.Job.Say(why);
+        foreach (var (entry, why, notice, waiting) in said) {
+            entry.Job.Schedule(notice, waiting ? why : "");
+            if (notice != Volatile.Read(ref entry.Notice)) continue;
             try { entry.Told?.Invoke(why); } catch (Exception problem) { ErrorLog.Quiet(problem); }
         }
         if (said.Count > 0 || shape != shown) { shown = shape; Changed?.Invoke(); }
@@ -347,36 +406,12 @@ public sealed class MakeLine {
 
     // Each second while anything is on the line: PI closed-loop CPU cap control while encoding slowly beside a playing video.
     void Tick() {
-        int percent = use.Percent();
-        int most = AppState.Settings.Get(AppSettings.MakeRestAbove);
-        int cMax = Math.Max((int)PiMinCap, AppState.Settings.Get(AppSettings.MakeCpu));
-        var mp = MathParams.Current;
         lock (gate) {
-            bool watch = playing.Busy && Mode == AppSettings.MakeSlowly && !finishing && entries.Any(e => e.Turn != null);
-            resting = false;
-            if (!watch) {
-                piActive = false;
-                smoothCpu = -1;
-                piIntegral = 0;
-                piCap = 0;
-                lastPiCap = 0;
-            } else if (most >= 100) {
-                piActive = true;
-                piCap = cMax;
-                piIntegral = 0;
-                lastPiCap = cMax;
-            } else if (percent >= 0) {
-                if (!piActive) { piActive = true; piCap = cMax; piIntegral = 0; }
-                smoothCpu = smoothCpu < 0 ? percent : CpuEmaAlpha * percent + (1.0 - CpuEmaAlpha) * smoothCpu;
-                double target = Math.Clamp(most - mp.MakeCpuTargetMargin, 10.0, 95.0);
-                double error = target - smoothCpu;
-                bool saturatedHigh = piCap >= cMax - 0.01 && error > 0;
-                bool saturatedLow = piCap <= PiMinCap + 0.01 && error < 0;
-                if (!saturatedHigh && !saturatedLow)
-                    piIntegral = Math.Clamp(piIntegral + error, -PiIntegralLimit, PiIntegralLimit);
-                piCap = Math.Clamp(piCap + mp.MakePiKp * error + mp.MakePiKi * piIntegral, PiMinCap, cMax);
-                lastPiCap = (int)Math.Round(piCap);
-            }
+            int percent = use.Percent();
+            bool watch = playing.Busy && Mode is (AppSettings.MakeSlowly or AppSettings.MakeOnPress) && !finishing
+                && entries.Any(e => !e.Now && !e.Beside && !Stopped(e) && (Mode != AppSettings.MakeOnPress || started || e.Straight || e.Begun) && (e.Turn != null || e.Asking != null));
+            budget.Sample(percent, PlaybackLimit(Mode, watch, advance: true),
+                AppState.Settings.Get(AppSettings.MakeRestAbove), MathParams.Current);
         }
         Arrange();
     }
@@ -398,6 +433,24 @@ public sealed class MakeTurn : IDisposable {
     TaskCompletionSource<bool> resumeSignal = CompletedSignal();
     long slowedMs, slowSince = -1;
     bool held, disposed;
+    int busy;
+    internal bool Busy { get { lock (gate) return busy > 0; } }
+    internal bool Current => line.Current(entry);
+    internal MakeLine.Playback? Playback => Current ? line.Watching : null;
+
+    internal bool BeginPiece() {
+        lock (gate) {
+            if (held) return false;
+            busy++;
+            return true;
+        }
+    }
+
+    internal void EndPiece() {
+        bool arrange;
+        lock (gate) arrange = --busy == 0 && held;
+        if (arrange) line.Arrange();
+    }
 
     /// <summary>Whether this turn is currently held (standing still while a video plays or paused).</summary>
     internal bool Held { get { lock (gate) return held; } }
@@ -470,6 +523,7 @@ public sealed class MakeTurn : IDisposable {
             }
         }
         Slow(true);
+        if (entry.Beside) return;
         if (entry.CooperativePause) { group?.Hold(); return; }
         if (group is { CanLimit: true }) { group.Hold(); return; }
         if (!again.IsCancellationRequested) _ = Task.Run(() => { try { again.Cancel(); } catch (ObjectDisposedException) { } });

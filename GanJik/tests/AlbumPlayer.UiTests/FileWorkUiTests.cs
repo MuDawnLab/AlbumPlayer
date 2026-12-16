@@ -59,6 +59,7 @@ public class FileWorkUiTests(HeadlessFixture app) {
                             ("how long it moves", () => new ClipLengthWindow(5, 1)),
                             ("how long many move", () => new ClipLengthWindow(10, 1234)),
                             ("copy or move", () => new CopyOrMoveWindow(12345, "아주 긴 이름을 가진 폴더 for the summer trip 2024")),
+                            ("close while working", () => new CloseWorkWindow(MakeTexts.RunningNow.Format("움짤 12개, 파일 1,234개 옮기기와 AI 작업 3개"))),
                             ("same name, moving", () => new SameNameWindow(null, new SameNameInfo(@"Q:\made up\from\" + longName, @"Q:\made up\a very long folder name\to\" + longName, "to", 2, 5, false))),
                             ("same name, copying, last", () => new SameNameWindow(null, new SameNameInfo(@"Q:\a\x.jpg", @"Q:\b\x.jpg", "b", 1, 1, true))),
                         };
@@ -177,6 +178,8 @@ public class FileWorkUiTests(HeadlessFixture app) {
                             window.Height = Math.Max(h, window.MinHeight);
                             window.RefreshForChecks();
                             Dispatcher.UIThread.RunJobs();
+                            Assert.Equal(Math.Round(window.Width), Math.Round(window.ClientSize.Width));
+                            Assert.Equal(Math.Round(window.Height), Math.Round(window.ClientSize.Height));
                             string where = $"queue window {window.Width:F0}x{window.Height:F0} text {percent}% {(korean ? "ko" : "en")}";
                             CoverUiTests.NothingCut(window, window.ClientSize, where, found);
                             if (window.CardCountForChecks != 6) found.Add(where + $": {window.CardCountForChecks} batches shown");
@@ -250,11 +253,10 @@ public class FileWorkUiTests(HeadlessFixture app) {
                 FileMarks.ClipboardMayHaveChanged();
                 if (FileMarks.IsCut(chosen[0])) found.Add("still faded after the clipboard changed");
 
-                // The tile's menu: cut, copy, paste, and the Recycle Bin for both; renaming only for one.
+                // Multiple originals use the batch rename window from the same menu entry.
                 var two = window.FileEntriesForChecks(tiles[0]).Select(e => e.Label).ToList();
-                foreach (var word in new[] { WorkTexts.Cut.Now, WorkTexts.Copy.Now, WorkTexts.Paste.Now, WorkTexts.RecycleOriginals.Format(2) })
+                foreach (var word in new[] { WorkTexts.Cut.Now, WorkTexts.Copy.Now, WorkTexts.Paste.Now, WorkTexts.Rename.Now + "\tF2", WorkTexts.RecycleOriginals.Format(2) })
                     if (!two.Any(l => l.StartsWith(word, StringComparison.Ordinal))) found.Add("the menu for two files lacks: " + word);
-                if (two.Any(l => l.StartsWith(WorkTexts.Rename.Now, StringComparison.Ordinal))) found.Add("renaming is offered for two files");
                 window.Tiles.SelectForChecks(1);
                 var one = window.FileEntriesForChecks(tiles[1]).Select(e => e.Label).ToList();
                 foreach (var word in new[] { WorkTexts.Rename.Now, WorkTexts.RecycleOriginal.Now })

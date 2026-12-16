@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using AlbumPlayer.Media.Mpv;
 using AlbumPlayer.App.Folder;
 using AlbumPlayer.App.Making;
 using AlbumPlayer.App.Shell;
@@ -10,7 +12,14 @@ namespace AlbumPlayer.App.Windows;
 // The names in [[ ]] are the buttons' own.
 public sealed partial class OptionsWindow {
     static string T(string ko, string en) => L.P(ko, en);
-    static (string What, string[] Keys) K(string what, params string[] keys) => (what, keys);
+    sealed class Shortcut(string what, string[] labels, CommandDef[]? bindings = null) {
+        public string What => what;
+        public CommandDef[]? Bindings => bindings;
+        public string[] Keys => bindings == null ? labels : bindings.Select(c =>
+            KeyNames.Assigned(AppState.Settings.ViewerKeys(), c.Id) is { Length: > 0 } key ? key : SkipTexts.NoKey.Now).ToArray();
+    }
+    static Shortcut K(string what, params string[] keys) => new(what, keys);
+    static Shortcut Bound(string what, params CommandDef[] commands) => new(what, [], commands);
 
     // ----- settings made from their declarations -----
 
@@ -94,28 +103,23 @@ public sealed partial class OptionsWindow {
         Section Add(string id, string name) { var s = new Section(id, name); list.Add(s); return s; }
 
         // ----- Getting started -----
-        var start = Add("start", T("처음 시작하기", "Getting started"));
-        start.Add(new Card { Title = T("앨범 플레이어는 이런 프로그램이에요", "What kind of program Album Player is"), Lines = [
-            T("폴더 안의 사진·움짤·영상을 작은 그림으로 바둑판처럼 펼쳐 보여 주는 프로그램이에요. 파일을 하나하나 열어 보지 않아도 폴더에 뭐가 있는지 한눈에 볼 수 있어요.",
-              "Album Player lays out the photos, GIFs and videos in a folder as small pictures in a grid. You can see at a glance what is in the folder without opening the files one by one."),
-            T("어떤 파일이든 썸네일을 만들어 둘 수 있어요. 썸네일은 파일에서 마음에 드는 부분(영상이면 한 장면)만 골라 잘라 낸 그림이고, 세로·정사각형·가로 어떤 모양이든 돼요. 긴 영상이라면 여러 장 만들어 두세요. 썸네일을 만들어 두면 칸에 썸네일이 보여서, 비슷비슷하던 파일도 쉽게 구별돼요.",
-              "You can make a thumbnail for any file. A thumbnail is a picture cut from the part of the file you like, or one scene if it is a video, in any shape: tall, square or wide. A long video can have several. Once you make thumbnails, the tiles show them, so files that looked alike are easy to tell apart."),
-            T("썸네일을 만들 때 쓴 원래 사진이나 영상을 원본이라고 불러요. 썸네일을 만들어도 원본은 그대로예요. 썸네일은 언제나 따로 저장돼요.",
-              "The photo or video a thumbnail is made from is called the original. Making a thumbnail leaves the original as it is. A thumbnail is always saved separately."),
-            T("사진이나 영상을 인터넷 어디에도 올리지 않아요. 모든 일은 내 컴퓨터 안에서만 해요.",
-              "It doesn't upload your photos or videos anywhere on the internet. All the work happens only inside your computer.")] });
-        // [Ask my AI]: where a beginner looks first.
-        start.Add(new Part(_ => AskAiCard(), () => [AskAiTexts.Ask.Now, AskAiTexts.About.Now, AskAiTexts.AboutConnected.Now]));
-        start.Add(new Card { Title = T("4단계로 첫 썸네일 만들기", "Your first thumbnail in 4 steps"), Steps = [
-            T("왼쪽 폴더 트리에서 사진이나 영상이 들어 있는 폴더를 눌러요. 자주 보는 폴더는 오른쪽 클릭하고 [[[간직하기]에 추가]]를 눌러 두면 다음부터 렉 없이 바로 열려요.",
-              "In the folder tree on the left, click a folder that has photos or videos. Right-click a folder you often look at and choose [[Add to Album Player]]: from then on it opens at once."),
+        var gettingStarted = Add("start", T("처음 시작하기", "Getting started"));
+        var start = gettingStarted.Child("start.album", T("폴더 열기·첫 썸네일", "Open a folder and make a thumbnail"));
+        start.Add(new Card { Title = T("폴더를 추가하거나 잠깐 열어 보기", "Add a folder or open it once"), Lines = [
+            T("첫 화면의 [[폴더 추가]]를 누르면 다음에도 [간직하기]에서 볼 수 있습니다. 한 번만 둘러보려면 {{Ctrl}} + {{O}}로 폴더를 여세요. 썸네일을 만들면 해당 폴더가 [간직하기]에 추가됩니다.",
+              "Use [[Add folder]] on the first screen to keep a folder in your collection. Press {{Ctrl}} + {{O}} to browse it once. Making a thumbnail adds that folder to your collection."),
+            T("썸네일은 원본과 따로 저장합니다. 앨범을 보거나 썸네일을 만들 때는 사진과 영상을 보내지 않습니다. 외부 AI를 선택하면 작업에 필요한 자료를 해당 서비스에 보냅니다.",
+              "Thumbnails are saved separately. Browsing and making thumbnails stay on this PC. If you choose an external AI service, it receives the data needed for that task.")] });
+        start.Add(new Card { Title = T("영상에서 첫 썸네일 만들기", "Create a thumbnail from a video"), Steps = [
+            T("왼쪽 폴더 트리에서 사진이나 영상이 들어 있는 폴더를 눌러요. 자주 보는 폴더는 오른쪽 클릭하고 [[[간직하기]에 추가]]를 눌러 두면 다음에 [간직하기]에서 찾을 수 있어요.",
+              "In the folder tree on the left, click a folder that has photos or videos. Right-click a folder you often look at and choose [[Add to Album Player]]: you can find it there next time."),
             T("사진과 영상이 작은 그림(썸네일)으로 바둑판처럼 나타나요. 마음에 드는 썸네일을 두 번 눌러 크게 열어요. 영상이면 재생하다가 마음에 드는 장면에서 {{Space}}를 눌러 멈춰요.",
               "Photos and videos appear as small pictures (thumbnails) in a grid. Double-click one you like to open it large. For a video, press {{Space}} to pause at the scene you like."),
             T("아래 줄의 [[지금 화면 썸네일로 설정]]을 누르거나 {{/}}를 눌러요. 보이는 그대로 썸네일이 돼요.",
               "Click [[Set this as the thumbnail]] in the bottom row, or press {{/}}. What shows becomes the thumbnail."),
             T("모양이나 장면을 골라서 만들고 싶으면 [[썸네일 만들기]]를 누르거나 {{.}}를 눌러요. 틀을 맞추고 [[썸네일 저장]]을 누르면 끝이에요.",
               "To choose the shape or the scene, click [[Make a thumbnail]] or press {{.}}. Fit the frame and click [[Save thumbnail]].")] });
-        start.Add(new Card { Title = T("이 창 사용법", "How to use this window"), Lines = [
+        gettingStarted.Child("start.guide", T("설정 찾기·바꾸기", "Find and change settings")).Add(new Card { Title = T("이 창 사용법", "How to use this window"), Lines = [
             T("왼쪽 목록에서 궁금한 항목을 누르면 오른쪽에 설명이 나와요. 앞에 ▸ 표시가 있는 큰 항목을 누르면 세부 항목이 펼쳐져 길게 스크롤하지 않고 바로 볼 수 있어요.", "Click an item you're curious about in the list on the left, and its explanation appears on the right. Items with ▸ unfold into sub-items so you don't have to scroll far."),
             // (the box that finds a setting.)
             T("찾는 설정이 있으면 왼쪽 맨 위 검색 칸에 찾을 말을 입력해요({{Ctrl}} + {{F}}). 왼쪽 목록의 모든 항목에서 그 말이 들어 있는 카드만 모아서 보여 주고, 찾은 글자는 색으로 보여요. 카드에서 바로 고르면 저장돼요. 띄어쓰기는 신경 쓰지 않아도 되고, ‘ㅂㄱ’처럼 초성만 쳐도 ‘밝기’를 찾아요. {{Esc}}를 누르면 칸이 비고 보던 곳으로 돌아가요.",
@@ -128,13 +132,16 @@ public sealed partial class OptionsWindow {
             T("앨범창, 뷰어창, 썸네일 만들기, 움짤 만들기에서 {{F1}}을 누르면 그 화면에 맞는 설명이 바로 열려요.",
               "Press {{F1}} in an album window, the viewer, or while making a thumbnail or a GIF, and the explanation for that screen opens right away.")] });
 
+        gettingStarted.Child("start.ask", AskAiTexts.Ask.Now).Add(new Part(_ => AskAiCard(),
+            () => [AskAiTexts.Ask.Now, AskAiTexts.About.Now, AskAiTexts.AboutConnected.Now]));
         Add("all", T("설정 한눈에 보기", "All settings at a glance"));
 
         // ----- Browsing -----
         var browseGroup = Add("browse", T("파일 둘러보기", "Browsing files"));
+        // (The chapter whose settings change most of what is seen comes first.)
+        var browseLayout = browseGroup.Child("browse.layout", T("칸 모양·정렬·이어 보기", "Cell shape, sorting & resume"));
         var browseBasic = browseGroup.Child("browse.basic", T("기본 보기·선택·검색", "Browsing, selection & search"));
         var browseMove = browseGroup.Child("browse.move", T("옮기기·외장하드 꺼내기", "Moving & ejecting drives"));
-        var browseLayout = browseGroup.Child("browse.layout", T("정렬·이어 보기·바둑판 모양", "Sorting, resume & grid look"));
         var browseSpeed = browseGroup.Child("browse.speed", T("미리 읽기·하드 깨우기", "Read-ahead & waking drives"));
 
         // ----- The queue: what is made or sent behind (moves, copies, GIFs, cuts, moving thumbnails, subtitles, AI edits) -----
@@ -246,29 +253,43 @@ public sealed partial class OptionsWindow {
                 "While a video is open in the viewer, even paused, nothing new starts and what is being made stands still where it is. Close the viewer, or go on to a photo, and making goes on."),
             T("영상을 재생하는 동안에는 새로 시작하지 않고, 만들던 것도 그 자리에 멈춰 둬요. 영상을 멈추거나 창을 닫으면 이어서 만들어요.",
                 "While a video plays nothing new starts, and what is being made stands still where it is. Pause the video or close its window and making goes on."),
-            T("{{;}}나 [[만들기]]를 눌러도 바로 만들지 않고 대기열에 쌓아 둬요. 대기열 창의 [[모두 시작]]을 누르면 차례대로 만들어요. 그 뒤로는 위처럼 영상을 보는 동안 쉬어요.",
-                "{{;}} or [[Make]] keeps it instead of making it at once. [[Start all]] in the queue window makes them in order. From then on they rest while a video plays, as above."),
+            T("{{;}}나 [[만들기]]를 눌러도 바로 만들지 않고 대기열에 쌓아 둬요. 대기열 창의 [[모두 시작]]을 누르면 차례대로 만들어요. 재생 중에는 CPU를 조금씩 쓰고, 영상을 멈추거나 닫으면 제 속도로 만들어요.",
+                "{{;}} or [[Make]] keeps it instead of making it at once. [[Start all]] in the queue window makes them in order. They run slowly during playback and at normal speed when paused or closed."),
             T("영상을 재생하는 동안에도 아래에서 정한 만큼만 CPU를 써서 천천히 만들어요. 그래픽 카드는 쓰지 않아요. 재생 중인 영상과 같은 하드에 있는 원본은 영상을 멈출 때까지 기다려요.",
                 "Even while a video plays it is made slowly, using no more of the processor than set below, and without the graphics card. An original on the same drive as the video playing waits until the video is paused."));
         when.Gist = T("재생 중 쉬면 영상이 안 끊기고, 천천히 만들면 보는 중에도 진행되지만 CPU를 나눠 써요.", "Resting while playing keeps videos smooth; making slowly progresses during playback but shares CPU.");
         when.Lines = [AppSettings.MakeWhen.Description!.Now,
             T("아래 줄의 ‘만들 것 3개 · 45%’ 같은 글이 적힌 버튼을 누르고 [[대기열 열기]]를 누르면 대기열 창이 열려요. 거기서 하나씩 [[지금 만들기]], [[위로]]·[[아래로]], [[취소]]를 할 수 있어요. [[지금 만들기]]는 영상을 보는 중이어도 바로 만들어요. 앱을 꺼도 쌓아 둔 움짤과 자르기는 다음에 켤 때 이어서 만들어요.",
                 "Click the button in the bottom row that reads something like ‘3 to make · 45%’, then [[Open the file queue]], and the queue window opens. There each one has [[Make now]], [[Earlier]] and [[Later]], and [[Cancel]]. [[Make now]] makes it at once even while a video plays. GIFs and cuts that wait are made the next time the app opens, if it was closed meanwhile."),
-            T("움짤·자르기·파일 옮기기나 복사가 남은 채로 마지막 창을 닫아도 창은 바로 닫혀요. 앱은 남은 일을 마저 끝내고, Windows 알림으로 알린 뒤 꺼져요. 그사이 알림이나 작업 표시줄 오른쪽의 아이콘을 누르면 [[지금 그만두기]]가 나와요.",
-                "Close the last window while GIFs, cuts, or files being moved or copied are still going, and the windows go at once; the app finishes with no window, says so in a Windows notification, and ends. Meanwhile, clicking the notification or the icon at the right of the taskbar shows [[Stop now]].")];
+            T("움짤·자르기·파일 옮기기나 복사가 남은 채로 마지막 창을 닫으면 아래 ‘작업이 진행 중일 때 마지막 창을 닫으면’에서 고른 대로 해요.",
+                "Closing the last window while GIFs, cuts, or files being moved or copied are still going does what is chosen below under ‘When you close the last window while work is running’.")];
         queueMake.Add(when);
+        var closeWorking = Of(AppSettings.CloseWhileWorking, T("작업이 진행 중일 때 마지막 창을 닫으면 어떻게 할까요?", "What should happen when you close the last window while work is running?"), 1,
+            T("닫을 때마다 트레이에서 계속할지, 작업을 중단하고 끝낼지, 창을 그대로 둘지 물어봐요.", "Each time, asks whether to keep going in the tray, stop the work and quit, or keep the window."),
+            T("창은 바로 닫히고 작업 표시줄 오른쪽 아이콘으로 남아요. 아이콘을 누르면 진행을 보거나 [[창 다시 열기]], [[지금 그만두기]]를 누를 수 있어요. 다 끝나면 앱이 저절로 꺼져요. 처음 한 번만 Windows 알림으로 알려요.",
+                "The windows go at once and the app stays as an icon at the right of the taskbar. Click it to see the progress, [[Open the window again]] or [[Stop now]]. The app quits by itself when everything is done. A Windows notification says so the first time only."),
+            T("하던 작업을 멈추고 앱을 바로 꺼요.", "Stops the work and quits the app at once."));
+        closeWorking.Gist = T("물어보면 한 번 더 누르지만, 트레이나 바로 종료로 정해 두면 묻지 않아요.", "Asking takes one more click; choosing the tray or quitting skips the question.");
+        closeWorking.Lines = [AppSettings.CloseWhileWorking.Description!.Now,
+            T("작업이 없으면 묻지 않고 바로 꺼져요. Windows를 끄거나 로그아웃할 때도 묻지 않아요.", "With no work running, the app quits without asking. Shutting down or signing out of Windows never asks either.")];
+        queueMake.Add(closeWorking);
         var cpu = Number(AppSettings.MakeCpu, T("영상을 재생하면서 파일을 만들 때 CPU를 몇 %까지 쓸까요?", "How much of the processor may making use while a video plays?"), [2, 5, 10, 25], 4, "%", v => Plain(v) + "%",
             v => v == 2 ? T("가장 가볍게 · 가장 오래 걸려요", "Lightest · takes the longest") : v == 25 ? T("빨리 만들어요 · 영상이 끊길 수 있어요", "Made sooner · the video may stutter") : "");
         cpu.Gist = T("작을수록 영상이 덜 끊기지만, 파일 만드는 데 오래 걸려요.", "Smaller keeps playback smoother, but making files takes longer.");
         cpu.Lines = [AppSettings.MakeCpu.Description!.Now,
             T("컴퓨터 전체 CPU를 100%로 봤을 때의 값이에요. 예를 들어 CPU 작업 칸(코어·스레드)이 16개인 컴퓨터에서는 6%쯤이 한 칸만큼이에요.", "It is a share of the whole computer: on a 16-way CPU, about 6% is roughly one lane's worth.")];
-        cpu.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) == AppSettings.MakeSlowly;
+        cpu.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) is AppSettings.MakeSlowly or AppSettings.MakeOnPress;
         cpu.Under = AppSettings.MakeWhen.Key;
         queueMake.Add(cpu);
+        var press = Number(AppSettings.PressCpu, AppSettings.PressCpu.Title.Now, [5, 10, 15, 25], 4, "%", v => Plain(v) + "%");
+        press.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) == AppSettings.MakeOnPress;
+        press.Under = AppSettings.MakeWhen.Key;
+        press.Lines = [T("처음에는 시작값과 상한 중 작은 값으로 시작해요. 장면을 놓치면 절반으로 줄이고, 매초 1%p씩 다시 올려요.", "Start at the lower of the initial share and the limit. Halve on a dropped frame and add one percentage point per second.")];
+        queueMake.Add(press);
         var rest = Number(AppSettings.MakeRestAbove, T("전체 CPU 사용량이 몇 %를 넘으면 만들기를 잠시 멈출까요?", "Rest making while the whole computer is busier than what?"), [50, 70, 90, 100], 4, "%", v => Plain(v) + "%",
             v => v == 100 ? T("멈추지 않아요", "Never rests") : "");
         rest.Lines = [AppSettings.MakeRestAbove.Description!.Now];
-        rest.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) == AppSettings.MakeSlowly;
+        rest.Shown = () => AppState.Settings.Get(AppSettings.MakeWhen) is AppSettings.MakeSlowly or AppSettings.MakeOnPress;
         rest.Under = AppSettings.MakeWhen.Key;
         queueMake.Add(rest);
         browse = browseBasic;
@@ -331,7 +352,7 @@ public sealed partial class OptionsWindow {
                 new(FolderTexts.ViewDetails.Now, T("이름과 수정한 날짜가 열로 나뉘어 보여요.", "The name and the date modified show in columns.")), new(FolderTexts.ViewTiles.Now), new(FolderTexts.ViewContent.Now)],
             Get = () => AppState.Settings.UiNumber("folderView", 1, 0, 7),
             Set = i => { AppState.Remember("folderView", i.ToString(System.Globalization.CultureInfo.InvariantCulture)); foreach (var window in FolderWindows.Open_) window.Pane.ViewChanged(); } });
-        string[] sorts = [nameof(SortKind.Name), nameof(SortKind.Modified), nameof(SortKind.Size), nameof(SortKind.Type), nameof(SortKind.CoverOrder)];
+        string[] sorts = [nameof(SortKind.Name), nameof(SortKind.Modified), nameof(SortKind.Size), nameof(SortKind.Type), nameof(SortKind.CoverOrder), nameof(SortKind.SubtitleOrder), nameof(SortKind.RecentlyViewed)];
         browse.Add(new Setting { Id = "sort", LagAt = _ => Lags.None, Title = T("썸네일을 어떤 순서로 정렬할까요?", "In what order should the thumbnails be sorted?"), Default = 4,
             Lines = [T("오른쪽 아래의 정렬 버튼으로도 똑같이 바꿀 수 있어요.", "The sort button at the bottom right changes it in the same way.")],
             Choices = [
@@ -339,7 +360,9 @@ public sealed partial class OptionsWindow {
                 new(FolderTexts.SortModified.Now, T("파일이 마지막으로 저장되거나 수정된 날짜 순서예요. 파일 탐색기의 ‘수정한 날짜’와 같아요.", "In order of the date each file was last saved or changed. It is the same as ‘Date modified’ in File Explorer.")),
                 new(FolderTexts.SortSize.Now, T("파일 용량(MB) 순서예요.", "In order of file size (MB).")),
                 new(FolderTexts.SortType.Now, T("같은 종류끼리 모여요. GIF는 GIF끼리, JPG는 JPG끼리, MP4는 MP4끼리 모여 있어요.", "Files of the same kind gather together: GIFs with GIFs, JPGs with JPGs, MP4s with MP4s.")),
-                new(FolderTexts.SortCover.Now, T("썸네일을 만든 시간 순서예요. 자동으로 설정된 썸네일은 맨 뒤에 와요.", "In order of the time each thumbnail was made. Automatic thumbnails come last."))],
+                new(FolderTexts.SortCover.Now, T("썸네일을 만든 시간 순서예요. 자동으로 설정된 썸네일은 맨 뒤에 와요.", "In order of the time each thumbnail was made. Automatic thumbnails come last.")),
+                new(FolderTexts.SortSubtitle.Now, FolderTexts.SubtitleOrderTip.Now),
+                new(FolderTexts.SortRecent.Now, T("뷰어창에서 최근에 본 파일이 앞에 와요. 보지 않은 파일은 그 뒤에 이름순으로 놓여요.", "The files you viewed most recently come first. Files not viewed follow in order of name."))],
             Get = () => At(sorts, FolderWindow.ReadSort().Sort.ToString()),
             Set = i => { var kind = Enum.Parse<SortKind>(sorts[i]); if (kind != FolderWindow.ReadSort().Sort) FolderWindow.SortAll(kind, ViewQuery.NaturalDirection(kind)); },
             Tips = [T("[[섞기]]는 정렬 메뉴 맨 아래에 있어요. 섞으면 그 창에서는 다른 폴더로 가도 섞인 순서로 보이고, 정렬을 고르면 풀려요.", "[[Shuffle]] is at the very bottom of the sort menu. That window then shows other folders shuffled too, until a sort is chosen."),
@@ -360,7 +383,8 @@ public sealed partial class OptionsWindow {
             T("고른 폴더에 바로 들어 있는 파일만 모여요.", "Only the files right in the chosen folders gather."));
         deep.Lines = [T("폴더를 새로 모을 때 처음 모습이에요. 모아 보는 중에는 주소창의 [하위 폴더 포함]으로 바로 바꿀 수 있어요. 저장한 조합은 저장할 때 모습대로 열려요.",
             "This is how folders gathered anew start. While they are shown, [With subfolders] in the address bar changes it at once. A saved set opens as it was saved.")];
-        browse.Add(new FoldGroup("browse.together", T("특정폴더 함께 보기 세부 설정", "Viewing certain folders together"), even, deep));
+        browse.Add(even);
+        browse.Add(deep);
         // (picking up where a folder was left, and the files looked at.)
         var resume = OnOff(AppSettings.ResumeOn, T("껐다 켜도 폴더마다 보던 곳을 이어서 볼까요?", "Pick up where you left off in each folder, after a restart too?"),
             T("섞은 폴더는 같은 차례로 섞여 있고, 뷰어창에서 마지막으로 본 파일까지 내려가 그 파일이 골라져 있어요.", "A shuffled folder is shuffled the same way, scrolled down to the file you viewed last in the viewer, with it chosen."),
@@ -375,12 +399,12 @@ public sealed partial class OptionsWindow {
         resumeCount.Shown = () => AppState.Settings.Get(AppSettings.ResumeOn);
         resumeCount.Under = AppSettings.ResumeOn.Key;
         browse.Add(resumeCount);
-        var recent = OnOff(AppSettings.RecentOn, T("뷰어창에서 본 파일을 [최근 본 것]에 모아 둘까요?", "Keep the files you view in [Recently viewed]?"),
-            T("앨범창 왼쪽 [간직하기] 아래 [최근 본 것]에 최근 것부터 나와요.", "They show under [Album Player] at the left of the album, in [Recently viewed], the newest first."),
-            T("더 기억하지 않고 [최근 본 것] 줄도 숨어요. 이미 기억한 것은 아래 [[최근 본 것 지우기]]로 지워요.", "Nothing more is remembered and the [Recently viewed] line is hidden. To delete what was remembered, use [[Clear recently viewed]] below."));
-        recent.Gist = T("본 파일을 [최근 본 것]에서 바로 다시 보지만, C: 기록에 본 목록이 남아요.", "Revisits viewed files in [Recently viewed]; keeps the list on C:.");
-        recent.Lines = [T("[최근 본 것]은 앨범처럼 보여요. 썸네일, 섞기, 뷰어창에서 앞뒤로 넘기기가 다 되고, 정렬 버튼의 처음 값은 [최근 본 순서]예요. 보는 동안에는 순서가 바뀌지 않고, 새로 고침({{F5}})하거나 다시 들어오면 새로 본 것이 앞에 와요.",
-                "[Recently viewed] works like an album: thumbnails, shuffling and going back and forth in the viewer all work, and the sort button starts at [Recently viewed first]. The order stays still while you look; refresh ({{F5}}) or come in again and what you viewed since comes first."),
+        var recent = OnOff(AppSettings.RecentOn, T("뷰어창에서 본 파일을 기억할까요?", "Remember the files you view?"),
+            T("정렬에서 [최근 본 순서]를 고르면 최근에 본 파일이 앞에 와요.", "Choose [Recently viewed] in the sort list to put the files you viewed last first."),
+            T("더 기억하지 않아요. [최근 본 순서]에서는 이름순으로만 놓여요. 이미 기억한 것은 아래 [[최근 본 것 지우기]]로 지워요.", "Nothing more is remembered. [Recently viewed] then orders by name only. To delete what was remembered, use [[Clear recently viewed]] below."));
+        recent.Gist = T("[최근 본 순서]로 정렬할 수 있지만, C: 기록에 본 목록이 남아요.", "Lets you sort by [Recently viewed]; keeps the list on C:.");
+        recent.Lines = [T("정렬 버튼에서 [최근 본 순서]를 고르면 어느 폴더에서든 최근에 본 파일이 앞에 와요. 보는 동안에는 순서가 바뀌지 않고, 새로 고침({{F5}})하거나 다시 들어오면 새로 본 것이 앞에 와요.",
+                "Choose [Recently viewed] with the sort button and, in any folder, the files you viewed last come first. The order stays still while you look; refresh ({{F5}}) or come in again and what you viewed since comes first."),
             T("이 컴퓨터의 기록(C 드라이브)에만 저장하고 어디에도 보내지 않아요.", "Kept in the records on this computer (drive C) only, and sent nowhere.")];
         recent.Extra = (_, _) => {
             var note = Words(T("뷰어창에서 본 파일 목록과, 폴더마다 마지막으로 본 파일을 지워요. 폴더마다 섞은 차례는 남아요. 파일은 그대로예요.",
@@ -455,7 +479,7 @@ public sealed partial class OptionsWindow {
             T("앨범 표지에 쓰는 천의 결을 깔아요. ‘수정한 날짜’ 순서일 때는 다음 줄 첫 파일의 날짜(예: 2024년 3월)를 금박 글자로 적고, 다른 순서일 때는 천 결만 보여요.",
               "The weave of the cloth on an album's cover. Sorted by ‘Date modified’, the date of the first file of the next row (for example, March 2024) is written on it in gold foil; in any other order only the cloth shows."));
         gapLook.Gist = T("빈칸을 리넨 천 결이나 날짜로 꾸며요. 이미 메모리에 있는 자료만 쓰고, 기본값인 리넨 천은 렉이 없어요.", "Decorates empty cells with linen cloth or dates using only data in memory; the default Linen cloth has no lag.");
-        gapLook.Lines = [T("넓은 칸 때문에 줄 끝에 남은 빈칸에만 그리고, 맨 아래 줄의 빈칸은 늘 비워 둬요. 빈칸에 그린 것은 눌러도 파일이 열리거나 골라지지 않고, 화살표 키로 옮겨 갈 때나 마우스로 네모를 그려 고를 때도 건너뛰어요. 앱이 이미 불러 둔 그림만 써서, 빈칸 때문에 썸네일을 새로 불러오거나 만들지 않아요.",
+        gapLook.Lines = [T("넓은 칸 때문에 줄 끝에 남은 빈칸에만 그리고, 맨 아래 줄의 빈칸은 늘 비워 둬요. 빈칸에 그린 것은 눌러도 파일이 열리거나 골라지지 않고, 화살표 키로 옮겨 갈 때나 마우스로 영역을 그려 고를 때도 건너뛰어요. 앱이 이미 불러 둔 그림만 써서, 빈칸 때문에 썸네일을 새로 불러오거나 만들지 않아요.",
             "Only the empty cells a wide tile leaves at the end of a row get something, and the last row's empty cells always stay empty. What is drawn there opens or chooses no file when clicked, and the arrow keys and a range drawn with the mouse pass it by. Only pictures the app has already read are used: no thumbnail is read or made for it.")];
         gapLook.Shown = () => AppState.Settings.Get(AppSettings.WideTiles);
         gapLook.Under = AppSettings.WideTiles.Key;
@@ -467,7 +491,19 @@ public sealed partial class OptionsWindow {
             "Choose how much of the next row's first file date shows in Linen cloth or Date empty cells when sorted by ‘Date modified’.")];
         gapDateUnit.Shown = () => AppState.Settings.Get(AppSettings.WideTiles) && AppState.Settings.Get(AppSettings.GapLook) is AppSettings.GapLinen or AppSettings.GapDate;
         gapDateUnit.Under = AppSettings.GapLook.Key;
-        browse.Add(new FoldGroup("browse.gaps", T("바둑판 빈칸 세부 설정", "Empty-cell details"), gaps, gapLook, gapDateUnit) { Shown = () => AppState.Settings.Get(AppSettings.WideTiles) });
+        browse.Add(gaps);
+        browse.Add(gapLook);
+        browse.Add(gapDateUnit);
+        // Two ways of a full row are marked as the ones to try first (what is chosen at first stays as it is).
+        gaps.Choices = [.. gaps.Choices.Select((c, i) => AppSettings.FillGaps.Choices[i].Value is AppSettings.GapsNone or AppSettings.GapsCrop
+            ? c with { Title = AiConnectTexts.RecommendedBadge.Format(c.Title) } : c)];
+        // The chapter in the order of how much each setting changes what is seen: the cells, the wide ones and the row ends,
+        // what is drawn in empty cells, then the words under a thumbnail. The rest follow as they were; the numbers of what is
+        // remembered go into [세부 조정], and what a button of the album window changes as well goes into the fold at the end.
+        object[] seenFirst = [shape, fill, wide, gaps, gapLook, gapDateUnit, names, mark];
+        browse.Items.RemoveAll(seenFirst.Contains);
+        browse.Items.InsertRange(0, seenFirst);
+        browse.DetailsTitle = T("세부 조정", "Fine-tuning");
         browse = browseSpeed;
         var cache = Number(AppSettings.TileCacheMb, T("자동으로 설정된 썸네일 저장에 C 드라이브 용량을 얼마나 쓸까요?", "How much of drive C: should automatic thumbnails use?"), [2000, 4000, 8000, 16000], 4, "MB",
             MbAndGb);
@@ -506,7 +542,7 @@ public sealed partial class OptionsWindow {
         browse.Add(wakeSecs);
 
         // ----- No-cover collection -----
-        var uncovered = Add("uncovered", T("썸네일 X 모음", "No-thumbnail collection"));
+        var uncovered = browseGroup.Child("uncovered", T("썸네일 X 모음", "No-thumbnail collection"));
         uncovered.Add(new Card { Title = T("썸네일이 없는 파일을 어디서 찾을까요", "Where the files without a thumbnail are looked for"), Lines = [
             T("썸네일 X 모음은 아직 썸네일이 없는 사진과 영상을 모아 보여 줘요. 찾는 범위는 두 가지예요. [[추가한 폴더만]]은 [간직하기]에 추가한 폴더와 그 안의 폴더에서 찾고, [[컴퓨터 전체]]는 이 컴퓨터의 드라이브에서 찾아요.",
               "This collection gathers the photos and videos that have no thumbnail yet. It can look in two ranges. [[Added folders only]] looks in the folders you added and the folders inside them. [[Whole computer]] looks on the drives of this computer."),
@@ -577,7 +613,7 @@ public sealed partial class OptionsWindow {
               "Always cut the same shape, like 9:16? Pick it and turn on [[Keep this shape]]. While it stays on, every new thumbnail starts in that shape. Changing a saved thumbnail keeps that thumbnail's own shape."),
             T("[[내 바둑판에서는 이렇게 보여요]]에 썸네일이 바둑판 칸에 어떻게 들어가는지 보여요. 칸 몇 개를 차지하는지와 저장할 크기는 그 밑의 설정들 맨 위에 적혀 있어요.", "[[How it shows in your grid]] shows how the thumbnail sits in your grid's cells. How many cells it takes and the size it is saved at are written at the top of the settings under it.")],
             Keys = [K(T("틀 옮기기", "Move the frame"), T("끌기", "Drag")), K(T("틀 크기 바꾸기", "Change the frame's size"), T("휠", "Wheel"), "Num +", "Num −"),
-                K(T("이전 장면 / 다음 장면 (영상)", "Previous / next scene (videos)"), "D", "F"), K(T("뒤로 / 앞으로 건너뛰기 (영상)", "Skip back / forward (videos)"), "←", "→"),
+                Bound(T("이전 장면 / 다음 장면 (영상)", "Previous / next scene (videos)"), Commands.SceneBack, Commands.SceneForward), Bound(T("뒤로 / 앞으로 건너뛰기 (영상)", "Skip back / forward (videos)"), Commands.Back, Commands.Forward),
                 K(T("썸네일 저장", "Save the thumbnail"), "/"), K(T("옆 칸 접기 / 펴기", "Fold the settings / show them"), "."), K(T("저장하지 않고 되돌리기", "Give up and put back"), "Esc")],
             Tips = [T("영상을 재생하면서 장면을 고를 수 있어요. 저장하거나 취소하면 옆 칸만 닫히고 보던 화면으로 돌아와요. 저장하지 않고 다음 파일로 넘기거나 창을 닫으면 어떻게 할지 먼저 물어봐요.", "The scene can be chosen while the video plays. Saving or cancelling closes only the settings, and you are back at what you were watching. If you go to another file or close the window without saving, it asks first.")] });
         make.Add(new Card { Title = T("회전", "Rotation"), Lines = [
@@ -608,7 +644,7 @@ public sealed partial class OptionsWindow {
             T("렉이 걸리는 경우 이것 때문일 수 있어요: 밝은 곳·어두운 곳·생동감 중 하나라도 0이 아니면 4K 영상(한 장에 점 약 830만 개)을 재생할 때 매 장면마다 보정 셰이더(look-4)를 한 번 더 계산해요. 셋 다 0이면 추가 계산을 하지 않아요.",
               "If it lags, this may be why: when any of Bright areas, Dark areas, or Vibrance is not 0, an extra shader pass (look-4) runs on every frame of a 4K video (~8.3 million pixels). With all three at 0, nothing extra runs.")] });
         make.Add(new Card { Title = T("일부만 보정하기", "Adjusting only a part"), Lines = [
-            T("보정 패널, 썸네일 만들기 칸, 움짤 만들기의 [[보정]] 맨 위에서 [[일부만]]을 누르고, 화면에서 고칠 곳을 끌어요. 그 안만 밝기, 대비, 채도, 색 온도, 선명하게가 바뀌어요. 모양은 [[네모]]와 [[동그라미]]가 있고, 한 화면에 8개까지 그릴 수 있어요.",
+            T("보정 패널, 썸네일 만들기 칸, 움짤 만들기의 [[보정]] 맨 위에서 [[일부만]]을 누르고, 화면에서 고칠 곳을 끌어요. 그 안만 밝기, 대비, 채도, 색 온도, 선명하게가 바뀌어요. 모양은 [[사각형]]와 [[동그라미]]가 있고, 한 화면에 8개까지 그릴 수 있어요.",
               "At the top of the adjust panel, of the thumbnail settings and of [[Adjust]] when making a GIF, click [[Only a part]] and drag over the place to change. Brightness, contrast, saturation, color temperature and sharpness change only inside it. It can be a [[Box]] or an [[Ellipse]], and there can be up to 8 of them."),
             T("[[가장자리 부드럽게]]를 올리면 경계가 넓게 번져서 고친 티가 덜 나요. 처음 값은 30이에요.", "Raise [[Soft edge]] and the edge fades over a wider band, so the change shows less. It begins at 30."),
             T("그린 곳을 누르면 다시 고를 수 있어요. 그다음 숫자를 고치거나, 끌어서 옮기거나, 모서리를 끌어서 크기를 바꿔요. 고른 동안에는 {{W}}, {{E}} 같은 보정 키도 그곳에만 들어요. [[사진 전체]]를 누르면 점선은 안 보이고 보정만 남아요.",
@@ -643,13 +679,15 @@ public sealed partial class OptionsWindow {
             T("원본 하나에 썸네일이 두 장 이상 있으면, 썸네일을 오른쪽 클릭하고 [[썸네일 순서]]를 열어요. [[앞으로]], [[뒤로]], [[맨 앞으로]], [[자동 순서로]]가 있어요.",
               "When one original has two or more thumbnails, right-click a thumbnail and open [[Order of thumbnails]]: [[Earlier]], [[Later]], [[To the front]] and [[Back to the automatic order]].")] });
         // (the automatic thumbnails: chosen videos are made at once, unasked.)
-        make.Add(new Card { Title = T("내용 파악 도와주는 자동 썸네일", "Automatic thumbnails to preview content"), Lines = [
+        var autoSection = make;
+        var autoCard = new Card { Title = T("내용 파악 도와주는 자동 썸네일", "Automatic thumbnails to preview content"), Lines = [
             T("앨범창에서 영상을 하나나 여러 개 고르고 오른쪽 클릭한 뒤 [[내용 파악 도와주는 자동 썸네일 만들기]]를 누르면, 묻지 않고 바로 만들기 시작해요. 이미 썸네일이 있는 영상도 한 장 더 만들고, 다 되면 알려요.",
               "Choose one or more videos in the album window, right-click and choose [[Auto-create thumbnails to preview content]]: making starts at once, without asking. A video that has thumbnails already gets one more, and you are told when they are done."),
             T("폴더를 오른쪽 클릭하면 장 수와 이미 썸네일이 있는 영상을 어떻게 할지 묻고, [[지금 만들기]]나 [[대기열에 넣기]]를 고를 수 있어요.",
               "Right-click a folder and you are asked how many per video and what to do with videos that have thumbnails already, then choose [[Make now]] or [[Add to queue]]."),
             T("바로 만들 때도 영상을 보는 동안에는 대기열의 ‘언제 만들지’ 설정대로 쉬어요. 원본 파일은 그대로예요.",
-              "Even when made at once, they rest while you watch a video, as the queue's ‘When to make’ setting says. The original files stay as they are.")] });
+              "Even when made at once, they rest while you watch a video, as the queue's ‘When to make’ setting says. The original files stay as they are.")] };
+        make.Add(autoCard);
         var autoCount = Number(AppSettings.AutoCoverCount, T("자동 썸네일을 영상 하나에 몇 장 만들까요?", "How many automatic thumbnails per video?"), [1, 2, 3, 4], 4, "",
             v => L.PF("{0}장", "{0}", Plain(v)), v => v == 1 ? T("가장 빨라요", "The quickest") : "");
         autoCount.Lines = [AppSettings.AutoCoverCount.Description!.Now];
@@ -714,10 +752,10 @@ public sealed partial class OptionsWindow {
         var saveGroup = Add("save", T("새로 만든 파일 저장하기", "Saving new files"));
         var savePlace = saveGroup.Child("save.place", T("저장 위치·형식", "Location & format"));
         var saveCut = saveGroup.Child("save.cut", T("구간 자르기·원본 처리", "Cutting & originals"));
-        var saveShow = saveGroup.Child("save.show", T("왼쪽 칸·드래그·앨범 표시", "Left column, drag & display"));
+        var saveShow = saveGroup.Child("save.show", T("왼쪽 칸·앨범 표시", "Left column & display"));
         var save = savePlace;
         save.Add(new Card { Title = T("저장하면 어떤 파일이 생기나요?", "What appears when you save?"), Lines = [
-            T("[[썸네일 저장]]을 누르면 썸네일이 앨범 플레이어의 기록 폴더에 저장돼요. 원본이 있는 폴더에는 아무것도 생기지 않아요.", "Click [[Save thumbnail]] and the thumbnail is saved in Album Player's records folder. Nothing appears in the folder of the original."),
+            T("[[썸네일 저장]]을 누르면 썸네일이 앨범 플레이어의 기록 폴더에 저장돼요. 원본 화질 그림도 저장하도록 켜면 아래에서 고른 곳에 같은 모양의 그림이 하나 더 생겨요.", "Click [[Save thumbnail]] and the thumbnail is saved in Album Player's records folder. If you also save a full-resolution picture, a copy of the same crop goes to the location below."),
             T("썸네일이나 장면을 파일로 갖고 싶으면 썸네일 만들기의 [[새 파일로 저장]]을 누르거나, 뷰어창에서 {{,}}를 눌러요. 아래에서 정한 곳에 새 파일이 생겨요. 이름 뒤에 번호 등이 붙어서 원본은 덮어쓰지 않아요.",
               "To have a thumbnail or a scene as a file, click [[Save as new file]] while making a thumbnail, or press {{,}} in the viewer. A new file appears in the place chosen below, under a name of its own; the original is never overwritten.")] });
         var place = Of(AppSettings.NewFilePlace, T("새로 만든 파일은 어디에 둘까요?", "Where should new files go?"), 1,
@@ -751,24 +789,66 @@ public sealed partial class OptionsWindow {
         save = saveCut;
         // A part of a video thrown away or kept as a new file.
         var cut = Of(AppSettings.CutWay, T("구간을 버리거나 새 파일로 남길 때 어떻게 만들까요?", "How should a part be thrown away or kept as a new file?"), 1,
+            T("고른 자리에서 딱 맞게, 빠르게 잘라요. 자른 자리 근처 몇 초만 다시 만들고 나머지는 그대로 옮겨서, 화질과 파일 형식이 거의 원본 그대로예요. 이 컴퓨터나 이 영상으로 그렇게 할 수 없으면 ‘정확히’로 만들고 알림에 한 줄 적어요.",
+              "Cut right where you chose, and quickly: only a few seconds near each cut are made again and the rest is copied, so the quality and the kind of file stay almost the original's. When this computer or this video can't do that, it is made ‘Exactly’ and the notice says so in one line."),
             T("다시 만들지 않고 그대로 옮겨요. 몇 초면 끝나고, 화질과 파일 형식이 원본 그대로예요. 다만 구간의 시작과 끝이 조금 앞으로 당겨질 수 있어요.",
               "Copied without making it again: done in seconds, with the quality and the kind of file of the original. The part's start and end may come a little earlier."),
-            T("고른 곳에서 딱 맞게 잘라요. 영상을 다시 만들어서 오래 걸리고, 화질이 조금 바뀌고, mp4로 저장돼요.",
-              "Cut right where you chose. The video is made again, so it takes long, the picture changes a little, and it is saved as MP4."));
-        cut.Gist = T("화질 그대로는 몇 초면 끝나지만 시작이 조금 당겨질 수 있고, 정확히는 딱 맞지만 오래 걸려요.", "Quality as is finishes in seconds but may shift the start; Exactly is precise but takes long.");
-        cut.Lines = [T("뷰어창 아래 줄의 [[구간 설정]]을 구간의 시작에서 한 번, 끝에서 한 번 누르면 구간이 정해지고 반복돼요. 같은 줄에 [[이 구간 버리기]]({{\\}}), [[이 구간만 새 파일로]]({{]}}), [[이 구간 담기]]가 나와요. {{Esc}}를 누르면 구간 설정을 그만둬요.",
-              "Click [[Set a part]] in the viewer's bottom row once at the start of a part and once at its end: the part is set and repeats. [[Throw this part away]] ({{\\}}), [[Keep only this part as a new file]] ({{]}}), and [[Add this part]] come in the same row. {{Esc}} stops setting a part."),
-            T("[[이 구간 버리기]]는 그 구간을 뺀 동영상을, [[이 구간만 새 파일로]]는 그 구간만 담은 새 동영상을 만들어요. 여러 구간을 남기고 싶으면 구간마다 [[이 구간 담기]]로 담아 둔 뒤 [[이어서 새 파일로]]를 누르면 한 번에 1개 파일로 이어 붙여요. 원본을 어떻게 할지는 바로 아래 두 설정에서 정해요.",
-              "[[Throw this part away]] makes the video without the part, and [[Keep only this part as a new file]] a new video of only the part. To keep several parts, click [[Add this part]] for each one, then [[Join into a new file]] to join them into one video at once. What happens to the original is set in the two settings right below."),
+            T("고른 곳에서 딱 맞게 잘라요. 영상 전체를 다시 만들어서 오래 걸리고, 화질이 조금 바뀌고, mp4로 저장돼요.",
+              "Cut right where you chose. The whole video is made again, so it takes long, the picture changes a little, and it is saved as MP4."));
+        cut.Gist = T("빠르고 정확하게는 딱 맞으면서 몇 초만 다시 만들어요. 화질 그대로는 가장 빠르지만 시작이 조금 당겨질 수 있고, 정확히는 딱 맞지만 오래 걸려요.",
+            "Quick and exact is precise and makes only a few seconds again; Quality as is is fastest but may shift the start; Exactly is precise but takes long.");
+        cut.Lines = [T("뷰어창 아래 줄에서 [[구간]]을 누르면 지금부터 영상 끝까지 선택됩니다. 양쪽 손잡이를 끌거나 시작과 끝을 초 단위로 입력할 수 있습니다. [[구간 분석]]는 무음과 검은 화면, 장면이 바뀌는 곳을 재생바에 표시합니다.",
+              "Click [[Selection]] to select from here to the end. Drag either handle or enter times in seconds. [[Analyze scenes]] marks silence, black frames and scene changes."),
+            T("[[이 구간 버리기]]는 그 구간을 뺀 동영상을, [[이 구간만 새 파일로]]는 그 구간만 담은 새 동영상을 만들어요. 여러 구간을 남기고 싶으면 구간마다 [[이 구간 담기]]로 담아 둔 뒤 [[이어서 새 파일로]]를 누르면 한 번에 1개 파일로 이어 붙여요. 구간마다 따로 파일로 갖고 싶으면 담은 구간 목록의 [[하나씩 따로 저장]]을 눌러요(이름은 원래 이름 뒤에 _구간1, _구간2…). 원본을 어떻게 할지는 아래 두 설정에서 정해요.",
+              "[[Throw this part away]] makes the video without the part, and [[Keep only this part as a new file]] a new video of only the part. To keep several parts, click [[Add this part]] for each one, then [[Join into a new file]] to join them into one video at once. To have each part as a file of its own, click [[Save one by one]] in the list of added parts (named after the original with _part1, _part2…). What happens to the original is set in the two settings below."),
             T("동영상은 화질 그대로 자를 때 정해진 기준 장면(키프레임)에서만 시작할 수 있어요. 그래서 ‘화질 그대로 바로’는 구간 시작 바로 앞의 기준 장면부터 저장되고, 버린 구간은 끝이 그 앞의 기준 장면으로 당겨져서 몇 초가 남을 수 있어요. 실제로 잘릴 자리는 재생바의 구간 표시 옆에 옅게 보이고, 다 만든 뒤 알림에도 나와요.",
               "A video can only be cut as it is starting at a scene that is stored whole, so ‘Quality as is, right away’ starts at the nearest such scene before the part's start, and a part thrown away ends at such a scene before its end, so a few seconds of it can stay. Where it will really be cut shows pale beside the part on the playback bar, and the notice says it afterwards."),
-            T("소리, 자막, 챕터, 회전 정보, 찍은 날짜도 그대로 옮겨요. 그 형식에 넣을 수 없는 자막은 빼고 알려 줘요. ‘정확히’는 영상과 소리만 담아요.",
-              "Sound, subtitles, chapters, rotation and the date it was taken go along as they are. Subtitles that kind of file can't hold are left out, and you are told. ‘Exactly’ keeps only the video and the sound.")];
-        cut.Tips = [T("화질 그대로 만들 수 없는 형식이면 까닭을 알려 주고, 알림의 [[정확히 자르기]]나 [[정확히 다시 만들기]]를 누르면 다시 만들어요. 만드는 동안 ‘뒤에서 하는 일’ 목록에서 [[멈추기]]를 누를 수 있어요. 멈추거나 실패하면 만들던 파일만 지우고, 원본은 그대로예요.",
+            T("‘빠르고 정확하게’는 구간 시작에서 그다음 기준 장면까지, 마지막 기준 장면에서 구간 끝까지만 원본과 같은 종류(H.264나 HEVC), 같은 크기와 색 정보로 다시 만들고 그 사이는 그대로 옮겨요. 소리는 이음매에서 끊기지 않게 한 번에 다시 만들어요.",
+              "‘Quick and exact’ makes again only from the part's start to the next scene stored whole and from the last such scene to the part's end, with the original's kind of video (H.264 or HEVC), size and colour information, and copies what lies between. The sound is made again in one piece, so it doesn't break at the joins."),
+            T("소리, 자막, 챕터, 회전 정보, 찍은 날짜도 그대로 옮겨요(‘빠르고 정확하게’는 챕터만 빼요). 그 형식에 넣을 수 없는 자막은 빼고 알려 줘요. ‘정확히’는 영상과 소리만 담아요.",
+              "Sound, subtitles, chapters, rotation and the date it was taken go along as they are (‘Quick and exact’ leaves out only the chapters). Subtitles that kind of file can't hold are left out, and you are told. ‘Exactly’ keeps only the video and the sound.")];
+        cut.Tips = [T("‘빠르고 정확하게’로 자를 수 없어서 ‘정확히’로 만드는 때: H.264·HEVC가 아닌 영상, mp4·mov·m4v·mkv가 아닌 파일, 이 컴퓨터가 같은 모양으로 다시 만들 수 없는 영상(4:2:2·12비트, 인텔 그래픽이 없을 때의 10비트 HEVC, 비월 주사 영상 등), 자른 자리 안쪽 가까이에 기준 장면이 없는 긴 구간, 다시 만든 조각이 원본과 맞지 않을 때예요. 그때도 원본은 그대로이고, 만들던 파일은 남지 않아요.",
+              "When ‘Quick and exact’ can't be used and the part is made ‘Exactly’: a video that is neither H.264 nor HEVC, a file that is not MP4, MOV, M4V or MKV, a video this computer can't make again the same way (4:2:2, 12-bit, 10-bit HEVC without Intel graphics, interlaced video and the like), a long part with no scene stored whole near its cuts, or a remade stretch that doesn't match the original. The original stays as it is then too, and nothing half made is left."),
+            T("화질 그대로 만들 수 없는 형식이면 까닭을 알려 주고, 알림의 [[정확히 자르기]]나 [[정확히 다시 만들기]]를 누르면 다시 만들어요. 만드는 동안 ‘뒤에서 하는 일’ 목록에서 [[멈추기]]를 누를 수 있어요. 멈추거나 실패하면 만들던 파일만 지우고, 원본은 그대로예요.",
             "If the kind of file can't be cut with the quality as is, you are told why, and [[Cut exactly]] or [[Make it exactly]] in the notice makes it again. While it is made you can press [[Stop]] in the ‘Background work’ list. Stopped or failed, only the file that was being made is deleted, and the original stays as it is."),
             T("예전 이름은 [[자르기]], [[구간 잘라서 새 파일로]], [[이 구간 빼기]], [[뺀 곳 없이 새 파일로]]예요. 빨갛게 여러 곳을 표시해 빼던 방법은 [[이 구간 버리기]]로 바뀌었어요. 여러 곳을 버리려면 새 파일에서 다시 하면 돼요.",
               "The old names were [[Cut]], [[Cut the part into a new file]], [[Take this part out]] and [[New file without them]]. Marking several parts red to take out became [[Throw this part away]]; to throw away more parts, do it again on the new file.")];
         save.Add(cut);
+        // The sound of new videos: two switches, both off, each with its number shown only while it is on.
+        var soundEven = OnOff(AppSettings.NewSoundEven, T("새 동영상의 소리 크기를 고르게 맞출까요?", "Should the loudness of new videos be evened out?"),
+            new Choice(T("고르게 맞추기 (켜기)", "Even it out (on)"), T("너무 작은 곳은 키우고 너무 큰 곳은 줄여요. 소리만 다시 만들어서 조금 더 걸려요.", "Quiet places get louder and loud places quieter. Only the sound is made again, so it takes a little longer.")),
+            new Choice(T("원본 그대로 (끄기)", "As in the original (off)"), T("소리를 원본 그대로 둬요.", "The sound stays as in the original.")), offFirst: true);
+        soundEven.Lines = [AppSettings.NewSoundEven.Description!.Now];
+        soundEven.ExtraSearch = ["loudnorm", "소리", "음량", "볼륨", "loudness", "volume"];
+        save.Add(soundEven);
+        var soundTarget = Number(AppSettings.NewSoundEvenTarget, T("소리를 어느 크기에 맞출까요?", "What loudness should the sound be evened out to?"), [-23, -16, -14], 3, "LUFS", v => Plain(v) + " LUFS",
+            v => v == -23 ? T("방송 크기 · 작게", "Broadcast · quieter") : v == -16 ? T("처음 값", "First value") : T("유튜브 크기 · 크게", "YouTube · louder"));
+        soundTarget.Lines = [AppSettings.NewSoundEvenTarget.Description!.Now];
+        soundTarget.Shown = () => AppState.Settings.Get(AppSettings.NewSoundEven);
+        soundTarget.Under = AppSettings.NewSoundEven.Key;
+        save.Add(soundTarget);
+        var soundQuiet = OnOff(AppSettings.NewSoundQuiet, T("새 동영상의 잡음을 줄일까요?", "Should noise be reduced in new videos?"),
+            new Choice(T("잡음 줄이기 (켜기)", "Reduce noise (on)"), T("바람·에어컨처럼 계속 깔리는 잡음을 줄여요. 목소리가 조금 먹먹하게 들릴 수 있어요.", "Steady noise such as wind or an air conditioner is lowered. Voices may sound a little muffled.")),
+            new Choice(T("원본 그대로 (끄기)", "As in the original (off)"), T("소리를 원본 그대로 둬요.", "The sound stays as in the original.")), offFirst: true);
+        soundQuiet.Lines = [AppSettings.NewSoundQuiet.Description!.Now];
+        soundQuiet.ExtraSearch = ["afftdn", "잡음", "노이즈", "소음", "noise", "denoise"];
+        save.Add(soundQuiet);
+        var quietStrength = Number(AppSettings.NewSoundQuietStrength, T("잡음을 얼마나 줄일까요?", "How much should the noise be lowered?"), [6, 12, 20], 3, "dB", v => Plain(v) + " dB",
+            v => v == 6 ? T("살짝 · 목소리 그대로", "A little · voices as they are") : v == 12 ? T("처음 값", "First value") : T("세게 · 먹먹해질 수 있어요", "Strong · may sound muffled"));
+        quietStrength.Lines = [AppSettings.NewSoundQuietStrength.Description!.Now];
+        quietStrength.Shown = () => AppState.Settings.Get(AppSettings.NewSoundQuiet);
+        quietStrength.Under = AppSettings.NewSoundQuiet.Key;
+        save.Add(quietStrength);
+        var burn = OnOff(AppSettings.NewSubtitlesBurn, T("자막을 화면에 넣어서 만들까요?", "Should subtitles be burned into new videos?"),
+            new Choice(T("자막 넣어 만들기 (켜기)", "Burn them in (on)"), T("뷰어창에서 보던 자막을 새 동영상 화면에 새겨 넣어요. 화면을 모두 다시 만들어서 더 오래 걸려요.", "The subtitles watched in the viewer are burned into the new video's picture. Every picture is made again, so it takes longer.")),
+            new Choice(T("넣지 않기 (끄기)", "Don't (off)"), T("자막은 따로 담아 둘 수 있는 형식이면 그대로 옮겨요.", "Subtitles go along as their own track where the kind of file holds one.")), offFirst: true);
+        burn.Lines = [AppSettings.NewSubtitlesBurn.Description!.Now,
+            T("뷰어창에서 자막을 켜 둔 동영상으로 [[이 구간만 새 파일로]], [[이 구간 버리기]], [[복사본으로 저장]], [[이어서 새 파일로]], [[하나씩 따로 저장]]을 할 때 쓰여요. 파일 안의 자막과 같은 이름의 자막 파일(.srt, .ass 등) 모두 돼요. 자막을 켤 수 없는 휴대폰이나 메신저로 보낼 때 쓸 수 있어요.",
+              "It is used when [[Keep only this part as a new file]], [[Throw this part away]], [[Save a copy]], [[Join into a new file]] or [[Save one by one]] is done on a video watched with subtitles on. Both subtitles inside the file and a subtitle file of the same name (.srt, .ass and so on) work. It helps when sending to phones and messengers that can't turn subtitles on.")];
+        burn.Tips = [T("블루레이·DVD처럼 그림으로 된 자막은 넣지 못해요. ASS 자막은 글꼴·위치·색을 그 자막 그대로 두고 크기만 뷰어처럼 맞춰요. 담은 구간 목록 창에도 같은 스위치가 있어요(자막이 보일 때만).",
+            "Picture subtitles such as Blu-ray and DVD ones can't be burned in. ASS subtitles keep their own fonts, places and colours, and only their size follows the viewer. The list of added parts has the same switch (only while subtitles show).")];
+        burn.ExtraSearch = ["자막", "하드섭", "burn", "subtitles", "hardsub"];
+        save.Add(burn);
         // What becomes of the original. Never anything but the Recycle Bin, and only once the new file is made and read back.
         var discard = Of(AppSettings.DiscardOriginal, T("필요 없는 구간을 버린 뒤 원본은?", "After a part is thrown away, the original?"), 1,
             T("구간을 뺀 새 파일을 원본 자리에 원본 이름으로 저장하고, 옛 파일은 Windows 휴지통으로 보내요. 썸네일과 태그는 새 파일로 따라가요. 알림의 [[되돌리기]]나 {{Ctrl+Z}}로 되돌릴 수 있어요.",
@@ -789,9 +869,13 @@ public sealed partial class OptionsWindow {
             T("새 파일을 다 만들면 바로 원본을 휴지통으로 보내고, 새 파일이 원본 자리와 이름을 이어받아요. 썸네일과 태그도 따라가요. {{Ctrl+Z}}로 되돌릴 수 있어요.",
               "Once the new file is made, the original goes to the Recycle Bin at once, and the new file takes its place and name, with its thumbnails and tags. {{Ctrl+Z}} puts it back."));
         keepNew.Gist = T("그대로 두면 원본이 안전하고, 휴지통으로 보내면 바로 원본을 새 파일로 바꿔요.", "Leaving it keeps the original untouched; Recycle Bin replaces it right away (undoable).");
-        keepNew.Lines = [T("동영상의 [[이 구간만 새 파일로]], 동영상과 사진의 [[이 네모만 새 파일로]]에 쓰는 설정이에요. 원본을 휴지통으로 보내는 것은 새 파일이 원본 자리에 다 옮겨진 뒤예요. 휴지통이 없는 드라이브에서는 원본을 그대로 둬요.",
-              "This is for a video's [[Keep only this part as a new file]] and for [[Keep only this box as a new file]] on videos and photos. The original goes to the Recycle Bin only once the new file is in its place. On a drive without a Recycle Bin the original stays as it is.")];
+        keepNew.Lines = [T("동영상의 [[이 구간만 새 파일로]]에 쓰는 설정이에요. 가장자리 자르기에서 [[복사본으로 저장]]을 누르면 원본을 그대로 둡니다. 원본을 휴지통으로 보내는 것은 새 파일이 원본 자리에 다 옮겨진 뒤예요. 휴지통이 없는 드라이브에서는 원본을 그대로 둬요.",
+              "This is for a video's [[Keep only this part as a new file]]. [[Save a copy]] when cropping always keeps the original. The original goes to the Recycle Bin only once the new file is in its place. On a drive without a Recycle Bin the original stays as it is.")];
         save.Add(keepNew);
+        savePlace.Add(OnOff(AppSettings.CoverExport, AppSettings.CoverExport.Title.Now, AppSettings.CoverExport.Description!.Now,
+            T("썸네일만 앱 안에 저장해요.", "Keep just the thumbnail in the app.")));
+        savePlace.Add(OnOff(AppSettings.CoverReplace, AppSettings.CoverReplace.Title.Now, AppSettings.CoverReplace.Description!.Now,
+            T("고칠 때마다 새 이름으로 저장해요.", "Use a new name for each edit.")));
         save = saveShow;
         // The new files stay tied to the file they were made from.
         var column = Of(AppSettings.MadeColumn, T("뷰어창 왼쪽에 ‘이 파일로 새로 만든 파일’ 칸을 보일까요?", "Show the ‘New files made from this file’ column at the left of the viewer?"), 1,
@@ -810,22 +894,6 @@ public sealed partial class OptionsWindow {
         column.Tips = [T("창이 좁아서 칸을 열면 아래 줄의 버튼이 밀려나는 때에는 칸이 접힌 채로 시작해요. 칸 위의 ▸ 를 누르면 펼쳐지고, ◂ 를 눌러 접어 두면 다음에도 접혀 있어요.",
             "Where the window is so narrow that the open column would push buttons out of the bar below, the column starts folded. Click ▸ on it to open it; fold it with ◂ and it stays folded next time.")];
         save.Add(column);
-        var drag = Of(AppSettings.DragOut, T("썸네일을 다른 프로그램으로 끌어다 놓으면 무엇을 보낼까요?", "What should be sent when a thumbnail is dragged into another program?"), 2,
-            T("썸네일 그림(jpg)과 그 파일로 만든 움짤을 함께 보내요. 썸네일은 원본의 이름으로 보내요.", "The thumbnail's picture (a JPG) and the GIFs made from that file go together. The thumbnail goes under the original's name."),
-            T("썸네일 그림만 보내요.", "Only the thumbnail's picture goes."),
-            T("원본 파일을 보내요. 큰 동영상도 그대로 보내요.", "The original file goes. A big video goes as it is."),
-            T("썸네일, 움짤, 원본을 모두 보내요.", "The thumbnail, the GIFs and the original all go."));
-        drag.Lines = [
-            T("사용자님이 설정한 썸네일을 끌어서 카카오톡 대화창, 브라우저, 파일 탐색기에 놓을 때 건네는 파일이에요. 밖으로는 복사만 돼요. 원본이 옮겨지는 일은 없어요.",
-              "The files handed over when one of your thumbnails is dragged onto a chat window, a browser or File Explorer. Out of the program they are only copied; the original is never moved."),
-            T("앨범 플레이어 안의 폴더(왼쪽 폴더 트리, 폴더 칸, 다른 앨범창)에 놓으면 이 설정과 상관없이 늘 원본이 옮겨지거나 복사돼요. {{Ctrl}}+{{C}}로 복사하는 것도 늘 원본이에요.",
-              "Dropped on a folder inside Album Player (the folder list at the left, the folders area, another album window), it is always the original that is moved or copied, whatever is chosen here. {{Ctrl}}+{{C}} always copies the original too."),
-            T("자동으로 설정된 썸네일은 늘 원본을 보내요. 사용자님이 설정한 썸네일을 ‘원본 크기도 함께’ 저장해 두었으면 그 큰 그림을 보내요.",
-              "An automatic thumbnail always hands over the original. Where one of your thumbnails was saved ‘at the original's size too’, that bigger picture goes."),
-        ];
-        drag.Tips = [T("한 파일에 썸네일이 여러 개면, 움짤은 장면이 가장 가까운 썸네일과 함께 보내요. 그 파일의 썸네일을 모두 골라서 끌면 움짤도 모두 보내요.",
-            "When a file has several thumbnails, a GIF goes with the thumbnail whose scene is nearest to it. Choose all the thumbnails of the file and drag them, and all its GIFs go.")];
-        save.Add(drag);
         var marks = OnOff(AppSettings.MadeMarks, T("썸네일에 새로 만든 파일 표시를 보일까요?", "Show marks for new files on a thumbnail?"),
             T("그 파일로 만든 것이 있으면 썸네일 왼쪽 아래에 jpg, webp 같은 작은 표시가 나와요. 표시를 끌어다 놓으면 그 파일만 보내요.", "When something was made from the file, small marks like jpg and webp show at the bottom left of the thumbnail. Drag a mark and only that file goes."),
             T("표시가 안 나와요. 썸네일을 끌어서 내보내는 것과 뷰어창 왼쪽 칸은 그대로예요.", "No marks. Dragging the thumbnail out and the column at the left of the viewer stay as they are."));
@@ -874,49 +942,28 @@ public sealed partial class OptionsWindow {
         save.Add(oldCovers);
 
         // ----- Scenes from videos -----
-        var video = Add("video", T("영상에서 장면 고르기", "Scenes from videos"));
+        var playback = Add("playback", T("장면 선택·건너뛰기", "Scenes & skipping"));
+        var video = playback.Child("video", T("영상에서 장면 고르기", "Scenes from videos"));
         video.Add(new Card { Title = T("원하는 순간을 정확히 골라요", "Pick exactly the moment you want"),
             Lines = [T("영상은 수많은 장면이 빠르게 이어지는 거예요. 그중 딱 한 장면을 골라 썸네일로 만들 수 있어요.", "A video is a great many scenes following one another quickly. You can pick exactly one of them and make it a thumbnail.")],
             Steps = [T("영상 썸네일을 열어 재생하다가 원하는 순간 근처에서 {{Space}}를 눌러 멈춰요.", "Open a video from its thumbnail, play it, and press {{Space}} near the moment you want."),
-                T("{{D}}와 {{F}}를 누르면 영상의 그림 한 장씩 뒤로·앞으로 이동해요. 한 번에 더 많이 움직이게 하려면 아래에서 바꿔요.", "Press {{D}} and {{F}} to move one picture of the video back or forward. To move further at a time, change it below."),
+                T("한 장면 뒤로·앞으로 키를 누르면 처음에는 영상 한 장씩 이동해요. 한 번에 더 많이 움직이게 하려면 아래에서 바꿔요.", "The step keys move one frame at a time by default. To move further at a time, change it below."),
                 T("{{/}}를 누르면 그 장면이 바로 썸네일이 돼요. {{.}}를 누르면 썸네일 만들기 칸이 열리고, [[장면 고르기…]]를 누르면 앞뒤의 장면들을 한눈에 보고 고를 수 있어요.",
                   "Press {{/}} and that scene becomes the thumbnail at once. Press {{.}} for the thumbnail settings; [[Choose a scene…]] there shows the scenes before and after at a glance.")],
-            Keys = [K(T("한 장면 뒤로 / 앞으로", "One scene back / forward"), "D", "F"), K(T("뒤로 / 앞으로 건너뛰기", "Skip back / forward"), "←", "→")] });
-        video.Add(new Card { Title = T("보면서 자를 곳을 네모로 그려 둬요", "Draw where to cut while watching"),
-            Lines = [T("재생 중인 영상이나 사진 위에 원하는 부분을 네모로 그려 둘 수 있어요. 그러면 썸네일과 움짤이 그 네모로 만들어져요.", "You can draw the part you want as a box over the playing video or the photo. Thumbnails and GIFs are then made from that box.")],
-            Steps = [T("화면을 오른쪽 클릭하면 나오는 조작 창의 [[자를 곳]]에서 [[네모 그리기]]를 누르고 화면을 끌어요.", "Right-click the screen; in the controls window, under [[Where to cut]], click [[Draw a box]] and drag over the picture."),
-                T("네모 안쪽을 끌면 옮겨지고, 모서리나 변을 끌면 크기가 바뀌어요. 네모 밑의 [[⋯]]를 누르면 썸네일 만들기 칸이 열려서 위치와 크기, 모양을 숫자로 적을 수 있어요.", "Drag inside the box to move it, and drag a corner or a side to resize it. [[⋯]] under the box opens the thumbnail settings, where its place, size and shape can be typed."),
-                T("네모 밑의 [[1]] [[2]] [[3]]을 누르면 바둑판 한 칸, 두 칸, 세 칸 모양으로 고정돼요([[2]] [[3]]은 ‘가로로 긴 것은 칸 여러 개로 보기’를 켜 두었을 때만 나와요). [[자유]]를 누르면 아무 모양으로나 그려요. 처음에는 [[1]]이에요. 사진에서는 그 자리에 비율과 크기를 고르는 버튼 하나가 있어요(아래 ‘사진을 네모로 잘라요’).", "[[1]] [[2]] [[3]] under the box keep the shape of one, two or three cells of the grid ([[2]] and [[3]] are there only while wide files take several tiles). [[Free]] draws any shape. It starts with [[1]]. On a photo one button there chooses the shape and the size (‘Crop a photo to a box’ below)."),
-                T("조작 창 [[자를 곳]] 줄의 [[네모만 크게]]를 누르면 네모 부분만 창 가득 크게 나오고 영상은 계속 재생돼요. 한 번 더 누르거나 Esc를 누르면 원래대로 돌아와요.", "[[Only the box, large]] on the [[Where to cut]] line of the controls window shows only the box, as big as the window, while the video keeps playing. Click it again or press Esc to go back."),
-                T("다 그리면 아래 줄의 버튼이 [[지금 네모 썸네일로 설정]]으로 바뀌어요. 누르면 네모 그대로 썸네일이 돼요.", "When the box is done, the button in the bottom row becomes [[Set this box as the thumbnail]]. Click it and the box becomes the thumbnail.")],
-            Keys = [K(T("다 그렸어요(네모는 남아요)", "Done drawing (the box stays)"), "Enter"), K(T("네모 지우기", "Clear the box"), "Esc"), K(T("지운 네모 되살리기", "Bring back the cleared box"), "Ctrl+", "Z")],
-            Tips = [T("Esc는 한 번에 하나씩 해요. 그다음에 누르면 창이 닫혀요. 다른 파일로 넘어가면 네모는 사라져요.", "Esc does one thing at a time; after that it closes the window. The box goes when you move to another file.")] });
-        // A photo cropped to a box: as a new file, or the original in place.
-        video.Add(new Card { Title = T("사진을 네모로 잘라요", "Crop a photo to a box"),
-            Lines = [T("뷰어창 아래 줄의 가위 [[네모로 자르기]]를 누르면 사진 전체에 네모가 놓여요. 네 귀나 네 변을 끌어 남길 곳만 둘러싸요. 네모 안을 끌면 옮겨지고, 네모 밖에서 끌면 새로 그려요. 가위만으로는 원본이 바뀌지 않아요.",
-                    "The scissors, [[Crop to a box]], in the viewer's bottom row put a box over the whole photo. Drag its corners or sides in around what to keep. Dragging inside the box moves it, and dragging outside draws a new one. The scissors alone never change the original."),
-                T("네모 밑의 첫 버튼(지금 비율과 크기, 예: [[자유 · 4032×3024]])을 누르면 비율을 고르거나(자유, 원래 비율, 1:1, 4:5, 4:3, 16:9, 9:16, 지금 칸 모양) 가로·세로 픽셀을 숫자로 넣을 수 있어요. 넣을 수 있는 범위도 거기 나와요.",
-                    "The first button under the box (the shape and size now, such as [[Free · 4032×3024]]) chooses a shape (free, as the photo, 1:1, 4:5, 4:3, 16:9, 9:16, the cell shape) or takes the width and height in pixels as numbers. What can be typed shows there too."),
-                T("[[이 네모만 새 파일로]]를 누르면 네모 안만 새 사진 파일로 저장하고, 원본은 그대로예요. 다 되면 알림의 [[원본을 휴지통으로]]로 원본을 휴지통으로 보내고 새 파일을 원본 자리에 원본 이름으로 둘 수 있어요(‘새 파일로 남긴 뒤 원본은?’).",
-                    "[[Keep only this box as a new file]] saves what is inside the box as a new photo file, and the original stays as it is. [[Original to Recycle Bin]] on the notice afterwards sends the original to the Recycle Bin and puts the new file in its place under its name (‘After a new file is kept, the original?’)."),
-                T("{{P}}를 누르거나 네모 밑이나 조작 창의 [[원본을 이 네모로 자르기]]를 누르면 원본 사진이 그 자리에서 네모 안만 남게 잘려요. 이름과 자리는 그대로고, 옛 사진은 Windows 휴지통으로 가요. 묻지 않고 바로 해요.",
-                    "Press {{P}} or click [[Crop the original to this box]] under the box or in the controls window: the original photo is cut where it is, keeping only what is inside the box. Its name and place stay, and the old photo goes to the Windows Recycle Bin. It is done right away, without asking."),
-                T("JPG는 다시 압축하지 않아서 화질이 그대로예요. 대신 왼쪽과 위쪽 가장자리는 8~32픽셀 단위로만 잘려서 조금 더 남을 수 있어요. 몇 픽셀 더 남았는지는 다 자른 뒤 알려 줘요. PNG는 픽셀이 하나도 바뀌지 않아요.",
-                    "A JPG is not compressed again, so its quality stays. Its left and top edges can only be cut in steps of 8 to 32 pixels, so a little more may stay; you are told how many pixels afterwards. A PNG keeps every pixel as it was."),
-                T("찍은 날짜, 위치, 색 정보, 파일 날짜는 그대로 남아요. 썸네일과 태그도 그대로 따라오고, 썸네일의 자른 곳은 새 사진에 맞게 옮겨져요.",
-                    "The date taken, the place, the color profile and the file's dates stay. Its thumbnails and tags stay with it too, and where each thumbnail was cut is moved onto the new photo.")],
-            Keys = [K(T("원본을 이 네모로 자르기", "Crop the original to this box"), "P"), K(T("방금 자른 것 되돌리기", "Undo the cut just made"), "Ctrl+", "Z")],
-            Tips = [T("다 자른 뒤 알림의 [[되돌리기]]나 {{Ctrl}} + {{Z}}를 누르면 옛 사진을 휴지통에서 꺼내 제자리에 두고, 자른 사진은 휴지통으로 보내요. 프로그램을 끄기 전까지, 두 사진 모두 그 뒤로 바뀌지 않았을 때만 돼요.",
-                    "[[Undo]] in the notice afterwards, or {{Ctrl}} + {{Z}}, takes the old photo out of the Recycle Bin back to its place and sends the cut one there. It works until the program is closed, while neither photo has changed since."),
-                T("휴지통을 쓸 수 없는 곳(일부 USB 메모리, 네트워크 폴더)에서는 자르지 않고 알려 줘요. WebP, HEIC, GIF 같은 다른 형식과 움직이는 사진은 아직 자를 수 없어요.",
-                    "Where the Recycle Bin can't be used (some USB sticks, network folders) the photo is not cut, and you are told. Other kinds such as WebP, HEIC and GIF, and moving pictures, can't be cut yet."),
-                T("네모가 사진 전체일 때는 두 버튼이 옅게 보여요. 예전 이름은 [[자르기]], [[원본 자르기]]예요.",
-                    "While the box is the whole photo the two buttons are pale. The old names were [[Cut]] and [[Cut the original]].")] });
-        var picture = Number(AppSettings.PictureStep, T("D와 F를 누르면 얼마나 움직일까요?", "How far should D and F move?"), [0, 30, 100, 200, 500], 3, T("초", "s"),
+            Keys = [Bound(T("한 장면 뒤로 / 앞으로", "One scene back / forward"), Commands.SceneBack, Commands.SceneForward), Bound(T("뒤로 / 앞으로 건너뛰기", "Skip back / forward"), Commands.Back, Commands.Forward)] });
+        video.Add(new Card { Title = ViewerTexts.RowArea.Now,
+            Lines = [T("사진과 동영상에서 남길 부분을 정합니다. 모서리나 변을 끌고 비율과 픽셀 크기를 맞출 수 있습니다.", "Drag a corner or edge to select the part of a photo or video to keep. You can also set the ratio and size in pixels.")],
+            Steps = [T("[[검은 띠 맞추기]]는 지금 화면의 검은 가장자리를 찾아 맞춥니다.", "[[Trim black bars]] detects the dark edges of the current frame."),
+                T("[[앱에서만]]은 원본을 그대로 두고 다음에 열 때도 선택한 부분만 보여 줍니다. 오른쪽 클릭 메뉴에서 [[선택 해제]]를 누르면 풀립니다.", "[[In app only]] remembers the crop without changing the original. Use [[Clear selection]] in the right-click menu to remove it."),
+                T("[[복사본으로 저장]]은 새 파일을 만듭니다. [[원본 자르기]]는 예전 파일을 휴지통에 보냅니다. 영상은 다시 만드는 데 시간이 걸립니다.", "[[Save a copy]] creates a new file. [[Crop original]] sends the old file to the Recycle Bin. Re-encoding videos takes time.")],
+            Keys = [K(T("원본 자르기", "Crop original"), "P"), K(T("방금 자른 것 되돌리기", "Undo the cut just made"), "Ctrl+", "Z")],
+            Tips = [T("JPG와 PNG 원본을 자를 수 있습니다. JPG는 화질을 유지하기 위해 왼쪽과 위에 일부 픽셀이 더 남을 수 있습니다.", "You can crop JPG and PNG originals. A JPG may keep a few extra pixels at the top and left to preserve quality.")] });
+        var picture = Number(AppSettings.PictureStep, AppSettings.PictureStep.Title.Now, [0, 30, 100, 200, 500], 3, T("초", "s"),
             v => v == 0 ? T("한 장씩", "One picture at a time") : Seconds(v),
             v => v == 0 ? T("어떤 영상이든 정확히 한 장씩 넘어가요", "Exactly one picture, whatever the video") : v == 500 ? T("크게", "Big") : "", perUnit: 1000);
-        picture.Lines = [T("뷰어창에서 {{D}}를 누르면 뒤로, {{F}}를 누르면 앞으로 이만큼 움직이고 영상은 멈춰요. 꾹 누르고 있으면 계속 넘어가요.",
-            "In the viewer {{D}} moves this far back and {{F}} this far forward, and the video stops. Held down, they keep going."),
+        picture.ExtraSearch = ["D", "F"];
+        picture.Lines = [T("뷰어창과 움짤 미리보기에서 한 장면 뒤로 또는 앞으로 이동하면 영상이 멈춰요. 키를 누르고 있으면 계속 넘어가요.",
+            "Stepping back or forward pauses the viewer or GIF preview. Hold the key to keep stepping."),
             AppSettings.PictureStep.Description!.Now + " " + T("한 장보다 짧은 시간을 적으면 한 장씩 움직여요.", "With a time shorter than one picture they move one picture at a time.")];
         // (0 is "one picture at a time"; a time typed in is 0.01 s at least, and the box is empty while it is none.)
         picture.Min = 0.01;
@@ -925,11 +972,11 @@ public sealed partial class OptionsWindow {
         var scene = Number(AppSettings.SceneStep, AppSettings.SceneStep.Title.Now, [150, 200, 250, 500], 4, T("초", "s"), Seconds,
             v => v == 200 ? T("보통", "Usual") : v == 150 ? T("촘촘하게", "Close together") : v == 500 ? T("듬성듬성", "Far apart") : "", perUnit: 1000);
         scene.Gist = T("짧을수록 장면이 촘촘하지만, 불러오는 데 더 오래 걸려요.", "Shorter shows scenes closer together, but takes longer to load.");
-        scene.Lines = [AppSettings.SceneStep.Description!.Now, T("{{D}}와 {{F}}가 움직이는 거리는 바로 위에서 따로 정해요.", "How far {{D}} and {{F}} move is set right above, separately.")];
+        scene.Lines = [AppSettings.SceneStep.Description!.Now, T("움짤의 손잡이는 이 간격으로 움직여요. 한 장면 뒤로·앞으로 이동하는 간격은 위에서 따로 정해요.", "The GIF handles use this interval. Set the frame step separately above.")];
         video.Add(scene);
 
         // ----- Skips (only in this program) -----
-        var skip = Add("skip", T("건너뛰기", "Skipping"));
+        var skip = playback.Child("skip", T("건너뛰기", "Skipping"));
         skip.Add(new Card { Title = T("영상을 건너뛰는 시간과 키", "How far the video skips, and with which keys"), Lines = [
             T("처음에는 {{←}} {{→}}가 5초, {{Ctrl}}과 함께 30초, {{Shift}}와 함께 1분, {{Ctrl}} + {{Alt}}와 함께 5분을 건너뛰어요. 나머지는 시간만 정해져 있고 키는 없어요.",
               "At first {{←}} {{→}} skip 5 seconds; with {{Ctrl}} 30 seconds, with {{Shift}} 1 minute, with {{Ctrl}} + {{Alt}} 5 minutes. The others have a time but no key yet."),
@@ -948,10 +995,10 @@ public sealed partial class OptionsWindow {
             T("움짤은 영상의 한 구간을 gif, webp, mp4 파일로 따로 저장한 거예요. 채팅방이나 커뮤니티에 올릴 수 있어요.", "A GIF is a part of a video saved as a gif, webp or mp4 file of its own, to post in a chat or elsewhere."),
             T("뷰어창에서 {{'}}를 누르면 구간이 시작되고, 한 번 더 누르면 거기서 끝나서 바로 반복돼요. 세 번째로 누르면 지워져요. 마우스로는 재생바의 두 곳을 오른쪽 클릭하면 그 사이가 반복되고, Shift+오른쪽 클릭이면 지워져요.",
               "In the viewer, press {{'}} where the part starts, press it again where it ends and the part repeats right away, and a third press clears it. With the mouse: right-click two places on the playback bar and the part between them repeats; Shift + right-click clears it."),
-            T("구간을 정한 뒤 {{;}}를 누르면 [[움짤 만들기]]를 열지 않고 백그라운드에서 만들어요. 돌리거나 확대한 모양, 그려 둔 네모, 밝기와 색이 들어가요. 처음 설정에서는 뷰어창에서 영상을 닫으면 만들기 시작해요.",
+            T("구간을 정한 뒤 {{;}}를 누르면 [[움짤 만들기]]를 열지 않고 백그라운드에서 만들어요. 돌리거나 확대한 모양, 그려 둔 영역, 밝기와 색이 들어가요. 처음 설정에서는 뷰어창에서 영상을 닫으면 만들기 시작해요.",
               "With a part marked, press {{;}} and the GIF is made in the background without opening [[Make a GIF]]. The turn, the zoom, the drawn box, brightness and colors go in. With the first setting, making starts once no video is open in the viewer."),
-            T("구간을 그대로 동영상 파일로 갖고 싶으면 {{]}}를 누르거나 아래 줄의 [[이 구간만 새 파일로]]를 눌러요. 필요 없는 구간을 없애려면 {{\\}}나 [[이 구간 버리기]]예요. 화질을 그대로 두고 몇 초면 만들어요(‘새로 만든 파일 저장하기’의 ‘구간을 버리거나 새 파일로 남길 때 어떻게 만들까요?’).",
-              "To have the part as a video file of its own, press {{]}} or click [[Keep only this part as a new file]] in the bottom row. To get rid of a part, {{\\}} or [[Throw this part away]]. It is made in seconds with the quality as it is (‘How should a part be thrown away or kept as a new file?’ under ‘Saving new files’).")] });
+            T("구간을 그대로 동영상 파일로 갖고 싶으면 {{]}}를 누르거나 아래 줄의 [[이 구간만 새 파일로]]를 눌러요. 필요 없는 구간을 없애려면 {{\\}}나 [[이 구간 버리기]]예요. 처음 값 ‘빠르고 정확하게’는 고른 자리에서 딱 맞게, 빠르게 만들어요(‘새로 만든 파일 저장하기’의 ‘구간을 버리거나 새 파일로 남길 때 어떻게 만들까요?’).",
+              "To have the part as a video file of its own, press {{]}} or click [[Keep only this part as a new file]] in the bottom row. To get rid of a part, {{\\}} or [[Throw this part away]]. The first value, ‘Quick and exact’, makes it right where you chose, and quickly (‘How should a part be thrown away or kept as a new file?’ under ‘Saving new files’).")] });
         gif.Add(QueueLink());
         gif.Add(new Card { Title = T("장면 띠에서 구간을 정해요", "Set the part on the scene strip"), Lines = [
             T("뷰어창에서 영상을 오른쪽 클릭하면 맨 위에 [[움짤 만들기]]가 있어요. 그것을 누르거나 {{[}}를 누르면 그 자리에서 움짤 만들기가 열려요. 오른쪽에 설정 칸, 아래에 장면 띠가 나와요. 앨범에서 썸네일을 오른쪽 클릭한 메뉴의 [[움짤 만들기]]와 뷰어창 오른쪽 썸네일 메뉴의 [[이 썸네일 기준으로 움짤 만들기]]도 같아요. 영상에서 정해 둔 구간이 있으면 그 구간으로 열려요. 다 만들거나 닫으면 보던 영상으로 돌아와요.",
@@ -963,14 +1010,14 @@ public sealed partial class OptionsWindow {
               "Drag the pictures in the strip, or roll the mouse wheel over the strip, to see other parts of the video. Each notch of the wheel moves a quarter of the strip: down goes later, up goes earlier. The handles stay where they are. Click [[Back to your scene]] to return to the scene you were on. {{Ctrl}} and the wheel show more or less of the video."),
             T("구간 바깥을 더블클릭하면 구간이 그곳까지 늘어나요. 구간 왼쪽이면 시작이, 오른쪽이면 끝이 그곳으로 와요. 멀리 옮길 때는 끄는 것보다 빨라요. 구간 안쪽을 더블클릭하면 끝 하나가 그곳으로 당겨져요. 보던 장면보다 앞이면 시작이, 뒤면 끝이 와요.",
               "Double-click outside the part and the part grows to there: to the left of the part the start comes there, to the right of it the end. It is quicker than dragging when the place is far. Double-click inside the part and an end comes in to there: before your scene the start, after it the end."),
-            T("속도와 재생 방식을 골라요. 속도는 [[−]]와 [[+]](또는 {{X}}, {{C}})로 0.1배씩 바꿔요. 0.2배부터 4배까지 되고, 누르고 있으면 계속 바뀌어요. {{Z}}를 누르면 1배로 돌아와요. {{V}}를 누르면 바로 2배가 되고, 한 번 더 누르면 1배로 돌아와요. [[반복]]은 처음부터 끝까지를 계속 반복하고, [[왕복]]은 끝까지 갔다가 거꾸로 돌아오고, [[거꾸로]]는 끝에서부터 거꾸로 재생해요.",
-              "Choose the speed and the play style. The speed changes by 0.1× at a time with [[−]] and [[+]] (or {{X}} and {{C}}), from 0.2× to 4×; hold one and it keeps changing, and {{Z}} returns it to 1×. {{V}} goes straight to 2×, and pressing it again returns to 1×. [[Loop]] keeps repeating from start to end, [[Back and forth]] goes to the end and then comes back in reverse, and [[Backward]] plays in reverse from the end."),
+            T("속도와 재생 방식을 골라요. 속도는 [[−]]와 [[+]]로 0.1배씩 바꿔요. 0.2배부터 4배까지 되고, 누르고 있으면 계속 바뀌어요. [[원래대로]]를 누르면 1배로 돌아와요. [[2배]]를 누르면 바로 2배가 되고, 한 번 더 누르면 1배로 돌아와요. [[반복]]은 처음부터 끝까지를 계속 반복하고, [[왕복]]은 끝까지 갔다가 거꾸로 돌아오고, [[거꾸로]]는 끝에서부터 거꾸로 재생해요.",
+              "Choose the speed and the play style. The speed changes by 0.1× at a time with [[−]] and [[+]], from 0.2× to 4×; hold one and it keeps changing, and [[Reset]] returns it to 1×. [[2×]] goes straight to 2×, and pressing it again returns to 1×. [[Loop]] keeps repeating from start to end, [[Back and forth]] goes to the end and then comes back in reverse, and [[Backward]] plays in reverse from the end."),
             T("구간을 바꾸면 위쪽에 미리보기가 바로 나와요. 마음에 들면 [[만들기]]를 눌러요. 움짤 만들기는 바로 닫히고 실제 파일은 백그라운드에서 만들어져요. 저장될 모습을 먼저 보고 싶으면 [[만들기]] 옆의 [[결과 보기]]를 눌러요. (아래 설정에서 ‘구간을 정하면 자동으로 미리 만들기’를 골라 두면, 기다리는 동안 실제 파일이 저절로 만들어지고 미리보기가 그 파일로 바뀌어요.)",
               "When you change the part, the preview shows at the top right away. If you like it, click [[Make]]. It closes right away and the real file is made in the background. To see how it will be saved first, click [[See the result]] beside [[Make]]. (If you choose ‘By itself in the background’ in the settings below, the real file is made by itself while you wait and the preview changes to it.)")],
             Keys = [K(T("마지막에 잡은 손잡이를 한 장면씩 옮기기 (Shift와 함께면 1초씩)", "Move the handle you last held one scene at a time (1 second with Shift)"), "←", "→"), K(T("앞뒤 장면 보기", "See earlier and later scenes"), T("휠", "Wheel")),
                 K(T("구간 바깥으로 시작이나 끝 옮기기", "Bring the start or the end to a place outside the part"), T("더블클릭", "Double-click")),
-                K(T("원래 속도 / 0.1배 느리게 / 0.1배 빠르게 / 2배", "Original speed / 0.1× slower / 0.1× faster / 2×"), "Z", "X", "C", "V"), K(T("미리보기 일시정지 / 재생", "Pause / play the preview"), "Space"),
-                K(T("멈춘 채 한 장면씩 보기", "Look one scene at a time, paused"), "D", "F"), K(T("보는 장면을 시작으로 / 끝으로", "Start / end at the scene you see"), "[", "]"), K(T("만들기", "Make"), "Enter"), K(T("닫기", "Close"), "Esc")],
+                Bound(T("원래 속도 / 0.1배 느리게 / 0.1배 빠르게 / 2배", "Original speed / 0.1× slower / 0.1× faster / 2×"), Commands.SpeedReset, Commands.Slower, Commands.Faster, Commands.Double), K(T("미리보기 일시정지 / 재생", "Pause / play the preview"), "Space"),
+                Bound(T("멈춘 채 한 장면씩 보기", "Look one scene at a time, paused"), Commands.SceneBack, Commands.SceneForward), K(T("보는 장면을 시작으로 / 끝으로", "Start / end at the scene you see"), "[", "]"), K(T("만들기", "Make"), "Enter"), K(T("닫기", "Close"), "Esc")],
             Tips = [T("파일은 백그라운드에서 만드니까 그동안 다른 일을 해도 돼요. 다 되면 알려 줘요.", "The making runs by itself in the background, so you can keep doing other things meanwhile. You are told when it's done.")] });
         gif.Add(new Card { Title = T("gif·webp·mp4는 무엇이 다른가요? 어떤 걸 고르면 좋을까요?", "gif, webp, mp4: which one should you choose?"), Lines = [
             T("움짤은 세 가지 파일 형식 중 하나로 저장할 수 있어요.", "A GIF can be saved in one of three file formats."),
@@ -1041,7 +1088,7 @@ public sealed partial class OptionsWindow {
             v => v == 4 ? T("세밀하게 맞추기 쉬워요", "Easy to set precisely") : v == 10 ? T("적당해요", "About right") : v == 30 ? T("앞뒤를 넓게 볼 수 있어요", "You can see far before and after") : "");
         strip.Lines = [T("움짤 만들기를 처음 열었을 때 띠 한 줄에 영상을 몇 초 분량 보여 줄지 정해요. 보던 장면이 가운데에 와요. 짧을수록 손잡이를 세밀하게 옮기기 쉽고, 길수록 앞뒤를 넓게 볼 수 있어요. 띠의 그림을 끌면 안 보이던 부분도 볼 수 있어요.",
             "This sets how many seconds of the video one row of the strip shows when Make a GIF first opens. Your scene comes in the middle. The shorter it is, the easier it is to move the handles precisely; the longer, the further before and after you can see. Drag the pictures in the strip to see the parts that weren't showing.")];
-        gif.Add(new FoldGroup("gif.advanced", T("고급·장면 띠 설정", "Advanced & scene strip settings"), fast, big, around, strip));
+        gif.AddDetails(fast, big, around, strip);
         gif = gifGuide;
         gif.Add(new Card { Title = T("뒤집기·재생 횟수·멈춤·글자·목표 용량", "Flip, plays, a pause, text and a size limit"), Lines = [
             T("움짤 만들기의 오른쪽 칸에 있어요. 창이 좁으면 칸이 접혀 있는데, 아래 줄 끝의 [[◂ 설정]]을 누르면 펴져요.", "They are in the column at the right of Make a GIF. In a narrow window the column is folded; [[◂ Settings]] at the end of the bottom row opens it."),
@@ -1104,23 +1151,61 @@ public sealed partial class OptionsWindow {
 
         // ----- Large view -----
         var largeGroup = Add("large", T("뷰어창", "Viewer"));
-        var largeBasic = largeGroup.Child("large.basic", T("화면·열기·끝나면 동작", "Screen, opening & end"));
-        var largeColor = largeGroup.Child("large.color", T("밝기·보정·4 키", "Brightness, adjust & 4 key"));
+        var largeBasic = largeGroup.Child("large.basic", T("화면과 재생 방식", "Display and playback"));
+        var menu = largeGroup.Child("large.menu", T("오른쪽 클릭 메뉴", "Right-click menu"));
+        var analysis = largeGroup.Child("large.analysis", T("무음·검은 화면·장면 전환", "Silence, black frames and cuts"));
+        var largeColor = largeGroup.Child("large.color", T("밝기와 색 보정", "Brightness and color"));
+        var hdr = largeGroup.Child("large.hdr", T("HDR 영상 밝기", "HDR video brightness"));
+        var hdrCurve = Of(AppSettings.HdrCurve, AppSettings.HdrCurve.Title.Now, 2);
+        hdrCurve.Lines = [T("HDR 영상에만 적용합니다. 밝은 곳의 무늬가 사라지면 자르기 대신 다른 방법을 골라 보세요.", "Only HDR videos change. If highlights lose detail, try another curve instead of clipping.")];
+        hdr.Add(hdrCurve);
+        hdr.Add(Of(AppSettings.HdrTarget, AppSettings.HdrTarget.Title.Now, 2));
+        var hdrPeak = Number(AppSettings.HdrPeak, AppSettings.HdrPeak.Title.Now, [100, 203, 400, 1000], 4, "nit", Plain);
+        hdrPeak.Lines = [T("자르기에서 표시할 밝기 = min(영상 밝기, 화면 최대 밝기)", "Clipped brightness = min(video brightness, display peak)"), T("다른 방법은 밝기를 곡선에 따라 줄입니다. 직접 지정하려면 ‘아래 값 사용’을 선택하세요.", "Other curves compress brightness gradually. Select “Use the value below” to specify the peak.")];
+        hdr.Add(hdrPeak);
+        hdr.Add(Of(AppSettings.HdrMeasure, AppSettings.HdrMeasure.Title.Now, 2));
         var largeSub = largeGroup.Child("large.sub", T("자막·소리·스피커", "Subtitles, sound & speakers"));
         var largeFourK = largeGroup.Child("large.fourk", T("4K·버벅임 줄이기", "4K & reducing stutter"));
         var largeCache = largeGroup.Child("large.cache", T("미리 읽기·메모리·하드 깨우기", "Read-ahead, memory & wake"));
         var large = largeBasic;
+        foreach (var criterion in new[] { AppSettings.GapDb, AppSettings.GapQuiet, AppSettings.GapBlack, AppSettings.GapDark, AppSettings.GapChange }) {
+            var seconds = criterion == AppSettings.GapQuiet || criterion == AppSettings.GapDark;
+            analysis.Add(Number(criterion, (seconds ? criterion.Title.Now.Replace("ms", "s") : criterion.Title.Now),
+                seconds ? [250, 500, 800, 1000] : criterion == AppSettings.GapDb ? [-60, -50, -40, -30] : [5, 10, 15, 20],
+                4, seconds ? "s" : criterion == AppSettings.GapDb ? "dB" : "%", Plain, perUnit: seconds ? 1000 : 1));
+        }
+        menu.Add(new Card { Title = T("뷰어에서 자주 쓰는 기능을 골라 보세요", "Choose your viewer controls"), Lines = [
+            T("선택한 항목이 오른쪽 클릭 메뉴에 나타납니다. 메뉴에서 뺀 기능도 단축키로 사용할 수 있습니다.",
+                "Checked items appear in the right-click menu. Keyboard shortcuts still work for hidden controls.")] });
+        menu.Add(new Setting {
+            Id = AppSettings.MenuRows.Key, LagAt = _ => Lags.None, Title = AppSettings.MenuRows.Title.Now, Of = [AppSettings.MenuRows],
+            Now = () => ControlsList.OptionalRows.Count(r => ControlsList.Wants(AppState.Settings, r.Key)) + " / " + ControlsList.OptionalRows.Count,
+            ExtraSearch = ["네모", ViewerTexts.RowArea.Now, ViewerTexts.RowPart.Now],
+            Extra = (_, _) => {
+                var list = new WrapPanel { ItemSpacing = 12 };
+                foreach (var (id, name) in ControlsList.OptionalRows) {
+                    var check = new CheckBox { Content = name.Now, IsChecked = ControlsList.Wants(AppState.Settings, id) };
+                    check.Click += (_, _) => {
+                        var changed = ControlsList.OptionalRows.Keys.Where(key => (key == id ? check.IsChecked == true : ControlsList.Wants(AppState.Settings, key)) != ControlsList.DefaultOn(key));
+                        AppState.Change(AppSettings.MenuRows, string.Join(",", changed));
+                    };
+                    list.Children.Add(check);
+                }
+                return list;
+            },
+        });
+        large.Add(Number(AppSettings.IdlePointer, AppSettings.IdlePointer.Title.Now, [0, 1, 2, 5], 4, T("초", "s"), v => v == 0 ? Texts.Off.Now : Plain(v) + T("초", "s")));
         large.Add(new Card { Title = T("뷰어창 화면", "The viewer"), Lines = [
             T("썸네일을 더블클릭하면(또는 썸네일을 선택하고 Enter) 따로 뜨는 창에서 크게 열려요. 사진, 영상, GIF, WebP 모두 여기서 열려요.", "Double-click a thumbnail (or select it and press Enter) and it opens large in a window of its own. Photos, videos, GIFs and WebPs all open here."),
             T("마우스를 아래쪽으로 내리면 재생바가 나와요. 영상의 재생바에 마우스를 올리면 그 위치의 장면이 시간과 함께 작은 그림으로 나와요. 누르면 그 위치로 이동해요.", "Move the mouse down for the playback bar. Point at a video's bar and the scene at that spot appears as a small picture with its time. Click to go to that spot."),
             T("키로 재생 속도, 밝기, 볼륨을 바꾸면 화면 왼쪽 위에 바뀐 값이 잠깐 표시돼요.", "When you change the playback speed, brightness or volume with keys, the new value shows briefly at the top left of the screen."),
             T("볼륨을 기억해요. 다음 영상도 마지막에 맞춘 볼륨으로 시작해요. {{↑}} {{↓}}로 조절하고, {{M}}으로 소리를 껐다 켜요.", "The volume is remembered: the next video starts at the volume you last set. {{↑}} {{↓}} change it, and {{M}} turns the sound off and on."),
-            T("말소리가 잘 안 들리면 {{N}}(목소리 또렷하게)을 눌러 보세요. 작은 목소리가 커지고 말이 더 또렷하게 들려요. 조작 창에서 세기를 1~100 숫자로 정할 수 있어요(25쯤 약하게, 50 보통, 100 강하게). 세게 할수록 조용한 장면의 잡음도 함께 커질 수 있어요.",
-              "If speech is hard to hear, press {{N}} (Clear voice). Quiet voices get louder and words sound clearer. In the controls window you can set the strength as a number from 1 to 100 (about 25 gentle, 50 normal, 100 strong). The stronger, the more noise in quiet scenes can get louder too."),
-            T("화면을 오른쪽 클릭하면 조작 창이 열려요. 모든 조작이 키와 함께 적혀 있어서, 키가 기억나지 않을 때 보면 돼요. 버튼을 마우스로 눌러도 똑같이 동작하고, 누르고 있으면 계속 이어져요.",
-              "Right-click the screen and the controls window opens. Every control is listed with its key, so you can look here when you can't remember a key. Clicking a button with the mouse does the same thing, and holding it down keeps it going."),
-            T("같은 조작 창의 [[보정 패널 열기]]를 누르면 영상 오른쪽 위에 작은 패널이 열려요. 영상을 보면서 밝기·대비·채도·색 온도·선명하게를 바꿀 수 있고([[더 보기]]를 누르면 밝은 곳·어두운 곳, 생동감도), 패널을 놓은 자리를 기억해요. [[자동 보정]](또는 {{=}})을 누르면 지금 장면을 기준으로 영상 전체의 밝기와 색을 맞추고, 한 번 더 누르면 되돌려요. 파일은 그대로예요.",
-              "In the same window, [[Open the adjust panel]] opens a small panel at the top right of the video, so the picture stays in view while you change brightness, contrast, saturation, color temperature and sharpness ([[More]] has the bright and dark areas and vibrance too); it stays where you put it. [[Auto adjust]] (or {{=}}) sets brightness and colors for the whole video from the scene on screen, and pressed again it goes back. The file stays as it is."),
+            T("말소리가 잘 안 들리면 {{N}}(목소리 또렷하게)을 눌러 보세요. 작은 목소리가 커지고 말이 더 또렷하게 들려요. 오른쪽 클릭 메뉴의 [[소리]] › [[목소리 또렷하게]]에서 세기를 1~100 숫자로 정할 수 있어요(25쯤 약하게, 50 보통, 100 강하게). 세게 할수록 조용한 장면의 잡음도 함께 커질 수 있어요.",
+              "If speech is hard to hear, press {{N}} (Clear voice). Quiet voices get louder and words sound clearer. In the right-click menu, under [[Sound]] › [[Clear voice]], you can set the strength as a number from 1 to 100 (about 25 gentle, 50 normal, 100 strong). The stronger, the more noise in quiet scenes can get louder too."),
+            T("화면을 오른쪽 클릭하면 메뉴가 열려요. 조작마다 한 줄이고 키는 줄 오른쪽 끝에 적혀 있어서, 키가 기억나지 않을 때 보면 돼요. [[재생]], [[자막]], [[소리]]처럼 › 표시가 있는 줄에 마우스를 올리면 그 안의 메뉴가 열려요. 화살표 키와 Enter로도 고를 수 있고, Esc를 누르면 닫혀요.",
+              "Right-click the screen and a menu opens. Each control has a line with its key at the right end, so you can look here when you can't remember a key. Point at a line marked ›, such as [[Playback]], [[Subtitles]] or [[Sound]], and its own menu opens. The arrow keys and Enter work too, and Esc closes it."),
+            T("같은 메뉴의 [[화면 · 보정]] › [[보정 패널 열기]]를 누르면 영상 오른쪽 위에 작은 패널이 열려요. 영상을 보면서 밝기·대비·채도·색 온도·선명하게를 바꿀 수 있고([[더 보기]]를 누르면 밝은 곳·어두운 곳, 생동감도), 패널을 놓은 자리를 기억해요. [[자동 보정]](또는 {{=}})을 누르면 지금 장면을 기준으로 영상 전체의 밝기와 색을 맞추고, 한 번 더 누르면 되돌려요. 파일은 그대로예요.",
+              "In the same menu, [[Picture · adjust]] › [[Open the adjust panel]] opens a small panel at the top right of the video, so the picture stays in view while you change brightness, contrast, saturation, color temperature and sharpness ([[More]] has the bright and dark areas and vibrance too); it stays where you put it. [[Auto adjust]] (or {{=}}) sets brightness and colors for the whole video from the scene on screen, and pressed again it goes back. The file stays as it is."),
             T("마우스 휠(또는 숫자패드 +, −)로 확대하거나 축소하고, {{Ctrl}} + 숫자패드로 보이는 부분을 옮겨요. 이 상태로 썸네일을 만들면 보이는 그대로 만들어요.", "The mouse wheel (or + and − on the number pad) zooms in and out, and {{Ctrl}} + number pad moves the part you see. A thumbnail made then is just what shows."),
             T("보정한 썸네일을 누르면 그 보정과 회전이 들어간 채로 열려요. 원래 모습은 {{Q}}를 누르면 보여요. 아래에서 끌 수 있어요.", "Click a thumbnail with adjustments and it opens with them and its turn. {{Q}} shows the file as it is. You can turn this off below."),
             T("{{Tab}}을 누르면 화면 왼쪽 위에 파일 정보가 나와요. 한 번 더 누르면 사라져요.", "Press {{Tab}} and the file information shows at the top left. Press it again to hide it."),
@@ -1241,8 +1326,8 @@ public sealed partial class OptionsWindow {
             // (Only for whoever chose that each press goes to the next type.)
             Shown = () => !AppState.Settings.LightList, Under = AppSettings.LightKey.Key,
         };
-        cycle.Lines = [T("{{4}}를 누르면 여기서 고른 종류로만 차례로 바뀌어요. 보정 패널과 조작 창의 [[밝기 종류]] 버튼도 같아요. 처음에는 다섯 종류 모두예요.",
-            "Each press of {{4}} goes on to the next of the types chosen here. So does the [[Brightness type]] button in the adjust and controls windows. At first all five are on.")];
+        cycle.Lines = [T("{{4}}를 누르면 여기서 고른 종류로만 차례로 바뀌어요. 보정 패널의 [[밝기 종류]] 버튼과 오른쪽 클릭 메뉴의 [[밝기 종류]]도 같아요. 처음에는 다섯 종류 모두예요.",
+            "Each press of {{4}} goes on to the next of the types chosen here. So do [[Brightness type]] in the adjust panel and in the right-click menu. At first all five are on.")];
         large.Add(cycle);
         large = largeBasic;
         var turn = Number(AppSettings.RotateStep, T("A, S 키로 한 번에 얼마나 회전할까요?", "How far should A and S turn the picture?"), [1, 5, 10, 15, 30, 45], 3, T("도", "°"), v => T(Plain(v) + "도", Plain(v) + "°"),
@@ -1300,14 +1385,18 @@ public sealed partial class OptionsWindow {
         large = largeSub;
         var subtitle = Number(AppSettings.SubtitleScale, T("자막을 얼마나 크게 보여 줄까요?", "How big should subtitles be?"), [70, 80, 100, 120, 150, 200], 3, "%", v => Plain(v) + "%",
             v => v == 70 ? T("작게", "Small") : v == 100 ? T("원래 크기", "The usual size") : v == 150 ? T("크게", "Big") : v == 200 ? T("2배", "Twice as big") : "");
-        subtitle.Lines = [T("영상 위에 나오는 자막의 크기예요. 영상을 보다가 화면을 오른쪽 클릭하면 나오는 조작 창의 [[자막 크기]]에서 바꿀 수도 있어요. 거기서 바꾼 크기도 여기에 저장되고, 다음 영상에도 그대로 쓰여요.",
-            "This is the size of the subtitles on a video. While watching, you can also right-click the screen and change it with [[Subtitle size]] in the controls window. A size changed there is saved here too and is used for the next video.")];
+        subtitle.Lines = [T("영상 위에 나오는 자막의 크기예요. 영상을 보다가 화면을 오른쪽 클릭하면 나오는 메뉴의 [[자막]] › [[크기]]에서 바꿀 수도 있어요. 거기서 바꾼 크기도 여기에 저장되고, 다음 영상에도 그대로 쓰여요.",
+            "This is the size of the subtitles on a video. While watching, you can also right-click the screen and change it under [[Subtitles]] › [[Size]] in the menu. A size changed there is saved here too and is used for the next video.")];
         large.Add(subtitle);
         var subExplorerFont = Number(AppSettings.SubtitleExplorerFontSize, T("자막 탐색기 글자 크기", "Subtitle explorer font size"), [12, 14, 16, 18, 22, 26], 3, "px", v => Plain(v) + "px",
             v => v == 12 ? T("작게", "Small") : v == 14 ? T("기본 크기", "Default size") : v == 18 ? T("크게", "Large") : v == 26 ? T("아주 크게", "Extra large") : "");
         subExplorerFont.Lines = [T("자막 탐색기 목록의 글자 크기예요(10~36px). 자막 탐색기 위쪽의 [[가−]]·[[가+]] 버튼이나 숫자 입력 칸, 또는 목록 위에서 {{Ctrl}} + 마우스 휠로도 바로 바꿀 수 있어요.",
             "Font size of the subtitle explorer list (10–36 px). You can also change it right in the subtitle explorer with [[A−]] / [[A+]], the number box, or {{Ctrl}} + mouse wheel over the list.")];
         large.Add(subExplorerFont);
+        var subExplorerFollow = Number(AppSettings.SubtitleExplorerFollowPause, T("자막 탐색기를 직접 움직이면 몇 초 뒤에 다시 지금 줄을 따라갈까요?", "How many seconds after you scroll the subtitle explorer should it follow the current line again?"), [2, 3, 5, 10], 4, T("초", "s"), v => Seconds(v));
+        subExplorerFollow.Lines = [T("영상이 재생되는 동안 자막 탐색기 목록은 지금 나오는 줄을 가운데쯤에 두고 따라가요. 휠·스크롤바·끌기로 목록을 직접 움직이면 이 시간만큼 쉬었다가 다시 지금 줄로 돌아가요. 마우스를 목록 위에 올려 두기만 해서는 멈추지 않아요. 일시정지 중, 줄을 고치는 중, 검색 중에는 따라가지 않아요.",
+            "While a video plays, the subtitle explorer list keeps the line being said near its middle. Move the list yourself with the wheel, the scroll bar or by dragging, and it waits this long, then goes back to the current line. Just resting the mouse on the list does not stop it. It does not follow while paused, while a line is being edited or while searching.")];
+        large.Add(subExplorerFollow);
         large = largeFourK;
         // (the words the user chose, the numbers Drawing.cs's.)
         var light = OnOff(AppSettings.LightDrawing, T("4K 영상의 렉을 줄일까요?", "Reduce lag for 4K videos?"),
@@ -1318,10 +1407,8 @@ public sealed partial class OptionsWindow {
         light.Lines = [T("켜도 색 차이는 255 가운데 평균 0.3~0.5라서 사람 눈에는 안 보여요. 그래픽 카드가 할 일은 3분의 1쯤으로 줄어요.", "On, colors differ by 0.3 to 0.5 out of 255 on average, which the eye can't see. The graphics card gets about a third of the work."),
             T("파일은 그대로예요. 4K 60장 영상을 FHD 화면에서 재 봤어요(내장 그래픽 노트북. 컴퓨터마다 달라요). 1초에 60장면이 끊기지 않으려면 한 장면을 0.0167초 안에 그려야 해요. (끌 때 → 켤 때) 그냥 볼 때 0.0081초 → 0.0019초, 밝기와 대비를 올렸을 때 0.0112초 → 0.0041초, 그러면서 5도 돌렸을 때 0.0348초 → 0.0084초, 20도 돌렸을 때 0.0431초 → 0.0129초. 돌리거나 보정한 영상에서 차이가 커요.",
             "The file stays as it is. Measured with a 4K video of 60 pictures a second on an FHD screen (a laptop with built-in graphics; every computer differs). For 60 scenes a second not to stutter, each scene has to be drawn within 0.0167 seconds. (Off → on) Just watching: 0.0081 → 0.0019 seconds; with brightness and contrast raised: 0.0112 → 0.0041; turned 5 degrees as well: 0.0348 → 0.0084; turned 20 degrees: 0.0431 → 0.0129. The difference is biggest in turned or adjusted videos.")];
-        // Stage 1: Reduce 4K lag (+ AI lag diagnosis button) + the small [Reduce lag] window when a lag is judged.
-        light.Extra = FourKFold;
         large.Add(light);
-        large.Add(LagAutoHintSetting());
+        large.AddDetails(LagAutoHintSetting());
         var fourKItems = FourKDetailItems();
         var ease = OnOff(AppSettings.EaseWhenBusy, T("영상이 버벅이면 화질을 잠시 낮춰 부드럽게 재생할까요?", "Lower the quality for a while when a video stutters?"),
             T("영상이 끊기기 시작하면 화질을 잠시 낮춰서 그래픽 카드가 할 일을 줄여요. 그동안 조금 흐려지고, 여유가 생기면 천천히 다시 선명해져요.",
@@ -1353,7 +1440,7 @@ public sealed partial class OptionsWindow {
         fourKItems.Add(easeFloor);
         fourKItems.Add(easeAhead);
         fourKItems.Add(new Part(MeasureCard, () => [MeasureTitle.Now, MeasureAbout.Now, MeasureKept.Now]));
-        large.Add(new FoldGroup("fourk.detail", T("4K·화질 조절 자세히 정하기", "4K & quality details"), [.. fourKItems]));
+        large.AddDetails([.. fourKItems]);
         large = largeSub;
         var sound = OnOff(AppSettings.SoundAhead, T("소리가 끊기지 않게 소리를 미리 넉넉히 불러 둘까요?", "Hold more sound so it does not break up?"),
             T("이 컴퓨터에 맞춰 소리를 미리 넉넉히 불러 두고 틀어요(적어도 0.2초). 다른 프로그램이 바빠도 소리가 덜 끊겨요.",
@@ -1393,7 +1480,7 @@ public sealed partial class OptionsWindow {
             ? Texts.On.Now + "  ·  " + (AppSettings.GiveWayNames(AppState.Settings.Get(AppSettings.GiveWayPrograms)) is { Count: > 0 } names ? string.Join(", ", names) : T("고른 프로그램 없음", "no program chosen"))
             : Texts.Off.Now;
         // Stage 3: Priority with other programs fold.
-        large.Add(new FoldGroup("fourk.priority", T("다른 프로그램과 우선순위", "Priority with other programs"), first, give));
+        large.AddDetails(first, give);
         large = largeCache;
         var paused = OnOff(AppSettings.AheadWhilePaused, T("일시정지한 동안에도 이어서 볼 부분을 미리 불러 둘까요?", "Read ahead while a video is paused?"),
             T("멈추면 하드가 절전 상태에 들어가기 전에 이어서 볼 부분을 넉넉히 불러 둬요. 다시 재생하면 하드가 깨어나는 동안 불러 둔 부분이 이어서 나와요. 그만큼 메모리를 조금 더 써요.",
@@ -1483,10 +1570,10 @@ public sealed partial class OptionsWindow {
                 "About 5 seconds after an album window is hidden behind a full-screen video on the same monitor, it lets go of the thumbnails in memory. When full screen ends they are read again, so the cells may be blank for a moment."),
             T("앨범창을 최소화했을 때만 메모리를 비워요.", "The memory is let go only when the album window is minimized."));
         underFull.Gist = T("전체 화면 중 메모리를 아끼지만, 나올 때 썸네일을 다시 불러와 잠깐 빈칸이 보일 수 있어요.", "Saves memory in full screen, but tiles may briefly show blank when returning.");
-        underFull.Lines = [T("영상만 볼 때는 앨범창을 최소화(또는 영상 오른쪽 클릭 → [[앨범창 ▁]])하면 5초쯤 뒤에 썸네일 메모리를 비워요. 다른 모니터에 보이는 앨범창은 그대로 두고, 앨범창이 여러 개 열려 있으면 모두 최소화했거나 가려졌을 때 메모리를 비워요.",
-            "When watching only a video, minimizing the album window (or right-clicking the video → [[Album window ▁]]) frees its thumbnail memory after about 5 seconds. Album windows on another monitor stay as they are; if several album windows are open, memory is freed once all of them are minimized or hidden.")];
+        underFull.Lines = [T("영상만 볼 때는 앨범창을 최소화(또는 영상 오른쪽 클릭 → [[앨범창 최소화]])하면 5초쯤 뒤에 썸네일 메모리를 비워요. 다른 모니터에 보이는 앨범창은 그대로 두고, 앨범창이 여러 개 열려 있으면 모두 최소화했거나 가려졌을 때 메모리를 비워요.",
+            "When watching only a video, minimizing the album window (or right-clicking the video → [[Minimize the album window]]) frees its thumbnail memory after about 5 seconds. Album windows on another monitor stay as they are; if several album windows are open, memory is freed once all of them are minimized or hidden.")];
         large.Add(underFull);
-        large.Add(new FoldGroup("large.cache.advanced", T("고급 미리 읽기·메모리", "Advanced read-ahead & memory"), hold, safety, aroundScenes, leadSeek));
+        large.AddDetails(hold, safety, aroundScenes, leadSeek);
         large = largeSub;
         large.Add(new Card { Title = T("모니터마다 스피커 정하기", "A speaker for each monitor"), Lines = [
             T("모니터마다 소리가 나올 스피커를 정할 수 있어요. 예를 들어 왼쪽 모니터는 헤드셋, 오른쪽 모니터는 스피커로 정해 두면 영상 두 개를 각각 다른 곳에서 들을 수 있어요.",
@@ -1495,18 +1582,30 @@ public sealed partial class OptionsWindow {
               "Drag the viewer to another monitor and, about a second later, its sound moves to that monitor's speaker too. The volume is remembered separately for each speaker.")],
             Tips = [T("정해 둔 스피커가 꺼져 있거나 빠져 있으면 Windows 기본 스피커로 소리가 나와요. 다시 연결하면 정해 둔 스피커로 돌아가요.",
                 "If the chosen speaker is off or unplugged, the sound comes from the Windows default speaker. Connect it again and the sound goes back to it."),
-                T("영상을 오른쪽 클릭하면 나오는 조작 창의 [[소리]] 줄 밑 [[이 모니터에서는]]에서도 똑같이 정할 수 있어요.", "You can choose the same at [[On this monitor]] under the [[Sound]] line of the controls window, which a right click on a video opens.")] });
+                T("영상을 오른쪽 클릭하면 나오는 메뉴의 [[소리]] › [[스피커 선택]]에서도 똑같이 정할 수 있어요.", "You can choose the same under [[Sound]] › [[Choose speaker]] in the menu a right click on a video opens.")] });
         large.Add(speakers);
 
         // ----- Sharing -----
         var share = Add("share", T("공유하기", "Sharing"));
+        var sendFiles = Of(AppSettings.DragOut, AppSettings.DragOut.Title.Now, 2);
+        sendFiles.Lines = [
+            T("여러 개를 고른 뒤 오른쪽 클릭하고 [[복사]]나 [[공유]]에서 이번에 보낼 파일을 고르세요. 굵은 글씨는 끌어다 놓을 때도 쓰는 설정이에요. [[공유]]를 누르면 Windows 공유 창이 열려요.",
+              "Right-click a selection and choose what to send under [[Copy]] or [[Share]]. The bold choice also applies to dragging. [[Share]] opens Windows sharing."),
+            T("직접 만든 썸네일은 같은 모양의 원본 화질 그림으로 보내요. 썸네일만 고르면 직접 만든 썸네일이 없는 파일은 빠져요. {{Ctrl}}+{{C}}는 언제나 원본을 복사해요.",
+              "Custom thumbnails use the original resolution and crop. Thumbnail only skips files without a custom thumbnail. {{Ctrl}}+{{C}} always copies originals.")];
+        share.Add(sendFiles);
+        var shareLimit = Number(AppSettings.ShareLimit, AppSettings.ShareLimit.Title.Now, [0, 20, 50, 100], 4, "MB", v => v == 0 ? T("묻지 않기", "Do not ask") : Plain(v) + " MB");
+        shareLimit.Lines = [T("복사와 공유에서 한 번만 물어요. 끌어다 놓을 때는 묻지 않아요.", "Ask once when copying or sharing. Dragging skips the question.")];
+        share.Add(shareLimit);
+        share.AddDetails(Number(AppSettings.ShareSeconds, AppSettings.ShareSeconds.Title.Now, [5, 10, 30], 3, T("초", "s"), v => Plain(v) + T("초", " s")));
+
         share.Add(new Card { Title = T("사진과 영상을 채팅방에 보내기", "Send photos and videos to a chat"),
-            Steps = [T("썸네일을 오른쪽 클릭하고 [[복사]]를 눌러요. 썸네일만 보내려면 [[썸네일 복사]]를 눌러요.", "Right-click a thumbnail and click [[Copy]]. To send only the thumbnail, click [[Copy the thumbnail]]."),
+            Steps = [T("썸네일을 오른쪽 클릭하고 [[복사]]를 눌러요. 그림만 보내려면 [[썸네일만]]을 고르세요.", "Right-click a thumbnail and click [[Copy]]. To send only the thumbnail, choose [[Thumbnail only]]."),
                 T("채팅 앱의 메시지 입력창을 클릭하고 {{Ctrl}} + {{V}}를 눌러요. 파일이 첨부돼요.", "Click the message box of a chat app and press {{Ctrl}} + {{V}}. The files are attached."),
                 T("썸네일을 채팅창으로 바로 끌어다 놓아도 돼요.", "You can also just drag the thumbnail onto the chat window.")],
             Tips = [T("앨범 플레이어가 직접 사진이나 영상을 인터넷에 올리는 일은 없어요. 보내는 건 언제나 내가 고른 앱이 해요.", "Album Player never uploads photos or videos to the internet itself. Sending is always done by the app you chose.")] });
         share.Add(new Card { Title = T("사이트에 썸네일 올리기", "Upload a thumbnail to a site"), Steps = [
-            T("썸네일을 오른쪽 클릭하고 [[썸네일 올리기용 복사]]를 눌러요.", "Right-click a thumbnail and click [[Copy thumbnail for upload]]."),
+            T("썸네일을 오른쪽 클릭하고 [[복사]]에서 [[썸네일 올리기용 복사]]를 눌러요.", "Right-click a thumbnail and choose [[Copy thumbnail for upload]] under [[Copy]]."),
             T("사이트에서 파일 올리기 버튼을 누르고, 뜨는 창에서 {{Ctrl}} + {{V}}와 {{Enter}}를 눌러요.", "On the site, press its upload button; in the window that opens press {{Ctrl}} + {{V}} and {{Enter}}.")] });
 
         // ----- Tidying up -----
@@ -1514,10 +1613,11 @@ public sealed partial class OptionsWindow {
         tidy.Add(new Card { Title = T("원본 하나에 썸네일이 여러 장일 때", "When one original has several thumbnails"), Lines = [
             T("같은 원본의 썸네일들은 앨범창에서 항상 붙어 다녀요.", "The thumbnails of one original always stay together in the album window.")] });
         tidy.Add(new Card { Title = T("썸네일 숨기기와 지우기", "Hiding and deleting thumbnails"), Lines = [
-            T("썸네일을 오른쪽 클릭하면 이런 메뉴가 있어요.", "Right-click a thumbnail and these menu items are there."),
-            T("[[썸네일 숨기기]]는 썸네일을 지우지 않고 보이지 않게만 해요. 같은 자리의 ‘숨긴 썸네일 다시 표시’로 되돌릴 수 있어요.", "[[Hide the thumbnail]] keeps the thumbnail and only stops showing it. ‘Show hidden thumbnails again’ in the same menu brings it back."),
+            T("썸네일을 지우지 않고 숨기려면 아래 [[더 세밀하게 설정하기]]에서 [[썸네일 숨기기 메뉴 표시]]를 켜세요.", "To hide a thumbnail without deleting it, turn on [[Show the Hide thumbnail command]] under [[More settings]] below."),
             T("[[썸네일 지우기]]는 썸네일만 지워요. 원본은 그대로예요. 지운 썸네일은 썸네일 휴지통에 30일 동안 있어요. 폴더의 빈 곳을 오른쪽 클릭하면 썸네일 휴지통을 열 수 있어요.", "[[Delete the thumbnail]] deletes only the thumbnail. The original stays as it is. A deleted thumbnail stays in the thumbnail bin for 30 days; right-click an empty spot in a folder to open it."),
             T("썸네일을 실수로 지웠다면 바로 나오는 알림의 [[되돌리기]]를 누르세요.", "If you deleted a thumbnail by mistake, press [[Undo]] on the notice that shows right away."),
+        ] });
+        tidy.Add(new Card { Title = T("원본 파일과 휴지통", "Originals and the Recycle Bin"), Lines = [
             T("[[원본 파일 휴지통으로 보내기]]는 원본 사진이나 영상 자체를 지워요. 원본은 Windows 휴지통에서 복원할 수 있어요. 썸네일과 태그는 지우지 않고 두었다가 원본을 복원하면 다시 붙여요. 그동안 썸네일은 썸네일 O 모음에 있어요. 휴지통을 쓸 수 없는 곳이면 아예 지우지 않아요.", "[[Move the original file to the Recycle Bin]] deletes the original photo or video itself. The original can be restored from the Windows Recycle Bin. Its thumbnails and tags are not deleted; they are kept and go back to the original when it is restored. Meanwhile the thumbnails are in Thumbnails. Where there is no Recycle Bin, nothing is deleted."),
             T("왼쪽 폴더 트리에서 드라이브(C:, 외장하드)를 오른쪽 클릭하면 [[이 드라이브의 휴지통 비우기]]가 있어요. 그 드라이브의 Windows 휴지통만 비우고, 영구 삭제라서 되살릴 수 없어요. 누르면 Windows가 한 번 더 물어요. 휴지통에 있던 원본의 썸네일과 태그는 그대로 남아요.",
                 "Right-click a drive (C:, an external drive) in the tree at the left for [[Empty this drive's Recycle Bin]]. It empties that drive's Windows Recycle Bin only, and deletes for good, with no way back. Windows asks once more first. The thumbnails and tags of the originals that were in it stay.")] });
@@ -1552,7 +1652,7 @@ public sealed partial class OptionsWindow {
         records.Add(new Card { Title = GuideTexts.RecordsTitle.Now, Lines = GuideTexts.RecordsBody.Now.Split('\n', StringSplitOptions.RemoveEmptyEntries),
             Buttons = [(GuideTexts.OpenRecords.Now, () => { if (AppState.Paths is { } paths) _ = AlbumPlayer.Windows.Feedback.Open(paths.Root, folder: true); })] });
         // The privacy policy: one line that opens the page in the browser, found by its words.
-        records.Add(new Part(_ => PrivacyLine(), () => [GuideTexts.PrivacyLine.Now]));
+        records.Add(new Part(_ => PrivacyLine(), () => [PrivacyWords().Line]));
 
         if (oldApp) {
             records.Add(new Part(OldAppCard, () => [OldAppTexts.CardTitle.Now, OldAppTexts.CardBody.Now, OldAppTexts.GuideAgain.Now]));
@@ -1561,7 +1661,8 @@ public sealed partial class OptionsWindow {
         }
 
         // ----- Screen and language -----
-        var screen = Add("screen", T("화면·언어", "Screen, language"));
+        var general = Add("general", T("화면·언어·Windows", "Display, language & Windows"));
+        var screen = general.Child("screen", T("화면·언어", "Screen, language"));
         var theme = Of(AppSettings.Theme, T("앨범창을 밝게 할까요, 어둡게 할까요?", "Light or dark album window?"), 1,
             T("Windows가 밝은 모드면 밝게, 어두운 모드면 어둡게 보여요. Windows 설정을 바꾸면 따라서 바뀌어요.", "Light when Windows is in light mode, dark when it is in dark mode. It changes along when you change the Windows setting."),
             T("밝은 회색 배경에 진한 글씨예요. 낮에 보기 편해요.", "Dark letters on a light gray background. Comfortable to look at in the daytime."),
@@ -1575,7 +1676,7 @@ public sealed partial class OptionsWindow {
             T("제목 줄, 재생바, 옆 칸이 어두운 색이에요. 영상 둘레의 검은색과 이어져요.", "The title bar, the playback bar at the bottom and the side columns are dark, running into the black around the video."));
         viewerTheme.Lines = [
             T("영상과 사진이 보이는 곳과 그 둘레는 색이 제대로 보이도록 어느 쪽이든 검은색이에요. 전체 화면에서 영상 위에 뜨는 막대와 칸은 늘 어두워요.", "Where videos and photos show, and around them, it is black either way so that colors look right. In full screen, the bars and columns that come over the video are always dark."),
-            T("뷰어창에 붙어 뜨는 조작 창과 보정 패널도 이 색을 따라요.", "The Controls and Adjust windows that open beside the viewer follow these colors too.")];
+            T("뷰어창의 오른쪽 클릭 메뉴와 보정 패널도 이 색을 따라요.", "The viewer's right-click menu and the adjust panel follow these colors too.")];
         screen.Add(viewerTheme);
         screen.Add(Of(AppSettings.Language, T("어떤 언어로 표시할까요?", "Which language should it show in?"), 3));
         var scale = Number(AppSettings.UiScale, T("글자와 버튼을 얼마나 크게 할까요?", "How big should text and buttons be?"), [70, 85, 100, 125, 150, 200], 3, "%", v => Plain(v) + "%",
@@ -1610,22 +1711,26 @@ public sealed partial class OptionsWindow {
         };
         screen.Add(firstTips);
         // The copy from GitHub only (the old app's 'updates', Guide.cs 1763): the Store brings new versions itself.
+        var system = general.Child("system", T("Windows 연결·업데이트", "Windows integration & updates"));
         if (!AlbumPlayer.Windows.Packaging.IsPackaged) {
             var updates = Of(AppSettings.CheckUpdates, T("새 버전이 나오면 알려 줄까요?", "Should we tell you when a new version is out?"), 2,
-                "", T("인터넷에 전혀 접속하지 않아요.", "It never connects to the internet."));
-            updates.Gist = T("새 버전을 바로 알지만, 켤 때마다 한 번 GitHub에 확인해요(개인정보 전송 없음).", "Notifies you of new versions, checking GitHub once on start (no personal data sent).");
-            updates.Lines = [T("켜 두면 앨범 플레이어를 켤 때마다 한 번씩 GitHub에 새 버전이 있는지 확인해요. 이때 사진이나 개인 정보는 전혀 보내지 않아요. 새 버전이 있으면 앨범창 오른쪽 아래에 알려 줘요. 알림의 [[다운로드 페이지]]를 누르면 새 ZIP을 받는 페이지가 열려요. 앨범 플레이어를 끄고 지금 쓰는 폴더에 덮어쓰기로 압축을 풀면 되고, 만든 썸네일과 설정은 그대로 남아요.",
-                "When this is on, Album Player checks GitHub for a new version once each time it starts. No photos or personal information are sent. If there is a new version, a notice appears at the bottom right of the album window. [[Download page]] on the notice opens the page with the new ZIP. Close Album Player and unzip it over the folder you use now; your thumbnails and settings stay as they are.")];
-            screen.Add(updates);
+                "", T("시작할 때 새 버전만 확인하지 않아요. 외부 서비스는 인터넷을 써요.", "Stops startup version checks. Online services still use the internet."));
+            updates.Gist = T("켜 두면 시작할 때 한 번 GitHub에 새 버전이 있는지 확인해요.", "Check GitHub for a new version once at startup.");
+            updates.Lines = [
+                T("자동 업데이트가 준비되면 앨범 알림의 [[새 소식 보기]]에서 먼저 읽거나 [[바로 업데이트]]를 누를 수 있어요. 준비되지 않았거나 이전 버전으로 돌아온 경우에는 [[다운로드 페이지]]에서 설치 파일이나 ZIP을 받을 수 있어요.",
+                  "When an automatic update is ready, use [[See what's new]] or [[Update now]] on the album notice. If unavailable or rolled back, get an installer or ZIP from [[Download page]]."),
+                T("설치한 뒤에는 [[버전과 새 소식]]에서 [[새 소식 보기]]를 누르세요.", "After installing, open [[Version and what's new]] and choose [[See what's new]].")
+            ];
+            system.Add(updates);
         }
         if (!AlbumPlayer.Windows.Packaging.IsPackaged)
-            screen.Add(new Card { Title = GuideTexts.VideoAppButton.Now, Lines = [GuideTexts.VideoAppBody.Now],
+            system.Add(new Card { Title = GuideTexts.VideoAppButton.Now, Lines = [GuideTexts.VideoAppBody.Now],
                 Buttons = [(GuideTexts.VideoAppButton.Now, () => _ = Task.Run(async () => { if (AlbumPlayer.Windows.VideoApp.Register(Environment.ProcessPath!)) await AlbumPlayer.Windows.VideoApp.OpenSettings(); }))] });
         // File Explorer right-click menu, on by default in every copy: Store MSIX uses IExplorerCommand (removed on uninstall);
         // the GitHub copy (ZIP or setup) uses HKCU static verbs put in at its first start (ExplorerMenu.Settle; no admin needed,
         // cleanly removed when turned off or via --unregister-menu).
         bool packaged = AlbumPlayer.Windows.Packaging.IsPackaged;
-        screen.Add(new Setting {
+        system.Add(new Setting {
             Id = "explorerMenu",
             Title = T("탐색기 오른쪽 클릭 메뉴에 [앨범 플레이어로 열기] 넣기", "Add [Open with Album Player] to File Explorer's right-click menu"),
             Gist = T("사진·동영상·폴더를 오른쪽 클릭해 바로 열 수 있어요(탐색기 메뉴 렉 없음, 관리자 권한 불필요).", "Open photos, videos and folders right from File Explorer's right-click menu (no menu lag, no admin rights)."),
@@ -1650,10 +1755,17 @@ public sealed partial class OptionsWindow {
         });
 
         // ----- Version and what's new (drawn by News) -----
-        Add("news", T("버전과 새 소식", "Version and what's new"));
+        var support = Add("support", T("도움말·의견·새 소식", "Help, feedback & news"));
+        support.Child("news", T("버전과 새 소식", "Version and what's new"));
+#if STORE_PREVIEW
+        support.Child("store", T("체험과 구매", "Trial and purchase")).Add(StoreCard());
+#endif
 
         // ----- All shortcuts -----
-        var keys = Add("keys", T("단축키 모아 보기", "All shortcuts"));
+        var shortcuts = Add("shortcuts", T("단축키", "Shortcuts"));
+        var keys = shortcuts.Child("keys", T("단축키 모아보기", "All shortcuts"));
+        keys.Add(new Card { Lines = [T("목록에서 바꿀 단축키를 누르세요. [[+]]로 같은 기능에 키를 하나 더 지정할 수 있습니다.", "Click a viewer key below to change it. [[+]] adds a second key.")],
+            Buttons = [(T("단축키 바꾸기", "Change shortcuts"), () => Go("advanced", null))] });
         keys.Add(new Card { Title = T("어디서나", "Anywhere"), Keys = [K(T("설정 및 설명 열기 (앨범창, 뷰어창, 움짤 만들기에서)", "Open Settings & Guide (in the album window, the viewer and Make a GIF)"), "F1"), K(T("전체 화면", "Full screen"), "F11")] });
         keys.Add(new Card { Title = T("설정 및 설명 창", "The Settings & Guide window"), Keys = [K(T("설정 찾기", "Find a setting"), "Ctrl+", "F"),
             K(T("찾기 칸을 비우고 보던 곳으로 (찾는 중이 아니면 창 닫기)", "Empty the search box and go back (not searching: close the window)"), "Esc")] });
@@ -1665,24 +1777,25 @@ public sealed partial class OptionsWindow {
             K(T("뒤로", "Back"), "Backspace"), K(T("비슷한 사진에서 뷰어창으로 보기", "Open in the viewer in similar photos"), "Space"), K(T("썸네일 보정 복사 / 붙여넣기", "Copy / paste a thumbnail's adjustments"), "Shift+", "C", "V"),
             K(T("동영상 이어 붙이기", "Join the videos"), "J"), K(T("잘 안 되는 것 알리기", "Report something that isn't working"), "B"), K(T("폴더 트리", "Folder tree"), "Ctrl+", "T"), K(T("새로 고침", "Refresh"), "F5"),
             K(T("특정폴더만 모아 보기: 트리의 폴더 더하기·빼기", "View only certain folders together: add or take out a folder in the tree"), "Ctrl+", T("클릭", "Click"))] });
-        keys.Add(new Card { Title = T("뷰어창", "Viewer"), Keys = LargeKeys() });
+        keys.Add(new Part(on => KeysFound(Commands.Viewer.ToList(), on),
+            () => [T("뷰어창 키", "Viewer keys")]));
         keys.Add(new Card { Title = T("썸네일 및 새 파일 만들기", "Making thumbnails & new files"), Keys = [
             K(T("틀 크기 바꾸기 / 원래대로", "Change the frame's size / back to normal"), "Num +", "Num −", "Num 5"), K(T("틀 옮기기 / 가운데로", "Move the frame / to the middle"), "Ctrl+", "Num 4", "6", "8", "2", "5"),
-            K(T("왼쪽 / 오른쪽으로 회전", "Turn left / right"), "A", "S"), K(T("오른쪽으로 90도 돌리기", "Turn a quarter to the right"), "Alt+", "K"), K(T("방금 한 것 되돌리기", "Undo the last change"), "Ctrl+", "Z"),
-            K(T("이전 / 다음 장면", "Previous / next scene"), "D", "F"), K(T("건너뛰기", "Skip"), "←", "→"),
-            K(T("어둡게 / 밝게", "Darker / brighter"), "W", "E"), K(T("대비 / 채도 / 색 온도", "Contrast / saturation / color temperature"), "R", "T", "Y", "U", "I", "O"), K(T("밝기 종류", "Brightness type"), "4"),
+            Bound(T("왼쪽 / 오른쪽으로 회전", "Turn left / right"), Commands.TurnLeft, Commands.TurnRight), Bound(T("오른쪽으로 90도 돌리기", "Turn a quarter to the right"), Commands.Turn90), K(T("방금 한 것 되돌리기", "Undo the last change"), "Ctrl+", "Z"),
+            Bound(T("이전 / 다음 장면", "Previous / next scene"), Commands.SceneBack, Commands.SceneForward), Bound(T("건너뛰기", "Skip"), Commands.Back, Commands.Forward),
+            Bound(T("어둡게 / 밝게", "Darker / brighter"), Commands.Darker, Commands.Brighter), Bound(T("대비 / 채도 / 색 온도", "Contrast / saturation / color temperature"), Commands.ContrastDown, Commands.ContrastUp, Commands.SaturationDown, Commands.SaturationUp, Commands.Cooler, Commands.Warmer), Bound(T("밝기 종류", "Brightness type"), Commands.BrightnessStyle),
             K(T("썸네일 저장", "Save the thumbnail"), "/"), K(T("전체 화면", "Full screen"), "Enter"), K(T("저장하지 않고 되돌리기", "Give up and put back"), "Esc")] });
         keys.Add(new Card { Title = T("움짤 만들기", "Making a GIF"), Keys = [
-            K(T("마지막에 잡은 손잡이를 한 장면씩 옮기기", "Move the handle you last held one scene at a time"), "←", "→"), K(T("1초씩 옮기기", "One second at a time"), "Shift+", "←", "→"), K(T("멈춘 채 한 장면씩 보기", "Look one scene at a time, paused"), "D", "F"), K(T("보는 장면을 시작으로 / 끝으로", "Start / end at the scene you see"), "[", "]"),
-            K(T("원래 속도 / 0.1배 느리게 / 0.1배 빠르게 / 2배", "Original speed / 0.1× slower / 0.1× faster / 2×"), "Z", "X", "C", "V"), K(T("미리보기 일시정지 / 재생", "Pause / play the preview"), "Space"),
-            K(T("어둡게 / 밝게", "Darker / brighter"), "W", "E"), K(T("대비 / 채도 / 색 온도", "Contrast / saturation / color temperature"), "R", "T", "Y", "U", "I", "O"), K(T("밝기 종류", "Brightness type"), "4"),
+            K(T("마지막에 잡은 손잡이를 한 장면씩 옮기기", "Move the handle you last held one scene at a time"), "←", "→"), K(T("1초씩 옮기기", "One second at a time"), "Shift+", "←", "→"), Bound(T("멈춘 채 한 장면씩 보기", "Look one scene at a time, paused"), Commands.SceneBack, Commands.SceneForward), K(T("보는 장면을 시작으로 / 끝으로", "Start / end at the scene you see"), "[", "]"),
+            Bound(T("원래 속도 / 0.1배 느리게 / 0.1배 빠르게 / 2배", "Original speed / 0.1× slower / 0.1× faster / 2×"), Commands.SpeedReset, Commands.Slower, Commands.Faster, Commands.Double), K(T("미리보기 일시정지 / 재생", "Pause / play the preview"), "Space"),
+            Bound(T("어둡게 / 밝게", "Darker / brighter"), Commands.Darker, Commands.Brighter), Bound(T("대비 / 채도 / 색 온도", "Contrast / saturation / color temperature"), Commands.ContrastDown, Commands.ContrastUp, Commands.SaturationDown, Commands.SaturationUp, Commands.Cooler, Commands.Warmer), Bound(T("밝기 종류", "Brightness type"), Commands.BrightnessStyle),
             K(T("도움말", "What do these mean?"), "F1"), K(T("만들기", "Make"), "Enter"), K(T("닫기", "Close"), "Esc")] });
 
         // ----- Changing the large view's keys (drawn by Advanced) -----
-        Add("advanced", T("단축키 바꾸기", "Change shortcuts"));
+        shortcuts.Child("advanced", T("단축키 바꾸기", "Change shortcuts"));
 
         // ----- Writing to the makers -----
-        var feedback = Add("feedback", T("원하는 기능 적기", "Write what you want"));
+        var feedback = support.Child("feedback", T("원하는 기능 적기", "Write what you want"));
         feedback.Add(new Card { Title = T("원하는 기능 적기", "Write what you want"),
             Lines = [T("왼쪽 폴더 트리 맨 아래 칸에 원하는 기능을 적고 [[보내기]]를 누르면 돼요. 답장을 받고 싶으면 아래 칸에 이메일을 적을 수 있고, 비워도 보내져요.", "At the bottom of the folder tree on the left, write what you want and press [[Send]]. If you'd like a reply by email, you can write your email in the box below; leaving it blank is fine."),
                 T("옆의 [[오류기록도 적기]]를 누르면 [[잘 안 되는 것 알리기]]와 같은 오류기록(버전 번호, 이번에 난 오류, 방금 누른 키, 창 상태, 지난번에 갑자기 꺼졌으면 그 기록)이 칸 끝에 적혀요. 다시 누르면 앞에 적은 것이 새것으로 바뀌어요. 파일·폴더 이름과 경로는 찾아서 지우지만 빠진 것이 있을 수 있어요. 칸에 적힌 글만 가니 보내기 전에 읽고 지울 수 있어요.",
@@ -1703,7 +1816,7 @@ public sealed partial class OptionsWindow {
                 GuideTexts.AiHowBody.Now] });
 
         // ----- Help -----
-        var help = Add("help", T("문제가 생겼을 때", "If something goes wrong"));
+        var help = support.Child("help", T("문제가 생겼을 때", "If something goes wrong"));
         help.Add(new Card { Title = T("영상이 끊겨요", "Videos stutter"), Lines = [
             T("[[뷰어창]]에서 ‘4K 영상의 렉을 줄일까요?’가 켜져 있는지 봐 주세요.", "See that ‘Reduce lag for 4K videos?’ in [[Viewer]] is on.")] });
         help.Add(new Card { Title = T("자동으로 설정된 썸네일이 이상해요", "An automatic thumbnail looks wrong"), Lines = [T("{{F5}}를 누르면 폴더를 다시 읽어요.", "Press {{F5}} to read the folder again.")] });
@@ -1714,7 +1827,9 @@ public sealed partial class OptionsWindow {
             Buttons = [(GuideTexts.OpenRecords.Now, () => { if (AppState.Paths is { } paths) _ = AlbumPlayer.Windows.Feedback.Open(paths.Root, folder: true); })] });
 
         // ----- Optional external AI connection (right before Math so Math stays last) -----
-        AddAi(Add("ai", AiConnectTexts.Chapter.Now));
+        // (Making and translating subtitles is a chapter of its own, apart from the general AI.)
+        var subtitles = Add("subtitles", AiConnectTexts.SubChapter.Now);
+        AddAi(Add("ai", AiConnectTexts.Chapter.Now), subtitles);
 
         // ----- Formulas (every formula used in the app, gathered near the end of the tree) -----
         AddMath(Add("math", T("계산식", "Formulas")));
@@ -1840,25 +1955,60 @@ public sealed partial class OptionsWindow {
             ],
         });
 
-        return list;
+        var hide = AppSettings.ShowHideThumbnail;
+        var hideMenu = OnOff(hide, hide.Title.Now, new Choice(Texts.On.Now), new Choice(Texts.Off.Now), offFirst: true);
+        hideMenu.Lines = [hide.Description!.Now];
+        tidy.Add(hideMenu);
+
+        // Keep dependent controls beside their prerequisite when both are optional.
+        browseLayout.Details(resumeCount, recentCount, deep);
+        browseSpeed.Details(cache, leadScroll, wakeSecs);
+        queueMake.Details(rest);
+        queueCool.Details(coolTau);
+        uncovered.Details(helpers, recheck);
+        makeFrame.Details(snap, frameWheel, pin);
+        makeMotion.Details(plainMove, clip);
+        saveCut.More(soundEven, soundTarget, soundQuiet, quietStrength, burn);
+        saveShow.Details(oldCovers);
+        video.Details(scene);
+        gifQuality.Details(work);
+        gifQueue.Details(step, tall);
+        largeBasic.Details(gifUnder, turnToo, zoomToo, turn, viewWheel);
+        largeColor.Details(cycle);
+        largeSub.Details(subExplorerFont, subExplorerFollow, soundMost);
+        largeCache.Details(pausedSecs, previewSize);
+        share.Details(shareLimit);
+        tidy.More(hideMenu);
+        autoSection.More(autoCard, autoCount, autoShape);
+        screen.Details(firstTips);
+
+        support.Children.Reverse();
+        foreach (var section in list.SelectMany(group => group.IsGroup ? group.Children : [group])) {
+            section.FinishDetails();
+            section.FinishMore();
+            section.FinishMain();
+        }
+        string[] order = ["start", "all", "general", "shortcuts", "browse", "tidy", "large", "playback",
+            "subtitles", "editor", "gif", "save", "share", "queue", "ai", "backup", "security", "support", "math"];
+        return list.OrderBy(s => Array.IndexOf(order, s.Id)).ToList();
     }
 
-    static (string, string[])[] LargeKeys() => [
+    static Shortcut[] LargeKeys() => [
         K(T("이전 파일 / 다음 파일", "Previous / next file"), "K", "L"), K(T("재생 / 일시정지", "Play or pause"), "Space"),
-        K(T("5초 뒤로 / 앞으로", "5 seconds back / forward"), "←", "→"), K(T("30초 뒤로 / 앞으로", "30 seconds back / forward"), "Ctrl+", "←", "→"),
-        K(T("1분 뒤로 / 앞으로", "1 minute back / forward"), "Shift+", "←", "→"), K(T("5분 뒤로 / 앞으로", "5 minutes back / forward"), "Ctrl+", "Alt+", "←", "→"), K(T("한 장면 뒤로 / 앞으로", "One scene back / forward"), "D", "F"),
+        Bound(T("뒤로 / 앞으로 건너뛰기", "Skip back / forward"), Commands.Back, Commands.Forward), K(T("30초 뒤로 / 앞으로", "30 seconds back / forward"), "Ctrl+", "←", "→"),
+        K(T("1분 뒤로 / 앞으로", "1 minute back / forward"), "Shift+", "←", "→"), K(T("5분 뒤로 / 앞으로", "5 minutes back / forward"), "Ctrl+", "Alt+", "←", "→"), Bound(T("한 장면 뒤로 / 앞으로", "One scene back / forward"), Commands.SceneBack, Commands.SceneForward),
         K(T("보정 모두 원래대로(한 번 더: 되돌리기) / 어둡게 / 밝게", "All adjustments back to normal (again: undo) / darker / brighter"), "Q", "W", "E"),
         K(T("대비 낮게 / 높게", "Contrast down / up"), "R", "T"), K(T("채도 낮게 / 높게", "Saturation down / up"), "Y", "U"), K(T("색 온도 차갑게 / 따뜻하게", "Color temperature cooler / warmer"), "I", "O"),
-        K(T("선명하게 켜기 / 끄기", "Sharpen on / off"), "Ctrl+", "R"), K(T("이 장면 기준 자동 보정 (한 번 더: 되돌리기)", "Auto adjust from this scene (again: undo)"), "="), K(T("지금 화면의 보정 복사", "Copy the adjustments on screen"), "Shift+", "C"), K(T("밝기 종류", "Brightness type"), "4"), K(T("밝기 식 열기 / 닫기", "Brightness formula: open / close"), "5"),
-        K(T("원래 속도 / 느리게 / 빠르게 / 2배", "Original speed / slower / faster / 2×"), "Z", "X", "C", "V"),
-        K(T("왼쪽 / 오른쪽으로 회전", "Turn left / right"), "A", "S"), K(T("오른쪽으로 90도 돌리기", "Turn a quarter to the right"), "Alt+", "K"), K(T("선을 그어 기울기 맞추기", "Draw a line to level"), "G"),
+        K(T("선명하게 켜기 / 끄기", "Sharpen on / off"), "Ctrl+", "R"), K(T("이 장면 기준 자동 보정 (한 번 더: 되돌리기)", "Auto adjust from this scene (again: undo)"), "="), K(T("지금 화면의 보정 복사", "Copy the adjustments on screen"), "Shift+", "C"), Bound(T("밝기 종류", "Brightness type"), Commands.BrightnessStyle), K(T("밝기 식 열기 / 닫기", "Brightness formula: open / close"), "5"),
+        Bound(T("원래 속도 / 느리게 / 빠르게 / 2배", "Original speed / slower / faster / 2×"), Commands.SpeedReset, Commands.Slower, Commands.Faster, Commands.Double),
+        Bound(T("왼쪽 / 오른쪽으로 회전", "Turn left / right"), Commands.TurnLeft, Commands.TurnRight), Bound(T("오른쪽으로 90도 돌리기", "Turn a quarter to the right"), Commands.Turn90), K(T("선을 그어 기울기 맞추기", "Draw a line to level"), "G"),
         K(T("확대 / 축소 / 원래대로", "Zoom in / out / normal"), "Num +", "Num −", "Num 5"), K(T("화면 옮기기", "Move the picture"), "Ctrl+", "Num 4", "6", "8", "2"), K(T("화면 가운데로", "Picture back to the middle"), "Ctrl+", "Num 5"),
         K(T("볼륨", "Volume"), "↑", "↓"), K(T("소리 끄기 / 켜기", "Sound off / on"), "M"), K(T("목소리 또렷하게 켜기 / 끄기", "Clear voice on / off"), "N"),
         K(T("소리 싱크 0.1초 빠르게 / 느리게 / 원래대로", "Sound timing 0.1 s earlier / later / normal"), "Shift+", ",", ".", "/"),
         K(T("지금 장면을 jpg로 새로 저장", "Save this scene as a new JPG"), ","), K(T("썸네일 만들기", "Make a thumbnail"), "."), K(T("지금 화면 썸네일로 설정", "Set what shows as the thumbnail"), "/"),
         K(T("구간: 시작 → 끝(바로 반복) → 지우기", "Part: start → end (repeats) → clear"), "'"), K(T("구간을 움짤로 새로 저장 (백그라운드에서)", "Save the part as a new GIF (in the background)"), ";"), K(T("움짤 만들기", "Make a GIF"), "["), K(T("이 구간만 새 파일로", "Keep only this part as a new file"), "]"),
-        K(T("이 구간 버리기", "Throw this part away"), "\\"), K(T("원본을 이 네모로 자르기 (동영상은 이 네모만 새 파일로)", "Crop the original to this box (a video: keep only this box as a new file)"), "P"), K(T("잘 안 되는 것 알리기", "Report something that isn't working"), "B"),
+        K(T("이 구간 버리기", "Throw this part away"), "\\"), K(T("원본 자르기", "Crop original"), "P"), K(T("잘 안 되는 것 알리기", "Report something that isn't working"), "B"),
         K(T("파일 정보 보기 / 숨기기", "Show / hide the file information"), "Tab"), K(T("항상 위", "Always on top"), "Ctrl+", "T"),
-        K(T("원본 파일을 휴지통으로 보내기", "Move the original file to the Recycle Bin"), "Delete"), K(T("조작 창 열기", "Open the controls window"), T("오른쪽 클릭", "Right-click")),
+        K(T("원본 파일을 휴지통으로 보내기", "Move the original file to the Recycle Bin"), "Delete"), K(T("오른쪽 클릭 메뉴 열기", "Open the right-click menu"), T("오른쪽 클릭", "Right-click")),
         K(T("전체 화면", "Full screen"), "Enter", "F11"), K(T("닫기", "Close"), "Esc", "F4")];
 }

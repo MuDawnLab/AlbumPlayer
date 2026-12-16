@@ -236,6 +236,7 @@ public sealed partial class ViewerEngine {
         speed = lastSpeed = Math.Clamp(value, 0.2, 4);
         hurried = false;
         session.Set("speed", speed);
+        RateChanged();
         Note(ViewerTexts.Speed.Format(speed));
         Publish();
     }
@@ -736,7 +737,9 @@ public sealed partial class ViewerEngine {
     bool? scalerPlain;
 
     /// <summary>A setting that changes how the picture is drawn was changed.</summary>
-    public void DrawingChanged() => session.Post(() => { if (cover is { } making) { bool was = making.Frame.StillPicture; FrameSettings(making.Frame); making.Frame.StillPicture = was; FrameChanged(); }
+    public void DrawingChanged() => session.Post(() => {
+        if (hdr) ApplyHdr();
+        if (cover is { } making) { bool was = making.Frame.StillPicture; FrameSettings(making.Frame); making.Frame.StillPicture = was; FrameChanged(); }
         if (loaded && !failed) ApplyShaders();
         dirty = true;
     });
@@ -846,9 +849,10 @@ public sealed partial class ViewerEngine {
     (ViewPose Before, ViewPose After)? turnUndo, zoomUndo;
     (int Before, int After)? subSizeUndo;
     int subtitleSizeNow = 100;
+    double savedVolume = 100, savedAudio, savedSubtitle;
 
     /// <summary>The [Reset] buttons that work both ways.</summary>
-    public static readonly IReadOnlySet<string> BothWays = new HashSet<string> { "speedReset", "turnReset", "zoomReset", "subSizeReset" };
+    public static readonly IReadOnlySet<string> BothWays = new HashSet<string> { "speedReset", "turnReset", "zoomReset", "subSizeReset", "volumeReset", "audioReset", "subReset" };
 
     // (Looked at whenever the status is put together: what is no longer as the reset left it is forgotten for good.)
     void ForgetUndos() {
@@ -861,7 +865,7 @@ public sealed partial class ViewerEngine {
     /// <summary>One of the <see cref="BothWays"/> buttons was pressed (any thread).</summary>
     public void ResetOrUndo(string id) => session.Post(() => {
         // (While a thumbnail is being made, turn and zoom mean its frame: as they were.)
-        if (cover != null && id != "speedReset" && id != "subSizeReset") { Run(id); return; }
+        if (cover != null && id is "turnReset" or "zoomReset") { Run(id); return; }
         ForgetUndos();
         switch (id) {
             case "speedReset":
@@ -870,6 +874,21 @@ public sealed partial class ViewerEngine {
                 double fast = speed;
                 SetSpeed(1);
                 if (fast != speed) speedUndo = (fast, speed);
+                break;
+            case "volumeReset":
+                double previous = volume;
+                SetVolume(volume == 100 ? savedVolume : 100);
+                savedVolume = previous;
+                break;
+            case "audioReset":
+                double oldAudio = audioDelay;
+                ShiftSound(oldAudio == 0 ? savedAudio : 0);
+                savedAudio = oldAudio;
+                break;
+            case "subReset":
+                double oldSubtitle = subtitleDelay;
+                ShiftSubtitles(oldSubtitle == 0 ? savedSubtitle : 0);
+                savedSubtitle = oldSubtitle;
                 break;
             case "turnReset":
                 zoomUndo = null;
@@ -903,6 +922,33 @@ public sealed partial class ViewerEngine {
                 break;
         }
         Publish();
+    });
+
+    /// <summary>A number typed into the right-click menu (any thread): <paramref name="what"/> is one of <see cref="ControlsList.Numbers"/>
+    /// (brightness and the clear voice strength have their own: <see cref="SetAdjust"/>, <see cref="SetClearVoice"/>).
+    /// Out of range values are brought into range; what cannot apply now (no video, no sound) does nothing.</summary>
+    public void SetNumber(string what, double value) => session.Post(() => {
+        if (!double.IsFinite(value)) return;
+        switch (what) {
+            case "speed": if (Motion) SetSpeed(Math.Round(value, 2)); break;
+            case "volume": if (Motion && hasSound) SetVolume(Math.Round(value)); break;
+            case "audio": if (Motion) ApplyAudioDelay(Math.Clamp(value, -30, 30), offerPanel: false); break;
+            case "subDelay":
+                if (!Motion) break;
+                subtitleDelay = Math.Round(Math.Clamp(value, -600, 600), 2);
+                session.Set("sub-delay", subtitleDelay);
+                Note(subtitleDelay == 0 ? ViewerTexts.SubtitleNormal.Now : ViewerTexts.SubtitleShift.Format(subtitleDelay));
+                Publish();
+                break;
+            case "subSize": PutSubtitleSize(Math.Clamp((int)Math.Round(value), 50, 300)); break;
+            case "turn":
+                LeaveAreaView();
+                if (!turning) StartTurning();
+                turnQuietAt = Now + 500;
+                SetTurn((((int)Math.Round(value) % 360) + 360) % 360);
+                break;
+            case "zoom": if (value > 0) SetZoom(value); break;
+        }
     });
 
     /// <summary>The turn, zoom and place now (read by the controls window to offer [Undo]).</summary>
@@ -1036,7 +1082,9 @@ public sealed partial class ViewerEngine {
             area.StartEditing();
             // (What the mouse does while a box is drawn: the old app said it at the bottom of the box's own panel, which is
             // not there any more; here it is said as drawing begins.)
-            Note(ViewerTexts.AreaHint.Now);
+            Note(thumbnailBox
+                ? L.P("마우스로 썸네일 영역을 그린 뒤 [⋯]에서 저장하세요.", "Drag to frame your thumbnail, then open [⋯] to save it.")
+                : ViewerTexts.AreaHint.Now);
         } else area.StopEditing(AreaViewNow);
         dirty = true;
         Publish();
@@ -1045,6 +1093,7 @@ public sealed partial class ViewerEngine {
     void DeleteDrawnArea() {
         if (area.Area == null) return;
         if (enlargedArea != null) ToggleAreaView();
+        if (index < items.Count) CropSaved?.Invoke(items[index].Path, null);
         deletedArea = area.Area;
         area.Clear();
         Note(ViewerTexts.AreaCleared.Now);
@@ -1103,16 +1152,20 @@ public sealed partial class ViewerEngine {
         // A photo shown as itself: its box's shape and size in one button that opens a small window, then [Keep only this box
         // as a new file] and [Crop the original to this box] for the kinds that can be cut, pale while the box is the whole
         // photo. Narrow, the buttons say it shorter (their tips say it all).
-        if (PhotoOnScreen) {
-            var photoRow = new List<AreaButton> { new(OsdHit.AreaSize, SizeLabel(narrow), false) };
-            if (PhotoCut.KindOf(items[index].Path) != PhotoCut.Kind.None) {
-                bool pale = area.Area == null || BoxIsWholePhoto;
-                photoRow.Add(new(OsdHit.AreaNew, (narrow ? PhotoCutTexts.NewFileShort : PhotoCutTexts.NewFile).Now, false, pale));
-                photoRow.Add(new(OsdHit.AreaCut, (narrow ? PhotoCutTexts.ButtonShort : PhotoCutTexts.Button).Now, false, pale));
+        if (!thumbnailBox && (PhotoOnScreen || VideoOnScreen)) {
+            bool pale = area.Area == null || BoxIsWholePhoto;
+            var buttons = new List<AreaButton> {
+                new(OsdHit.AreaSize, SizeLabel(narrow), false),
+                new(OsdHit.TrimBlack, narrow ? "▣" : L.P("검은 띠 맞추기", "Trim black bars"), false),
+                new(OsdHit.LocalCrop, narrow ? "◉" : L.P("앱에서만", "In app only"), false, pale),
+            };
+            if (VideoOnScreen || PhotoCut.KindOf(items[index].Path) != PhotoCut.Kind.None) {
+                buttons.Add(new(OsdHit.AreaNew, narrow ? "＋" : PhotoCutTexts.NewFile.Now, false, pale));
+                buttons.Add(new(OsdHit.AreaCut, narrow ? "✂" : PhotoCutTexts.Button.Now, false, pale));
             }
-            photoRow.Add(new(OsdHit.AreaDone, ViewerTexts.AreaDone.Now, false));
-            photoRow.Add(new(OsdHit.AreaMore, "⋯", false));
-            return photoRow;
+            buttons.Add(new(OsdHit.AreaDone, narrow ? "✓" : ViewerTexts.AreaDone.Now, false));
+            buttons.Add(new(OsdHit.AreaMore, "⋯", false));
+            return buttons;
         }
         var s = host.Settings();
         double cell = s.CellShape;
@@ -1124,7 +1177,7 @@ public sealed partial class ViewerEngine {
         row.Add(new(OsdHit.AreaFree, free, !area.Locked));
         // A video's box goes into a new file from there, the original staying as it is: before [Done drawing], so that the
         // two don't sit where the thumbnail maker's buttons are.
-        if (CanCutBox) row.Add(new(OsdHit.AreaCut, EditTexts.Box.Now, false));
+        if (CanCutBox) row.Add(new(OsdHit.AreaNew, EditTexts.Box.Now, false));
         row.Add(new(OsdHit.AreaDone, ViewerTexts.AreaDone.Now, false));
         row.Add(new(OsdHit.AreaMore, "⋯", false));
         return row;
@@ -1197,17 +1250,77 @@ public sealed partial class ViewerEngine {
 
     SubtitleFile? subtitle;
     long subtitleTrack = -1;
+    // The video's own subtitle shown (mpv's number for it, 0: none) and its kind.
+    long ownSubtitleShown;
+    string ownSubtitleCodec = "";
+
+    /// <summary>The subtitles on screen, to be drawn into a new video made from here when the settings say so (null: none, or not
+    /// asked for). A subtitle file beside the video goes as the player has it, with its lines as they are now.</summary>
+    SubtitleBurn? BurnNow() {
+        if (!host.Settings().Get(AppSettings.NewSubtitlesBurn) || !subtitlesVisible || coverShown != null) return null;
+        var burn = new SubtitleBurn { DelaySeconds = subtitleDelay, ScalePercent = subtitleSizeNow };
+        if (subtitle is { } file) {
+            var (text, extension) = file.ForPlayer();
+            string ending = extension.ToLowerInvariant();
+            return text.Trim().Length == 0 ? null : burn with { Text = text, Ending = ending, Styled = ending is ".ass" or ".ssa" };
+        }
+        if (!hasOwnSubtitle || ownSubtitleShown <= 0 || BurnRules.Pictured(ownSubtitleCodec)) return null;
+        return burn with { Stream = (int)ownSubtitleShown - 1, Styled = ownSubtitleCodec is "ass" or "ssa" };
+    }
+
+    static string BurnWords(SubtitleBurn? burn) => burn != null ? CutTexts.BurnSlower.Now : "";
     int subtitleVersion, subtitleCopy, subtitlePosition = 100;
     bool subtitlesVisible = true;
     double subtitleDelay, audioDelay;
     bool audioSyncSays;
 
     int subtitleAsk, subtitleEdits;
+    volatile SubtitleFile? subtitleDraft;
+    public void HoldSubtitleDraft(SubtitleFile? file) => subtitleDraft = file;
+    bool EditingLine => subtitle != null && ReferenceEquals(subtitle, subtitleDraft);
+
+    public void ApplySubtitleLine(SubtitleFile file, SubtitleCue cue, string text, Action<bool> answer) => session.Post(() => {
+        if (!ReferenceEquals(file, subtitle) || !file.Cues.Contains(cue)) { answer(false); return; }
+        file.SetText(cue, text);
+        subtitleEdits++;
+        subtitleDraft = null;
+        ShowSubtitle();
+        Publish();
+        answer(true);
+    });
     // The subtitle a folder's new list was last seen to have for the video that is on (FolderListed), so that a file that can't
     // be read is not tried at every change of the folder.
     string? subtitleListed;
 
-    void LoadSubtitle(string? chosen = null) {
+    // One generation follows its own previews and saves, even if the UI still has the previous snapshot.
+    public sealed class SubtitleDisplay(string video, string? previous, long visibility) {
+        internal readonly string Video = video;
+        internal readonly string? Previous = previous;
+        internal readonly long Visibility = visibility;
+        internal SubtitleFile? Last;
+    }
+
+    long visibilityChanges;
+    public SubtitleDisplay BeginSubtitleDisplay(string video, string? previous) => new(video, previous, Interlocked.Read(ref visibilityChanges));
+
+    bool Accept(SubtitleDisplay display) => Motion && !EditingLine && PathText.Same(madeShown?.Path ?? items[index].Path, display.Video)
+        && (subtitle == null || !subtitle.Dirty && (subtitle == display.Last ||
+            display.Last == null && display.Previous != null && PathText.Same(subtitle.Path, display.Previous)));
+
+    void Display(SubtitleFile file, SubtitleDisplay? display) {
+        if (display != null) {
+            if (display.Last == null && display.Visibility == visibilityChanges && !subtitlesVisible) {
+                subtitlesVisible = true;
+                session.Set("sub-visibility", true);
+            }
+            display.Last = file;
+        }
+        subtitle = file;
+        ShowSubtitle(display != null);
+        Publish();
+    }
+
+    void LoadSubtitle(string? chosen = null, SubtitleDisplay? display = null) {
         var item = items[index];
         long mine = serial;
         // Of two files asked for one after the other, the one asked for last is shown, whichever is read first.
@@ -1227,9 +1340,12 @@ public sealed partial class ViewerEngine {
                 if (about.Exists && about.Length <= 64L * 1024 * 1024) file = SubtitleFile.Parse(path, File.ReadAllBytes(path), about.LastWriteTimeUtc.Ticks);
             } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or ArgumentException) { }
             session.Post(() => {
-                if (mine != serial || ask != subtitleAsk) return;
+                if (mine != serial || ask != subtitleAsk || EditingLine || display != null && !Accept(display)) return;
                 if (file == null) { Note(ViewerTexts.SubtitleFailed.Now); return; }
-                void Show() { subtitle = file; ShowSubtitle(); Publish(); }
+                void Show() {
+                    if (chosen != null) host.SubtitleOpened?.Invoke(video, path);
+                    Display(file, display);
+                }
                 // (The one on was changed while the other was being read: that has not been asked about yet.)
                 if (chosen != null && edits != subtitleEdits && AskAboutSubtitle(Show, keeps: true)) return;
                 Show();
@@ -1245,6 +1361,35 @@ public sealed partial class ViewerEngine {
         if (!AskAboutSubtitle(Go, keeps: true)) Go();
     });
 
+    public void OpenGeneratedSubtitle(SubtitleDisplay display, string path) => session.Post(() => {
+        if (Accept(display)) LoadSubtitle(path, display);
+    });
+
+    public void PreviewSubtitle(SubtitleDisplay display, SubtitleFile file) => session.Post(() => {
+        if (!Accept(display)) return;
+        subtitleAsk++;
+        Display(file, display);
+    });
+
+    public void PreviewSubtitle(string video, SubtitleFile file, string? previous) => session.Post(() => {
+        if (EditingLine || !Motion || !PathText.Same(madeShown?.Path ?? items[index].Path, video) ||
+            subtitle is { } shown && (shown.Dirty || previous == null || !PathText.Same(shown.Path, previous))) return;
+        subtitleAsk++;
+        subtitle = file;
+        ShowSubtitle();
+        Publish();
+    });
+
+    /// <summary>Shows a text track without creating its proposed sidecar until an explicit save.</summary>
+    public void ShowExtractedSubtitle(string video, SubtitleFile file, SubtitleFile? previous) => session.Post(() => {
+        if (EditingLine || !Motion || !file.Extracted || !ReferenceEquals(previous, subtitle) || subtitle is { Dirty: true } ||
+            !PathText.Same(items[index].Path, video)) return;
+        subtitleAsk++;
+        subtitle = file;
+        ShowSubtitle();
+        Publish();
+    });
+
     /// <summary>These folders' lists are new or different (any thread). The video that is on, if it is in one of them and
     /// shows no subtitle, looks in its list once more: its folder was read after it was opened, or the subtitle came there
     /// since.</summary>
@@ -1258,10 +1403,15 @@ public sealed partial class ViewerEngine {
     });
 
     // The player is given a copy with the lines and times as they are now (nothing is saved to the file by this).
-    void ShowSubtitle() {
+    long? loadingSubtitle;
+    bool subtitlePending;
+    bool pendingGenerated;
+    void ShowSubtitle(bool generated = false) {
         var file = subtitle;
         if (file == null) return;
         long mine = serial;
+        if (loadingSubtitle == mine) { subtitlePending = true; pendingGenerated = generated; return; }
+        subtitlePending = false;
         string temp;
         try {
             var (text, extension) = file.ForPlayer();
@@ -1270,24 +1420,34 @@ public sealed partial class ViewerEngine {
             temp = Path.Combine(folder, "sub-" + Environment.ProcessId.ToString(Inv) + "-" + Environment.CurrentManagedThreadId.ToString(Inv) + "-" + (++subtitleCopy).ToString(Inv) + extension);
             File.WriteAllText(temp, text, new UTF8Encoding(false));
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Note(ViewerTexts.SubtitleFailed.Now); return; }
-        if (subtitleTrack >= 0) session.Command("sub-remove", subtitleTrack.ToString(Inv));
-        subtitleTrack = -1;
-        subtitlesVisible = true;
-        session.Set("sub-visibility", true);
+        long visibility = visibilityChanges;
+        long previous = subtitleTrack;
+        loadingSubtitle = mine;
+        void Loaded() {
+            loadingSubtitle = null;
+            if (subtitlePending) ShowSubtitle(pendingGenerated);
+        }
         session.Command((error, _) => {
             // mpv has read the whole file by now.
             try { File.Delete(temp); } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
             if (mine != serial) return;
-            if (error < 0) { Note(ViewerTexts.SubtitleFailed.Now); return; }
-            subtitlesVisible = true;
-            session.Set("sub-visibility", true);
-            session.Get("sid", value => { if (mine == serial && value is long id) subtitleTrack = id; });
+            if (error < 0) { Note(ViewerTexts.SubtitleFailed.Now); Loaded(); return; }
+            if (previous < 0 && !generated && !subtitlePending && visibility == visibilityChanges) { subtitlesVisible = true; session.Set("sub-visibility", true); }
+            session.Get("sid", value => {
+                if (mine != serial) return;
+                if (value is long id) {
+                    subtitleTrack = id;
+                    if (previous >= 0 && previous != id) session.Command("sub-remove", previous.ToString(Inv));
+                }
+                Loaded();
+            });
             PlaceSubtitles();
         }, "sub-add", temp, "select");
         subtitleVersion++;
     }
 
     void SetSubtitlesVisible(bool on) {
+        Interlocked.Increment(ref visibilityChanges);
         subtitlesVisible = on;
         session.Set("sub-visibility", on);
         Publish();
@@ -1411,7 +1571,8 @@ public sealed partial class ViewerEngine {
             SubtitleFile? fresh = null;
             try {
                 var about = new FileInfo(file.Path);
-                if (!evenIfChanged && (!about.Exists || about.LastWriteTimeUtc.Ticks != file.StampTime || about.Length != file.StampLength)) problem = "changed";
+                if (file.Extracted && about.Exists) problem = "taken";
+                else if (!file.Extracted && !evenIfChanged && (!about.Exists || about.LastWriteTimeUtc.Ticks != file.StampTime || about.Length != file.StampLength)) problem = "changed";
                 else {
                     if (about.Exists) {
                         string backups = Path.Combine(host.WorkFolder, "subtitle-first-versions");
@@ -1434,11 +1595,11 @@ public sealed partial class ViewerEngine {
             } catch (Exception failed) when (failed is IOException or UnauthorizedAccessException) { problem = failed.Message; }
             session.Post(() => {
                 if (mine == serial && fresh != null && ReferenceEquals(subtitle, file)) {
-                    if (edits == subtitleEdits) { subtitle = fresh; ShowSubtitle(); }
+                    if (edits == subtitleEdits && !EditingLine) { subtitle = fresh; ShowSubtitle(); }
                     // Changed again while the file was being written: what is in memory stays (it holds the newer
                     // changes, still not saved) and now knows the file as it was just written, so the next save
                     // is not taken for a change from outside.
-                    else { file.StampTime = fresh.StampTime; file.StampLength = fresh.StampLength; }
+                    else { file.StampTime = fresh.StampTime; file.StampLength = fresh.StampLength; file.Extracted = false; }
                     Publish();
                 }
                 answer(problem);
@@ -1469,6 +1630,10 @@ public sealed partial class ViewerEngine {
     }
 
     bool AskAboutSubtitle(Action leave, bool keeps) {
+        if (EditingLine) {
+            Note(L.P("자막 탐색기에서 수정 중인 줄을 먼저 적용하거나 취소하세요.", "Apply or cancel the current line in the subtitle editor first."));
+            return true;
+        }
         if (subtitle is not { Dirty: true }) return false;
         pendingLeave = leave;
         pendingKeeps = keeps;
@@ -1809,7 +1974,14 @@ public sealed partial class ViewerEngine {
     }
 
     /// <summary>The window says how making the cover went (any thread).</summary>
-    public void CoverResult(bool made) => session.Post(() => CoverDone(made));
+    public void CoverResult(bool made, CoverShot shot) => session.Post(() => {
+        // A saved look can be replaced by the next scene's look. Protect any edits
+        // made while saving, and never change the baseline of another file.
+        if (made && index >= 0 && index < items.Count && items[index].Path == shot.Path && cover == null && coverShown == null &&
+            FullAdjust == shot.Adjust && Spots.Equals(shot.Spots) && TurnNow == shot.Turn)
+            put = (LookNow, TurnNow);
+        CoverDone(made);
+    });
 
     int clipping;
     bool gifWaiting;
@@ -1842,20 +2014,6 @@ public sealed partial class ViewerEngine {
         Note(ViewerTexts.SavingGif.Now);
         GifAsked(new GifShot(items[index].Path, part.AsPart!.Value, box?.Crop ?? View.VisibleCrop(), box?.Turn ?? pose.Rotation, FullAdjust, Spots, (int)pixelWidth, (int)pixelHeight, speed));
     }
-
-    string workChip = "";
-    bool workChipPaused;
-    bool workChipError;
-
-    /// <summary>Updates the non-intrusive background queue chip in the top-right corner of the viewer ("" hides it).</summary>
-    public void SetWorkChip(string text, bool paused, bool error = false) => session.Post(() => {
-        text ??= "";
-        if (workChip == text && workChipPaused == paused && workChipError == error) return;
-        workChip = text;
-        workChipPaused = paused;
-        workChipError = error;
-        dirty = true;
-    });
 
     /// <summary>Why a moving picture or a cut asked for here waits in the line of makings, when that changes ("" when it goes; any thread):
     /// the corner says it once, so that nothing seems to have been forgotten (a video plays and makings rest meanwhile, or they are kept
@@ -1899,8 +2057,9 @@ public sealed partial class ViewerEngine {
         cutting++;
         cutWaiting = false;
         ShowWork();
-        Note(CutTexts.Begun.Now);
-        CutAsked(new CutShot(items[index].Path, part.AsPart!.Value));
+        var burn = BurnNow();
+        Note(CutTexts.Begun.Now + BurnWords(burn));
+        CutAsked(new CutShot(items[index].Path, part.AsPart!.Value, burn, SeenForEdit));
     }
 
     /// <summary>One more was begun from here another way ([Cut exactly]); answered with <see cref="CutEnded"/> (any thread).</summary>
@@ -2000,116 +2159,186 @@ public sealed partial class ViewerEngine {
 
     // ----- the seek bar's small pictures -----
 
-    // The scene under the pointer (one every scene step, as the old app's SeekPreview), the scene whose picture is up (-1: none),
-    // and the pictures that were read, newest last: a place pointed at again shows its picture at once, and nothing is read.
     int PreviewsKeptNow => Math.Max(1, host.Settings().Get(AppSettings.MathSeekPreviewsKept));
+    int PreviewWideNow => host.Settings().Get(AppSettings.SeekPreviewWidth);
+    double PreviewBucket(double ms) => PreviewPick.Bucket(ms, Math.Max(30, host.Settings().Get(AppSettings.SceneStep)), durationMs);
+    double PreviewRange => layout.Track.Width > 0 ? PreviewSize().Size.Width * 0.5 * durationMs / layout.Track.Width : 0;
+
+    sealed record PreviewScene(double At, RawFrame Raw, bool Precise);
+    sealed record PreviewRead(double At, bool Precise, bool Ahead);
     double? previewMs;
-    // The width the kept pictures were read at: another one chosen in the settings meanwhile, they are read again at that one.
+    double previewSince;
+    bool preciseAsked;
+    PreviewRead? previewReading;
     int previewKeptWide;
-    double previewAt = -1;
-    bool previewReading;
-    readonly Dictionary<double, RawFrame> previewKept = new();
+    readonly Dictionary<double, PreviewScene> previewKept = new();
     readonly Dictionary<double, double> previewSeenAt = new();
+    PreviewScene? composingPreview, pendingPreview, shownScene;
+    double? shownAt => shownScene?.At;
+    bool shownPrecise => shownScene?.Precise == true;
     SizeD previewShown;
     // What the floating columns cover at the video's edges, in pixels (see PreviewCovered).
     double previewCoverLeft, previewCoverRight;
     RawFrame? previewFrame;
     string previewPlaced = "";
     bool previewOn;
-    // How the picture that is up was put together, and which one it is of all that were.
-    (ViewPose, AdjustValues, SizeD, double, double) previewLook;
-    int previewMade, previewWanted;
+    readonly record struct PreviewStyle(ViewPose Pose, AdjustValues Adjust, SizeD Room, double Scale, double Aspect, int Wide);
+    PreviewStyle PreviewLook => new(pose, FullAdjust, Room, scale, uprightAspect, PreviewWideNow);
+    PreviewStyle previewLook;
+    (PreviewScene Scene, PreviewStyle Look, RawFrame Frame)? readyPreview;
+    int previewMade, previewGeneration;
     readonly Dictionary<ulong, nint> overlayBlocks = new();
     ulong overlayNumber;
 
+    void CheckPreviewWidth() {
+        if (PreviewWideNow == previewKeptWide) return;
+        previewKept.Clear();
+        previewSeenAt.Clear();
+        previewKeptWide = PreviewWideNow;
+        previewReading = null;
+        pendingPreview = null;
+        readyPreview = null;
+        previewGeneration++;
+    }
+
+    void PreparePreview(double ms) {
+        CheckPreviewWidth();
+        if (previewReading != null || index >= items.Count || uprightAspect <= 0) return;
+        double target = PreviewBucket(ms);
+        if (PreviewPick.Nearest(previewKept.Keys, target, null, false, PreviewRange) == null)
+            ReadPreview(new PreviewRead(target, false, true));
+    }
+
     void ShowPreview(double ms) {
-        double step = Math.Max(30, host.Settings().Get(AppSettings.SceneStep));
-        double target = Math.Floor(Math.Clamp(ms, 0, Math.Max(0, durationMs - 1)) / step) * step;
-        if (previewMs == target) return;
+        double target = PreviewBucket(ms);
+        if (previewMs == target && PreviewWideNow == previewKeptWide) return;
+        CheckPreviewWidth();
         previewMs = target;
-        if (PreviewWideNow != previewKeptWide) {
-            previewKept.Clear();
-            previewSeenAt.Clear();
-            previewKeptWide = PreviewWideNow;
+        previewSince = Now;
+        preciseAsked = false;
+        double? nearest = previewKept.ContainsKey(target) ? target :
+            PreviewPick.Nearest(previewKept.Keys, target, shownAt, shownPrecise, PreviewRange);
+        if (nearest is { } at) {
+            previewSeenAt[at] = Now;
+            MakePreview(previewKept[at]);
         }
-        if (previewKept.TryGetValue(target, out var known)) { previewSeenAt[target] = Now; MakePreview(target, known); } else ReadPreview();
+        RequestPreview();
     }
 
-    // One is read at a time, then the newest place that was pointed at meanwhile; with that one there, where the pointer is going
-    // (ViewerEngine.Lead).
-    void ReadPreview() {
-        if (previewReading || previewMs is not { } pointed || index >= items.Count || uprightAspect <= 0) return;
-        double target;
-        if (!previewKept.ContainsKey(pointed)) target = pointed;
-        else if (LeadPreview() is { } ahead && !previewKept.ContainsKey(ahead)) target = ahead;
-        else return;
-        previewReading = true;
+    // An actual hover takes the waiting slot ahead of speculative and exact reads.
+    void RequestPreview() {
+        if (previewMs is not { } pointed || index >= items.Count || uprightAspect <= 0) return;
+        if (!previewKept.ContainsKey(pointed)) {
+            if (previewReading is { } reading && (reading.At == pointed || !reading.Ahead && !reading.Precise)) return;
+            ReadPreview(new PreviewRead(pointed, false, false));
+        } else if (previewReading == null && PreviewsKeptNow > 1 && LeadPreview() is { } ahead && !previewKept.ContainsKey(ahead))
+            ReadPreview(new PreviewRead(ahead, false, true));
+    }
+
+    void ReadPreview(PreviewRead request) {
+        previewReading = request;
         long mine = serial;
-        double asked = Now;
-        int askedWide = PreviewWideNow;
-        // (A copy playing in the original's place: the bar's small pictures are read from it, lighter than the original.)
+        double asked = Now, target = request.At;
+        int askedWide = previewKeptWide;
+        // A copy playing in the original's place supplies the small pictures too.
         Source.Small(copyNow != null ? host.CopyFile(copyNow) : playAddress, playOptions, target, (int)Math.Round(askedWide * scale), frame => session.Post(() => {
-            if (mine != serial) return;
-            previewReading = false;
-            // (How long a small picture takes, smoothed as the drive's waits are: what the guess of where the pointer goes looks ahead by.)
-            if (frame != null) previewReadMs = previewReadMs <= 0 ? Now - asked : 0.875 * previewReadMs + 0.125 * (Now - asked);
-            // (Read at the width chosen before another was: not kept, and read again at the new one.)
-            if (askedWide != previewKeptWide) frame = null;
+            if (mine != serial || askedWide != previewKeptWide) return;
+            // A displaced request also calls back. It cannot release its successor's slot.
+            bool latest = ReferenceEquals(previewReading, request);
+            if (latest) previewReading = null;
             if (frame != null) {
-                int keptLimit = PreviewsKeptNow;
                 double nowMs = Now;
-                if (!previewKept.ContainsKey(target)) {
-                    double cursor = previewMs ?? target;
-                    while (previewKept.Count >= keptLimit && previewKept.Count > 0) EvictLowestPreview(cursor, nowMs);
+                if (!request.Precise) previewReadMs = previewReadMs <= 0 ? nowMs - asked : 0.875 * previewReadMs + 0.125 * (nowMs - asked);
+                if (!previewKept.TryGetValue(target, out var kept)) {
+                    int limit = PreviewsKeptNow;
+                    while (previewKept.Count >= limit) EvictLowestPreview(previewMs ?? target, nowMs);
                 }
-                previewKept[target] = frame;
+                if (kept == null || !kept.Precise || request.Precise)
+                    previewKept[target] = new PreviewScene(target, frame, request.Precise);
                 previewSeenAt[target] = nowMs;
-                // (On the way to the newest place, a picture that is nearer to it than the one that is up is shown too.)
-                if (previewMs is { } now && (target == now || previewAt >= 0 && Math.Abs(target - now) < Math.Abs(previewAt - now))) MakePreview(target, frame);
+                if (previewMs.HasValue) MakePreview(previewKept[target]);
             }
-            // (One that could not be read is not asked again; the place pointed at meanwhile still is.)
-            if (frame != null || previewMs is { } next && !previewKept.ContainsKey(next) && next != target) ReadPreview();
-        }));
+            if (latest && (frame != null || previewMs is { } next && !previewKept.ContainsKey(next) && next != target))
+                RequestPreview();
+        }), precise: request.Precise);
     }
 
-    // The old app's sizes were 320 wide and 300 tall at most (the width is a setting now, 320 at first, and the height
-    // goes with it), and never more than about half of a small window.
-    int PreviewWideNow => host.Settings().Get(AppSettings.SeekPreviewWidth);
+    (double Fit, SizeD Size) PreviewSize() => PreviewSize(Room, uprightAspect, pose, scale, PreviewWideNow);
 
-    (ViewPose, AdjustValues, SizeD, double, double) PreviewLook => (pose, FullAdjust, Room, scale, uprightAspect);
+    static (double Fit, SizeD Size) PreviewSize(SizeD room, double aspect, ViewPose pose, double u, double wide) {
+        if (aspect <= 0) return default;
+        var whole = new ViewLayout(room, aspect, pose).PictureRect;
+        double w = Math.Min(room.Width, whole.Right) - Math.Max(0, whole.Left);
+        double h = Math.Min(room.Height, whole.Bottom) - Math.Max(0, whole.Top);
+        if (w < 1 || h < 1) { w = Math.Max(1, room.Width); h = Math.Max(1, room.Height); }
+        double fit = Math.Min(Math.Min(wide * u, Math.Max(120 * u, room.Width * 0.45)) / w,
+            Math.Min(wide * 300 / 320 * u, Math.Max(90 * u, room.Height * 0.45)) / h);
+        return (fit, new SizeD(Math.Max(1, Math.Round(w * fit)), Math.Max(1, Math.Round(h * fit))));
+    }
 
-    // The small scene gets the same turn, zoom, place and look as the picture on screen (design P11), and its time inside it.
-    void MakePreview(double at, RawFrame raw) {
-        previewAt = at;
-        previewLook = PreviewLook;
-        int wanted = ++previewWanted;
+    // A change of pose can replace the same picture without changing its timestamp.
+    bool CanShow(PreviewScene scene) => previewMs is { } pointed &&
+        (PreviewPick.Better(scene.At, scene.Precise, shownAt, shownPrecise, pointed) ||
+         scene.At == shownAt && scene.Precise == shownPrecise && previewLook != PreviewLook);
+
+    bool BetterPreview(PreviewScene scene, PreviewScene? other) => other == null ||
+        PreviewPick.Better(scene.At, scene.Precise, other.At, other.Precise, previewMs!.Value);
+
+    void MakePreview(PreviewScene scene) {
+        if (!CanShow(scene)) return;
+        if (composingPreview != null) {
+            if (BetterPreview(scene, pendingPreview)) pendingPreview = scene;
+            return;
+        }
+        if (readyPreview is { } ready && ready.Look == PreviewLook && !BetterPreview(scene, ready.Scene)) return;
+        composingPreview = scene;
+        var style = PreviewLook;
+        int generation = previewGeneration;
         long mine = serial;
-        var (poseNow, look, room, u, aspect) = previewLook;
+        var (poseNow, look, room, u, aspect, wide) = style;
         int stored = metaRotate;
         var font = measure;
-        double wide = PreviewWideNow, tall = wide * 300 / 320;
         Task.Run(() => {
+            RawFrame? shown = null;
             try {
-                var whole = new ViewLayout(room, aspect, poseNow).PictureRect;
-                double w = Math.Max(1, Math.Min(room.Width, whole.Right) - Math.Max(0, whole.Left)), h = Math.Max(1, Math.Min(room.Height, whole.Bottom) - Math.Max(0, whole.Top));
-                double fit = Math.Min(Math.Min(wide * u, Math.Max(120 * u, room.Width * 0.45)) / w, Math.Min(tall * u, Math.Max(90 * u, room.Height * 0.45)) / h);
-                var shown = FrameWork.AsShown(raw, room, aspect, poseNow, look, fit, stored, (canvas, width, height) => font?.DrawStamp(canvas, TimeText.Stamp(at), width, height, u));
-                session.Post(() => {
-                    if (mine != serial || previewMs == null || wanted < previewMade) return;
-                    previewMade = wanted;
-                    previewFrame = shown;
-                    previewShown = new SizeD(shown.Width, shown.Height);
-                    dirty = true;
-                });
+                double fit = PreviewSize(room, aspect, poseNow, u, wide).Fit;
+                shown = FrameWork.AsShown(scene.Raw, room, aspect, poseNow, look, fit, stored,
+                    (canvas, width, height) => font?.DrawStamp(canvas, TimeText.Stamp(scene.At), width, height, u));
             } catch (Exception problem) { ErrorLog.Quiet(problem); }
+            session.Post(() => {
+                composingPreview = null;
+                var next = pendingPreview;
+                pendingPreview = null;
+                if (mine == serial && generation == previewGeneration && shown != null && CanShow(scene)) {
+                    if (style != PreviewLook) {
+                        if (BetterPreview(scene, next)) next = scene;
+                    } else if (readyPreview is not { } old || old.Look != style || BetterPreview(scene, old.Scene)) {
+                        readyPreview = (scene, style, shown);
+                        dirty = true;
+                    }
+                }
+                if (next != null) MakePreview(next);
+            });
         });
+    }
+
+    // Commit the pixels and their stamp together in the draw pass, after any queued pointer moves.
+    void TakeReadyPreview() {
+        if (readyPreview is not { } ready) return;
+        readyPreview = null;
+        if (!CanShow(ready.Scene)) return;
+        if (ready.Look != PreviewLook) { MakePreview(ready.Scene); return; }
+        (shownScene, previewLook, previewFrame) = ready;
+        previewShown = new SizeD(previewFrame.Width, previewFrame.Height);
+        previewMade++;
     }
 
     void HidePreview() {
         if (previewMs == null && !previewOn) return;
         previewMs = null;
-        previewAt = -1;
-        previewMade = ++previewWanted;   // (one still being put together is not shown)
+        shownScene = pendingPreview = null;
+        readyPreview = null;
+        previewGeneration++;
         previewFrame = null;
         previewShown = default;
         previewPlaced = "";
@@ -2126,6 +2355,8 @@ public sealed partial class ViewerEngine {
         double victim = 0, lowest = double.PositiveInfinity;
         bool found = false;
         foreach (double ti in previewKept.Keys) {
+            // Keep the current scene when late or speculative frames arrive.
+            if (ti == previewMs && previewKept.Count > 1) continue;
             double dtSec = Math.Max(0.0, (nowMs - previewSeenAt.GetValueOrDefault(ti, 0)) / 1000.0);
             double score = 1.0 / (1.0 + Math.Abs(ti - cursorMs) / scaleMs) + wr * Math.Exp(-dtSec / 30.0);
             if (!found || score < lowest) { found = true; lowest = score; victim = ti; }
@@ -2141,7 +2372,8 @@ public sealed partial class ViewerEngine {
         HidePreview();
         previewKept.Clear();
         previewSeenAt.Clear();
-        previewReading = false;
+        previewReading = null;
+        previewReadMs = 0;
     }
 
     // Lays the small picture where the bar's drawing left room for it. The pixels are handed to mpv by their
@@ -2149,7 +2381,7 @@ public sealed partial class ViewerEngine {
     unsafe void PlacePreview() {
         if (previewFrame == null || layout.Preview.IsEmpty || previewMs == null) return;
         // Turned, zoomed or adjusted meanwhile: put together again from the scene that was read.
-        if (!previewLook.Equals(PreviewLook) && previewKept.TryGetValue(previewAt, out var raw)) MakePreview(previewAt, raw);
+        if (previewLook != PreviewLook && shownScene != null) MakePreview(shownScene);
         string where = string.Create(Inv, $"{(int)layout.Preview.Left},{(int)layout.Preview.Top},{previewMade}");
         if (where == previewPlaced) return;
         previewPlaced = where;
@@ -2165,6 +2397,15 @@ public sealed partial class ViewerEngine {
     }
 
     void TickPreview(double now, Action<double> due) {
+        if (previewMs is { } pointed && !preciseAsked && !RestFor4K && previewReading == null &&
+            previewKept.TryGetValue(pointed, out var scene) && !scene.Precise) {
+            double at = previewSince + (previewReadMs > 0 ? previewReadMs : LeadDefaultMs);
+            if (now < at) due(at);
+            else {
+                preciseAsked = true;
+                ReadPreview(new PreviewRead(pointed, true, false));
+            }
+        }
         // The second player is closed when it has not been asked anything for ten seconds (with a 4K video it
         // holds several hundred MB; opening it again for the next small picture takes about half a second).
         if (preview == null) return;

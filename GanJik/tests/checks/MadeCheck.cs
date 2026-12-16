@@ -88,7 +88,10 @@ public static class MadeCheck {
             var column = view.MadeForChecks;
             Check(await Until(() => column.IsVisible && column.CountForChecks == 2, 5000), "the column at the left shows the video's two files");
             await Settle(view, 300);
-            Check(Math.Abs(column.Bounds.Width - MadeStrip.StripWidth) < 0.5 && !column.FoldedForChecks, $"open, as wide as the column of thumbnails ({column.Bounds.Width:0})");
+            double expectedWidth = view.MadeRoomForChecks ? MadeStrip.StripWidth : MadeStrip.FoldedWidth;
+            Check(Math.Abs(column.Bounds.Width - expectedWidth) < 0.5 && column.FoldedForChecks == !view.MadeRoomForChecks,
+                $"the column starts at the width available beside the controls ({column.Bounds.Width:0})");
+            if (column.FoldedForChecks) { column.FoldForChecks(false); await Settle(view, 300); }
             Check(view.Video.Bounds.Width < plain, "the video gave it its room");
             Check(await Until(() => column.CountForChecks == 2 && Enumerable.Range(0, 2).All(column.HasPictureForChecks), 15000), "each has its small picture (the tile's own)");
             await Settle(view, 300);
@@ -158,7 +161,14 @@ public static class MadeCheck {
             Check(await Until(() => column.FilesForChecks.Any(f => f.Path != null && PathText.Same(f.Path, renamed)), 8000), "renamed in File Explorer, the moving picture is still in the column, under its new name");
             column.MenuForChecks(jpg);
             AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
-            view.LastMadeMenuForChecks!.First(e => e.Label == MadeTexts.MenuRecycle.Now).Run!();
+            var send = view.LastMadeMenuForChecks!.First(e => e.Label == MadeTexts.MenuRecycle.Now).Run!;
+            string saved = files[jpg].Path!;
+            await Task.Run(() => { File.Move(saved, saved + ".old"); File.Copy(saved + ".old", saved); });
+            send();
+            Check(await Until(() => view.Engine!.NoteForChecks?.Contains(FileTexts.DifferentFile.Now) == true, 8000) &&
+                File.Exists(saved) && !File.Exists(Path.Combine(bin, Path.GetFileName(saved))), "a replacement of the same name stays out of the bin");
+            await Task.Run(() => { File.Move(saved, saved + ".other"); File.Move(saved + ".old", saved); });
+            send();
             // (A file in the Recycle Bin leaves the column rather than stand in it as a gray tile; brought back it comes back.)
             Check(await Until(() => column.CountForChecks == 1 && column.FilesForChecks.All(f => f.Usable), 8000) && !File.Exists(files[jpg].Path!) && File.Exists(video),
                 $"[Send to the Recycle Bin]: only that file went, and it leaves the column (pale {column.FilesForChecks.Count(f => !f.Usable)}; {string.Join(" | ", column.FilesForChecks.Select(f => f.Name + (f.Usable ? "" : f.Away ? " away" : " gone")))}, the file is there {File.Exists(files[jpg].Path!)}, the corner \"{view.Engine!.NoteForChecks}\")");
@@ -261,6 +271,25 @@ public static class MadeCheck {
                 await CloseView(v);
             }
             AppState.Change(AppSettings.Theme, AppSettings.ThemeLight);
+            {
+                string original = Path.Combine(room.Media, "휴지통 시험.jpg");
+                await Task.Run(() => File.Copy(media.Photo, original));
+                var v = Open(original);
+                try {
+                    if (Check(await Until(() => v.Status is { Showing: true, OpenedFile: { IsCompletedSuccessfully: true, Result: not null } }, 10000),
+                        "the viewer identified the open photo")) {
+                        await Task.Run(() => { File.Move(original, original + ".old"); File.Copy(original + ".old", original); });
+                        v.Run("recycle");
+                        Check(await Until(() => v.Engine!.NoteForChecks?.Contains(FileTexts.DifferentFile.Now) == true, 8000)
+                            && File.Exists(original) && !File.Exists(Path.Combine(bin, Path.GetFileName(original))),
+                            "Delete in the viewer refuses a namesake of the photo on screen");
+                        await Task.Run(() => { File.Move(original, original + ".other"); File.Move(original + ".old", original); });
+                        v.Run("recycle");
+                        Check(await Until(() => !File.Exists(original) && File.Exists(Path.Combine(bin, Path.GetFileName(original))), 8000),
+                            "Delete in the viewer sends the original to the simulated bin");
+                    }
+                } finally { if (ViewerWindows.Open_.Contains(v)) await CloseView(v); }
+            }
 
             // ----- a made file opened by itself: the way to its original, at its scene
             {
@@ -380,19 +409,19 @@ public static class MadeCheck {
             }
             string Names(IEnumerable<string> paths) => string.Join(", ", paths.Select(Path.GetFileName));
 
-            // ----- the first value: the thumbnail and its moving pictures; a folder of the program still gets the original
+            // The first value sends just the thumbnail to other programs.
             var handed = await Drag(Covered());
             Check(inApp != null && inApp.SequenceEqual([video]), "a folder of the program is still handed the original: " + Names(inApp ?? []));
-            Check(handed.Count == 2 && Path.GetFileName(handed[0]) == "강아지 산책.jpg" && PathText.Same(handed[1], webp), "another program: the thumbnail under the original's name, and the moving picture made from it: " + Names(handed));
+            Check(handed.Count == 1 && Path.GetFileName(handed[0]) == "강아지 산책.jpg", "another program: just the thumbnail under the original name: " + Names(handed));
             // (The picture handed over is made from the original at full size, not the thumbnail's own small file.)
             Check(File.Exists(handed[0]) && PathText.IsUnder(handed[0], room.Paths.WorkDir) && !PathText.Same(handed[0], room.Paths.CoverFile(Covered().Cover!.Id, Covered().Cover!.Revision)),
                 "the thumbnail is a copy in the program's own working folder; its own file is not handed out");
             Check(!handed.Any(p => PathText.Same(p, video)) && !handed.Any(p => PathText.Same(p, jpgFile)), "the original is not among them, nor the saved scene");
             var bytes = OleDrag.FilesOf(new OleDrag.FileData(handed));
             Check(bytes != null && System.Text.Encoding.Unicode.GetString(bytes).Contains("강아지 산책.jpg", StringComparison.Ordinal), "what Windows hands over holds those paths");
-            // A tile without a thumbnail: its original, as it always was.
+            // An automatic tile cannot leak an original in thumbnail-only mode.
             var plainHanded = await Drag(plain);
-            Check(plainHanded.SequenceEqual([photo]) && inApp!.SequenceEqual([photo]), "a tile without a thumbnail hands over its original");
+            Check(plainHanded.Count == 0 && inApp!.SequenceEqual([photo]), "a tile without a thumbnail only hands the original to an album");
             // The other choices.
             AppState.Change(AppSettings.DragOut, AppSettings.DragCover);
             handed = await Drag(Covered());

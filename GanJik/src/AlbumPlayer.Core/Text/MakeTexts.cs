@@ -11,7 +11,9 @@ public static class MakeTexts {
     public static readonly LocalText ComputerBusy = new("컴퓨터가 바빠서 잠깐 쉬어요", "Resting while the computer is busy");
     public static readonly LocalText Slowly = new("영상을 보는 동안 천천히 만들어요", "Made slowly while a video plays");
     public static readonly LocalText Kept = new("쌓아 둠 · 대기열에서 [모두 시작]을 누르면 만들어요", "Kept · Start all in the queue makes them");
-    public static readonly LocalText Held = new("멈춰 둠 · 대기열에서 [모두 시작]을 누르면 이어서 만들어요", "Stopped · Start all in the queue goes on");
+    public static readonly LocalText Held = new("일시정지됨 · [다시 진행]을 누르면 이어서 만들어요", "Paused · Select Resume to continue");
+    public static readonly LocalText KeepOnExit = new("앱을 꺼도 대기열에 남아요", "Stays in the queue after you exit");
+    public static readonly LocalText SubtitleOnExit = new("앱을 종료하면 남은 자막은 다시 요청해 주세요", "If you exit the app, request any remaining subtitles again");
     public static readonly LocalText Behind = new("차례를 기다려요", "Waiting its turn");
     public static readonly LocalText NeedsDrive = new("하드를 꽂으면 만들어요", "Made once its drive is plugged in");
 
@@ -79,6 +81,15 @@ public static class MakeTexts {
     public static readonly LocalText StopNote = new("그만두면 못 만든 것은 다음에 켤 때 이어서 만들어요. 옮기던 파일은 원본이 그대로 남아요.",
         "If you stop, what was not made is made the next time the program starts. Files being moved stay where they were.");
     public static readonly LocalText StopNow = new("지금 그만두기", "Stop now");
+    public static readonly LocalText AiJobs = new("AI 작업 {0:N0}개", "{0:N0} AI job(s)");
+    public static readonly LocalText OpenAgain = new("창 다시 열기", "Open the window again");
+    public static readonly LocalText RunningNow = new("진행 중: {0}", "Running: {0}");
+    public static readonly LocalText StillRunning = new("작업이 아직 진행 중이에요", "Work is still running");
+    public static readonly LocalText KeepInTray = new("트레이에서 계속 진행", "Keep going in the tray");
+    public static readonly LocalText StopAndQuit = new("작업 중단하고 종료", "Stop and quit");
+    public static readonly LocalText RememberChoice = new("이 선택을 기억합니다(설정에서 언제든 변경 가능)", "Remember this choice (you can change it in Settings any time)");
+    public static readonly LocalText TrayNote = new("트레이로 가면 작업 표시줄 오른쪽 아이콘에서 진행을 볼 수 있고, 다 끝나면 앱이 저절로 꺼져요.",
+        "In the tray, the icon at the right of the taskbar shows the progress, and the app quits by itself when everything is done.");
     public static readonly LocalText DoneMaking = new("{0}를 다 만들었어요.", "{0} made.");
     public static readonly LocalText DoneDoing = new("{0}를 다 했어요.", "Done: {0}.");
     public static readonly LocalText FailedSome = new("{0:N0}개는 못 했어요.", "{0:N0} could not be done.");

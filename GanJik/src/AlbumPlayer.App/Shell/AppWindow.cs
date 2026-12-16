@@ -33,6 +33,40 @@ public class AppWindow : Window {
 
     public AppWindow() : this(true) { }
 
+    // Nonmodal utility windows are independent of the window that opened them.
+    public new void Show(Window near) {
+        ShowInTaskbar = true;
+        if (WindowStartupLocation == WindowStartupLocation.CenterOwner)
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        base.Show();
+    }
+
+    public new void Show() => base.Show();
+
+    // Keep the catalog alive until the command accepted in the last input window has reached the file engine.
+    static int inputs;
+    static TaskCompletionSource? pendingInput;
+    sealed class InputLifetime : IDisposable {
+        public void Dispose() {
+            if (--inputs > 0) return;
+            pendingInput?.TrySetResult();
+            pendingInput = null;
+        }
+    }
+    internal static Task? PendingInput => pendingInput?.Task;
+    internal static IDisposable KeepInputAlive() {
+        ++inputs;
+        pendingInput ??= new(TaskCreationOptions.RunContinuationsAsynchronously);
+        return new InputLifetime();
+    }
+
+    internal Task ShowUntilClosed(Window near) {
+        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        Closed += (_, _) => completion.TrySetResult();
+        Show(near);
+        return completion.Task;
+    }
+
     protected AppWindow(bool canFullScreen) {
         // Our own title bar: the window's client area reaches to the top edge, and Windows keeps giving the frame
         // its shadow, resize edges and snap behavior.

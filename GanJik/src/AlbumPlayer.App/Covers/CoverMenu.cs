@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Avalonia.Controls;
 using AlbumPlayer.App.Background;
 using AlbumPlayer.App.Shell;
@@ -23,31 +22,6 @@ public static class CoverMenu {
         new MenuEntry(CoverTexts.OrderAuto.Now, () => catalog.AutoOrderCovers(cover.ItemId)) { Enabled = catalog.Model.AllCoversOf(cover.ItemId).Any(c => c.Rank != null) },
     ] };
 
-    /// <summary>A cover goes on the clipboard as a file named after its original. "For upload" also puts its full path there
-    /// as text: a site's file window takes the path with Ctrl+V and opens it with Enter.</summary>
-    public static async Task Copy(Catalog catalog, CoverRecord cover, string originalName, bool forUpload, Action<Notice> tell, Func<bool> gone) {
-        try {
-            string? file = await catalog.NamedCoverCopy(cover, originalName);
-            if (gone()) return;
-            if (file == null) { tell(new Notice(WorkTexts.CoverFileGone.Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(WorkTexts.CoverFileGone) }); return; }
-            bool done = await Task.Run(() => FileClipboard.SetFiles([file], false, forUpload ? "\"" + file + "\"" : null));
-            if (gone()) return;
-            if (!done) { tell(new Notice(WorkTexts.ClipboardBusy.Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(WorkTexts.ClipboardBusy) }); return; }
-            FileMarks.Clear();
-            tell(new Notice(WorkTexts.Copied.Now, (forUpload ? WorkTexts.UploadBody : WorkTexts.CopiedBody).Now, NoticeKind.Done) { Seconds = forUpload ? 6 : 0 });
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
-    }
-
-    /// <summary>[Copy the cover] and [Copy cover for upload], saying what will be copied: the picture at the original's size
-    /// when the cover has one. Whether it has is looked up behind, the moment the menu is made (a file on the program's own
-    /// drive), and the words are the ones that are right when the line is chosen.</summary>
-    public static IEnumerable<MenuEntry> CopyLines(Catalog catalog, CoverRecord cover, Action copy, Action forUpload) {
-        var has = new StrongBox<bool>();
-        _ = Task.Run(() => Volatile.Write(ref has.Value, catalog.FullOf(cover) != null));
-        yield return new MenuEntry(WorkTexts.CopyCover.Now, copy) { About = WorkTexts.AboutCopyCover.Now, AboutNow = () => (Volatile.Read(ref has.Value) ? WorkTexts.AboutCopyCoverFull : WorkTexts.AboutCopyCover).Now };
-        yield return new MenuEntry(WorkTexts.CopyCoverForUpload.Now, forUpload) { About = WorkTexts.AboutCopyCoverForUpload.Now, AboutNow = () => (Volatile.Read(ref has.Value) ? WorkTexts.AboutCopyCoverForUploadFull : WorkTexts.AboutCopyCoverForUpload).Now };
-    }
-
     /// <summary>[Save the cover as a new file (original quality)]: made behind; how it went is said where the menu was
     /// (<paramref name="tell"/>), and a folder window says the file with [View] as after [Save as new file].</summary>
     public static MenuEntry SaveFileLine(Catalog catalog, CoverRecord cover, Action<Notice> tell, Func<bool> gone) =>
@@ -60,23 +34,6 @@ public static class CoverMenu {
             if (file == null) { tell(new Notice((why ?? CoverTexts.FileNotSaved).Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(why ?? CoverTexts.FileNotSaved) }); return; }
             tell(SavedNotice.For(file, elsewhere));
             foreach (var window in FolderWindows.Open_.ToList()) window.Reveal(file);
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
-    }
-
-    /// <summary>[Copy the moving cover]: the few seconds that move in the tile go on the clipboard as MP4 files named after
-    /// their originals, for the covers that have them. Only the files: no path as text (a chat window would paste it).</summary>
-    public static async Task CopyClips(Catalog catalog, IReadOnlyList<(CoverRecord Cover, string Name)> covers, Action<Notice> tell, Func<bool> gone) {
-        try {
-            var files = new List<string>();
-            foreach (var (cover, name) in covers.DistinctBy(c => c.Cover.Id))
-                if (await catalog.NamedClipCopy(cover, name) is { } file) files.Add(file);
-            if (gone()) return;
-            if (files.Count == 0) { tell(new Notice(WorkTexts.ClipFileGone.Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(WorkTexts.ClipFileGone) }); return; }
-            bool done = await Task.Run(() => FileClipboard.SetFiles(files, false));
-            if (gone()) return;
-            if (!done) { tell(new Notice(WorkTexts.ClipboardBusy.Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(WorkTexts.ClipboardBusy) }); return; }
-            FileMarks.Clear();
-            tell(new Notice(WorkTexts.Copied.Now, WorkTexts.CopiedBody.Now, NoticeKind.Done));
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
 
@@ -154,11 +111,14 @@ public static class CoverMenu {
         try {
             var covers = all.Where(catalog.CanChangeClip).DistinctBy(c => c.Id).ToList();
             if (covers.Count == 0) return;
-            if (await ClipLengthWindow.Ask(owner, catalog.ClipSecondsOf(first), covers.Count) is not { } seconds || gone()) return;
-            covers.RemoveAll(c => catalog.ClipIs(c, seconds));
-            if (covers.Count == 0) return;
-            var works = covers.Select(c => catalog.ChangeClipLength(c.Id, seconds)).ToList();
-            tell(new Notice(CoverTexts.ClipChanging.Format(seconds), catalog.Playing.Busy ? CoverTexts.ClipChangingWaits.Now : null));
+            List<Task<ClipAnswer>> works;
+            using (AlbumPlayer.App.Shell.AppWindow.KeepInputAlive()) {
+                if (await ClipLengthWindow.Ask(owner, catalog.ClipSecondsOf(first), covers.Count) is not { } seconds) return;
+                covers.RemoveAll(c => catalog.ClipIs(c, seconds));
+                if (covers.Count == 0) return;
+                works = covers.Select(c => catalog.ChangeClipLength(c.Id, seconds)).ToList();
+                if (!gone()) tell(new Notice(CoverTexts.ClipChanging.Format(seconds), catalog.Playing.Busy ? CoverTexts.ClipChangingWaits.Now : null));
+            }
             var answers = await Task.WhenAll(works);
             if (gone() || !answers.Any(a => a is ClipAnswer.NoOriginal or ClipAnswer.Failed)) return;
             tell(new Notice(CoverTexts.ClipNotChanged.Now, (answers.Contains(ClipAnswer.NoOriginal) ? CoverTexts.ClipPlugIn : CoverTexts.ClipLogged).Now, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(CoverTexts.ClipNotChanged) });
@@ -184,16 +144,6 @@ public static class CoverMenu {
             string title = ready.Count == 1 ? PathText.NameOf(ready[0]) : WorkTexts.ShareCountTitle.Format(ready.Count);
             if (!ShellCalls.ShareFiles(handle, ready, title))
                 tell(new Notice(WorkTexts.ShareFailed.Now, null, NoticeKind.Warning) { Seconds = 5 });
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
-    }
-
-    /// <summary>Prepares a thumbnail copy (original quality when available) and opens the Windows Share window for it.</summary>
-    public static async Task ShareCover(Window owner, Catalog catalog, CoverRecord cover, string originalName, Action<Notice> tell, Func<bool> gone) {
-        try {
-            string? file = await catalog.NamedCoverCopy(cover, originalName);
-            if (gone()) return;
-            if (file == null) { tell(new Notice(WorkTexts.CoverFileGone.Now, null, NoticeKind.Warning) { Seconds = 6, Report = ProblemCase.Failed(WorkTexts.CoverFileGone) }); return; }
-            await ShareFiles(owner, [file], tell, gone);
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
 }

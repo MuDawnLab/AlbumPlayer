@@ -387,6 +387,30 @@ public class MoveDetailsTests {
 }
 
 public class BackupAndSweepTests {
+    [Fact]
+    public async Task Playlists_round_trip_in_order_and_merge_without_replacing_a_namesake() {
+        using var temp = new TempFolder();
+        string backup = temp.File("playlists.sqlite");
+        var list = new SavedPlaylist("여행", 1.25m, [@"C:\A\one.jpg", @"C:\B\two.mp4"]);
+        await using (var rig = await Rig.Open(temp: temp)) {
+            Assert.True(await rig.Library.SavePlaylist(list));
+            Assert.False(await rig.Library.SavePlaylist(list with { Files = ["https://example.invalid/video.mp4"] }));
+            Assert.False(await rig.Library.SavePlaylist(list with { Seconds = 2 }));
+            await rig.Library.ExportForBackup(backup);
+        }
+        await using var fresh = await Rig.Open(temp: temp, libraryFile: temp.File(@"fresh\library.sqlite"));
+        Assert.True(await fresh.Library.SavePlaylist(list with { Seconds = 3 }));
+        await fresh.Library.RestoreFromBackup(backup);
+        await fresh.Library.RestoreFromBackup(backup, true);
+        var saved = await fresh.Library.Playlists();
+        Assert.Equal(2, saved.Count);
+        Assert.Equal(3m, saved[0].Seconds);
+        Assert.Equal(list.Seconds, saved[1].Seconds);
+        Assert.Equal(list.Files, saved[1].Files);
+        Assert.True(await fresh.Library.SavePlaylist(list with { Seconds = 4 }, saved[0]));
+        Assert.False(await fresh.Library.SavePlaylist(list, saved[0]));
+    }
+
     static readonly byte[] Dog = Fake.Bytes(40_000, 81), Cat = Fake.Bytes(30_000, 82);
 
     [Fact]
@@ -481,7 +505,9 @@ public class BackupAndSweepTests {
         var (c, _) = await rig.WithRecord(goes);
         string movedTo = Path.Combine(rig.Folder("elsewhere"), "renamed.jpg");
         File.Move(moves, movedTo);
-        File.Delete(goes);
+        Directory.CreateDirectory(rig.Bin);
+        string away = Path.Combine(rig.Bin, "goes.jpg");
+        File.Move(goes, away);
         var report = await OriginalFinder.Sweep(rig.Library, rig.Host, [a, b, c]);
         Assert.Equal(3, report.Looked);
         Assert.Equal(1, report.There);
@@ -492,8 +518,13 @@ public class BackupAndSweepTests {
         var gone = (await rig.Library.LoadItems()).Single(i => i.Id == c.Id);
         Assert.NotEqual(0, gone.MissingSinceUtc);
         Assert.Equal(0, (await rig.Library.LoadItems()).Single(i => i.Id == a.Id).MissingSinceUtc);
-        // Found again later (put back): it no longer counts as missing.
-        Fake.Make(folder, "goes.jpg", Dog);
+        // A new file with the same bytes is not a restore of the original NTFS file.
+        if (gone.FileId != 0) {
+            Fake.Make(folder, "goes.jpg", Dog);
+            Assert.Equal(1, (await OriginalFinder.Sweep(rig.Library, rig.Host, [gone])).Missing);
+            File.Delete(goes);
+        }
+        File.Move(away, goes);
         var again = await OriginalFinder.Sweep(rig.Library, rig.Host, [gone]);
         Assert.Equal(0, again.Missing);
         Assert.Equal(0, (await rig.Library.LoadItems()).Single(i => i.Id == c.Id).MissingSinceUtc);

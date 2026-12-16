@@ -175,51 +175,10 @@ public static class ImageEditApiClient {
         }
     }
 
-    public static string EstimateCost(ImageEditApiConfig cfg, bool isUpscale) {
-        if (isUpscale) {
-            return cfg.EffectiveProvider switch {
-                AppSettings.ImgEditFal => L.P("약 7–15원 ($0.005–$0.01)", "~$0.005–$0.01"),
-                AppSettings.ImgEditReplicate => L.P("약 7–15원 ($0.005–$0.01)", "~$0.005–$0.01"),
-                _ => L.P("약 15원 ($0.01)", "~$0.01"),
-            };
-        }
-        return cfg.EffectiveProvider switch {
-            AppSettings.ImgEditFal => L.P("약 15–55원 ($0.01–$0.04)", "~$0.01–$0.04"),
-            AppSettings.ImgEditReplicate => L.P("약 15–40원 ($0.01–$0.03)", "~$0.01–$0.03"),
-            AppSettings.AiOpenAi => L.P("약 40–60원 ($0.03–$0.04)", "~$0.03–$0.04"),
-            AppSettings.AiGemini => L.P("약 40–55원 ($0.03–$0.04)", "~$0.03–$0.04"),
-            _ => L.P("약 30–60원 ($0.02–$0.04)", "~$0.02–$0.04"),
-        };
-    }
-
-    /// <summary>Estimates the approximate cost for external video inpainting API based on clip duration in seconds.</summary>
-    public static string EstimateVideoCost(ImageEditApiConfig cfg, double durationSeconds) {
-        double sec = Math.Max(1.0, durationSeconds);
-        double minUsd = sec * (cfg.EffectiveProvider == AppSettings.ImgEditReplicate ? 0.05 : 0.06);
-        double maxUsd = sec * (cfg.EffectiveProvider == AppSettings.ImgEditReplicate ? 0.14 : 0.16);
-        int minKrw = Math.Max(50, (int)Math.Round(minUsd * 1400 / 10.0) * 10);
-        int maxKrw = Math.Max(minKrw + 50, (int)Math.Round(maxUsd * 1400 / 10.0) * 10);
-        string usd = $"${minUsd.ToString("0.00", CultureInfo.InvariantCulture)}–${maxUsd.ToString("0.00", CultureInfo.InvariantCulture)}";
-        return L.PF("약 {0}–{1}원 ({2})", "~{2}",
-            minKrw.ToString("N0", CultureInfo.InvariantCulture),
-            maxKrw.ToString("N0", CultureInfo.InvariantCulture),
-            usd);
-    }
-
-    /// <summary>Estimates the approximate cost for external video upscaling API based on clip duration and scale.</summary>
-    public static string EstimateVideoUpscaleCost(ImageEditApiConfig cfg, double durationSeconds, int scale) {
-        double sec = Math.Max(1.0, durationSeconds);
-        double scaleMult = scale >= 4 ? 1.5 : 1.0;
-        double minUsd = sec * (cfg.EffectiveProvider == AppSettings.ImgEditReplicate ? 0.03 : 0.04) * scaleMult;
-        double maxUsd = sec * (cfg.EffectiveProvider == AppSettings.ImgEditReplicate ? 0.10 : 0.12) * scaleMult;
-        int minKrw = Math.Max(40, (int)Math.Round(minUsd * 1400 / 10.0) * 10);
-        int maxKrw = Math.Max(minKrw + 40, (int)Math.Round(maxUsd * 1400 / 10.0) * 10);
-        string usd = $"${minUsd.ToString("0.00", CultureInfo.InvariantCulture)}–${maxUsd.ToString("0.00", CultureInfo.InvariantCulture)}";
-        return L.PF("약 {0}–{1}원 ({2})", "~{2}",
-            minKrw.ToString("N0", CultureInfo.InvariantCulture),
-            maxKrw.ToString("N0", CultureInfo.InvariantCulture),
-            usd);
-    }
+    public static string EstimateCost(ImageEditApiConfig cfg, bool isUpscale) => RateUnknown(cfg);
+    public static string EstimateVideoCost(ImageEditApiConfig cfg, double durationSeconds) => RateUnknown(cfg);
+    public static string EstimateVideoUpscaleCost(ImageEditApiConfig cfg, double durationSeconds, int scale) => RateUnknown(cfg);
+    static string RateUnknown(ImageEditApiConfig cfg) => L.PF("미확인 · {0}에서 단가를 확인하세요.", "Unknown · check rates at {0}.", cfg.ProviderDisplayName);
 
     /// <summary>Upscales a short video clip via fal.ai or Replicate video upscaling API.</summary>
     public static async Task<ImageEditApiResult> UpscaleVideoAsync(

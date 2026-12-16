@@ -27,8 +27,12 @@ internal sealed class Finishing {
 
     readonly Catalog catalog;
     readonly Action end;
-    readonly List<(long Id, bool Gif)> makings;
+    readonly List<(long Id, string Kind)> makings;
     readonly HashSet<long> batches;
+    // AI work running when the window was closed (subtitles being made or translated, and the like), by job.
+    readonly HashSet<long> ai;
+    // [창 다시 열기]: the program goes on as before, with its window; the work goes on.
+    readonly Action? reopen;
     readonly Dictionary<long, Batch> endedBatches = new();
     readonly Lock gate = new();
     string? lastFile;
@@ -39,23 +43,38 @@ internal sealed class Finishing {
     IDisposable? doneWait;
     bool done, doneShown, over;
 
-    Finishing(Catalog catalog, Action end, List<(long, bool)> makings, HashSet<long> batches) {
+    Finishing(Catalog catalog, Action end, List<(long, string)> makings, HashSet<long> batches, HashSet<long> ai, Action? reopen) {
         this.catalog = catalog;
         this.end = end;
         this.makings = makings;
         this.batches = batches;
+        this.ai = ai;
+        this.reopen = reopen;
     }
 
     static string Title => L.P(AppInfo.NameKo, AppInfo.Name);
 
     /// <summary>Begins finishing when anything the person asked for goes on; null when nothing does (the program ends as before).</summary>
-    public static Finishing? Begin(Catalog catalog, Action end) {
-        var makings = catalog.Line.GoingOnWhenClosed().Select(e => (e.Id, e.Stored!.StartsWith("gif\t", StringComparison.Ordinal))).ToList();
-        var batches = catalog.Files?.Batches.Where(b => b.State is BatchState.Waiting or BatchState.Running).Select(b => b.Id).ToHashSet() ?? [];
-        if (makings.Count == 0 && batches.Count == 0) return null;
-        var finishing = new Finishing(catalog, end, makings, batches);
-        finishing.Start();
+    public static Finishing? Begin(Catalog catalog, Action end, Action? reopen = null) {
+        var finishing = Gather(catalog, end, reopen);
+        finishing?.Start();
         return finishing;
+    }
+
+    /// <summary>What would go on if the last window closed now, in a few words ('진행 중: 움짤 2개와 AI 작업 1개'); null when nothing would.</summary>
+    public static string? GoingOn(Catalog catalog) => Gather(catalog, () => { }, null) is { } going ? MakeTexts.RunningNow.Format(going.ThingsLeft()) : null;
+
+    static Finishing? Gather(Catalog catalog, Action end, Action? reopen) {
+        var makings = catalog.Line.GoingOnWhenClosed().Select(e => (e.Id, e.Stored!.Split('\t', 2)[0])).ToList();
+        var batches = catalog.Files?.Batches.Where(b => b.State is BatchState.Waiting or BatchState.Running).Select(b => b.Id).ToHashSet() ?? [];
+        var ai = catalog.AiHistory.Snapshot().Where(r => r.Active).Select(r => r.Job).ToHashSet();
+        if (makings.Count == 0 && batches.Count == 0 && ai.Count == 0) return null;
+        return new Finishing(catalog, end, makings, batches, ai, reopen);
+    }
+
+    int AiLeft() {
+        var active = catalog.AiHistory.Snapshot().Where(r => r.Active).Select(r => r.Job).ToHashSet();
+        return ai.Count(active.Contains);
     }
 
     void Start() {
@@ -70,13 +89,19 @@ internal sealed class Finishing {
             tray.Clicked += Clicked;
             tray.Gone += Gone;
         }
-        if (tray != null && TrayNotice.Welcome && tray.Say(Title, words + " " + MakeTexts.ToStop.Now)) {
+        // The notification is shown the first time only; later the icon in the notification area is enough.
+        bool told = AppState.Settings.Ui(ToldKey) == "1";
+        if (tray != null && told) { }
+        else if (tray != null && TrayNotice.Welcome && tray.Say(Title, words + " " + MakeTexts.ToStop.Now)) {
+            AppState.Remember(ToldKey, "1");
             waitShown = new DispatcherTimer(TimeSpan.FromMilliseconds(ShownWithinMs), DispatcherPriority.Background, (_, _) => { waitShown?.Stop(); ShowGoingOn(); });
             waitShown.Start();
         } else ShowGoingOn();
         check = new DispatcherTimer(TimeSpan.FromSeconds(1), DispatcherPriority.Background, (_, _) => Check());
         check.Start();
     }
+
+    const string ToldKey = "finishingTold";
 
     static string Tip(string words) => Title + " · " + words;
 
@@ -101,24 +126,37 @@ internal sealed class Finishing {
         _ => string.Join(", ", parts.Take(parts.Count - 1)) + MakeTexts.And.Now + parts[^1],
     };
 
-    string Things(int gifs, int cuts, int moved, int copied) {
+    string Things(int gifs, int cuts, int jpgs, int thumbnails, int videos, int moved, int copied, int aiJobs = 0) {
         var parts = new List<string>();
         if (gifs > 0) parts.Add(Count(MakeTexts.GifOne, MakeTexts.GifMany, gifs));
         if (cuts > 0) parts.Add(Count(MakeTexts.CutOne, MakeTexts.CutMany, cuts));
+        if (jpgs > 0) parts.Add(L.PF("JPG {0}개", "{0} JPG(s)", jpgs));
+        if (thumbnails > 0) parts.Add(L.PF("자동 썸네일 작업 {0}개", "{0} automatic thumbnail job(s)", thumbnails));
+        if (videos > 0) parts.Add(L.PF("영상 {0}개", "{0} video(s)", videos));
         if (moved > 0 && copied > 0) parts.Add(MakeTexts.SendFiles.Format(moved + copied));
         else if (moved > 0) parts.Add(MakeTexts.MoveFiles.Format(moved));
         else if (copied > 0) parts.Add(MakeTexts.CopyFiles.Format(copied));
+        if (aiJobs > 0) parts.Add(MakeTexts.AiJobs.Format(aiJobs));
         return Join(parts);
     }
 
     string GoingOnWords() {
-        int gifs = makings.Count(m => m.Gif), cuts = makings.Count - gifs, moved = 0, copied = 0;
+        string things = ThingsLeft(out bool sending);
+        return (sending ? MakeTexts.GoingOnDoing : MakeTexts.GoingOnMaking).Format(things);
+    }
+
+    string ThingsLeft() => ThingsLeft(out _);
+
+    string ThingsLeft(out bool sending) {
+        int gifs = makings.Count(m => m.Kind == "gif"), cuts = makings.Count(m => m.Kind == "cut");
+        int jpgs = makings.Count(m => m.Kind == "jpg"), thumbnails = makings.Count(m => m.Kind == "autocover");
+        int videos = makings.Count - gifs - cuts - jpgs - thumbnails, moved = 0, copied = 0;
         foreach (var batch in catalog.Files?.Batches.Where(b => batches.Contains(b.Id)) ?? []) {
             int left = batch.Files.Count(f => !f.Ended);
             if (batch.Copy) copied += left; else moved += left;
         }
-        string things = Things(gifs, cuts, moved, copied);
-        return (moved + copied > 0 ? MakeTexts.GoingOnDoing : MakeTexts.GoingOnMaking).Format(things);
+        sending = moved + copied > 0 || ai.Count > 0;
+        return Things(gifs, cuts, jpgs, thumbnails, videos, moved, copied, AiLeft());
     }
 
     // ----- while it goes on -----
@@ -145,9 +183,15 @@ internal sealed class Finishing {
             var made = window = new FinishingWindow();
             made.Closed += (_, _) => { if (window == made) window = null; };
         }
-        window.Say(GoingOnWords(), MakeTexts.StopNote.Now, (MakeTexts.StopNow.Now, StopNow));
+        if (reopen != null) window.Say(GoingOnWords(), MakeTexts.StopNote.Now, (MakeTexts.OpenAgain.Now, Reopen), (MakeTexts.StopNow.Now, StopNow));
+        else window.Say(GoingOnWords(), MakeTexts.StopNote.Now, (MakeTexts.StopNow.Now, StopNow));
         if (!window.IsVisible) window.Show();
         if (activate) window.Activate();
+    }
+
+    void Reopen() {
+        if (over) return;
+        reopen?.Invoke();
     }
 
     /// <summary>[지금 그만두기]: the program ends now. What was not made is made at the next start.</summary>
@@ -179,6 +223,7 @@ internal sealed class Finishing {
         var all = catalog.Files?.Batches ?? [];
         foreach (long id in batches)
             if (all.FirstOrDefault(b => b.Id == id) is { State: BatchState.Waiting or BatchState.Running }) return;
+        if (AiLeft() > 0) return;
         Done();
     }
 
@@ -223,19 +268,32 @@ internal sealed class Finishing {
     }
 
     string DoneWords(out string? file) {
-        int gifs = 0, cuts = 0, failed = 0, left = 0, moved = 0, copied = 0, stopped = 0;
+        int gifs = 0, cuts = 0, jpgs = 0, thumbnails = 0, videos = 0, failed = 0, left = 0, moved = 0, copied = 0, stopped = 0;
         string why = "", stoppedWhy = "";
-        foreach (var (id, gif) in makings) {
+        foreach (var (id, kind) in makings) {
             var job = catalog.Jobs.Find(id);
             switch (job?.Phase) {
-                case JobPhase.Done: if (gif) gifs++; else cuts++; break;
+                case JobPhase.Done:
+                    switch (kind) {
+                        case "gif": gifs++; break;
+                        case "cut": cuts++; break;
+                        case "jpg": jpgs++; break;
+                        case "autocover": thumbnails++; break;
+                        default: videos++; break;
+                    }
+                    break;
                 case JobPhase.Failed:
                     failed++;
                     // (A cut says why in words; a GIF only when it was too long to play backward.)
-                    if (why.Length == 0) why = gif ? job.Error == "long" ? MovingTexts.TooLong.Now : "" : job.Error;
+                    if (why.Length == 0) why = kind == "gif" ? job.Error == "long" ? MovingTexts.TooLong.Now : "" : job.Error;
                     break;
                 case JobPhase.Waiting or JobPhase.Running: left++; break;
             }
+        }
+        int aiDone = 0;
+        foreach (var row in catalog.AiHistory.Snapshot().Where(r => ai.Contains(r.Job)).DistinctBy(r => r.Job)) {
+            if (row.Phase == JobPhase.Done) aiDone++;
+            else if (row.Phase == JobPhase.Failed) failed++;
         }
         var all = catalog.Files?.Batches ?? [];
         lock (gate) {
@@ -255,8 +313,8 @@ internal sealed class Finishing {
             file = lastFile;
         }
         var lines = new List<string>();
-        string things = Things(gifs, cuts, moved, copied);
-        if (things.Length > 0) lines.Add((moved + copied > 0 ? MakeTexts.DoneDoing : MakeTexts.DoneMaking).Format(things));
+        string things = Things(gifs, cuts, jpgs, thumbnails, videos, moved, copied, aiDone);
+        if (things.Length > 0) lines.Add((moved + copied + aiDone > 0 ? MakeTexts.DoneDoing : MakeTexts.DoneMaking).Format(things));
         if (failed > 0) lines.Add(why.Length > 0 ? MakeTexts.FailedWhy.Format(failed, why) : MakeTexts.FailedSome.Format(failed));
         if (left > 0) lines.Add(MakeTexts.LeftForDrive.Format(left));
         if (stopped > 0) lines.Add(MakeTexts.LeftStopped.Format(stopped, stoppedWhy));

@@ -34,7 +34,7 @@ public static partial class MovingFeelCheck {
         await Task.Run(() => MadeUp.MovingMedia(ffmpeg, media));
         var settings = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, language).With(AppSettings.NewFilePlace, AppSettings.NewFileTogether);
         AppState.UseForChecks(more?.Invoke(settings) ?? settings);
-        var opened = await MadeUp.Open(data);
+        var opened = await MadeUp.Open(data, before: MadeUp.NoDrives);
         catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         AppState.UseForChecks(catalog);
@@ -65,6 +65,7 @@ public static partial class MovingFeelCheck {
         string[] left = await Task.Run(() => Directory.Exists(Path.Combine(data, "work")) ? Directory.GetFiles(Path.Combine(data, "work"), "moving-*") : []);
         Check(left.Length == 0, "E14 nothing is left in the work folder" + (left.Length > 0 ? ": " + string.Join(", ", left) : ""));
         catalog.Close();
+        ViewerSetup.NewFilesFolderForChecks = null;
         await Task.Delay(300);
         try { await Task.Run(() => Directory.Delete(data, true)); } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
     }

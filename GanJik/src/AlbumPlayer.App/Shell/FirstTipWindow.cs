@@ -73,10 +73,7 @@ public sealed class FirstTipWindow : Window {
         };
         ToolTip.SetTip(closeButton, FirstTipTexts.CloseTip.Now);
         Avalonia.Automation.AutomationProperties.SetName(closeButton, FirstTipTexts.CloseTip.Now);
-        closeButton.Click += (_, _) => {
-            AppState.Remember(FirstTipTexts.HiddenUiKey, FirstTipTexts.AddHidden(AppState.Settings, tip.Id));
-            Dismiss();
-        };
+        closeButton.Click += (_, _) => Dismiss();
 
         var header = new Avalonia.Controls.Grid { ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto") };
         Avalonia.Controls.Grid.SetColumn(dot, 0);

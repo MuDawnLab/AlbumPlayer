@@ -71,6 +71,10 @@ public static class AppState {
         IoGuard.AssertOnUi();
         var next = Settings.With(setting, value);
         if (next.Text(setting) == Settings.Text(setting)) return;
+        if (setting == AppSettings.MathFaceLikeness) {
+            next = next.WithStored(setting.Key, next.Text(setting));
+            if (Paths != null) _ = FaceSearch.SaveLikeness(Paths, next.Get(AppSettings.MathFaceLikeness));
+        }
         Use(next);
         if (Loaded) Save(setting.Key); else changedBeforeLoad.Add(setting.Key);
     }
@@ -156,6 +160,18 @@ public static class AppState {
         if (Settings.Stored(key) == value) return;
         Settings = Settings.WithStored(key, value);
         if (Loaded) Save(key); else changedBeforeLoad.Add(key);
+    }
+
+    // A default used at payment confirmation must not be acknowledged before the write succeeds.
+    internal static async Task<bool> RememberAfterSave(string name, string value) {
+        IoGuard.AssertOnUi();
+        if (!Loaded || Library is not { } store || LibraryState != DbOpenState.Ready) return false;
+        string key = AppSettings.UiPrefix + name;
+        try { await store.SaveSetting(key, value); }
+        catch { return false; }
+        if (store != Library) return false;
+        Settings = Settings.WithStored(key, value);
+        return true;
     }
 
     /// <summary>For the checks: how many controls follow the settings.</summary>

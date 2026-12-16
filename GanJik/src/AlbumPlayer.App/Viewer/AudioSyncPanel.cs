@@ -39,7 +39,7 @@ public sealed class AudioSyncPanel : ToolWindow {
     bool tapSceneFirst;
     long tapStartTicks;
 
-    bool moved, following;
+    bool following;
     (int Right, int Bottom)? apart;
     bool followAsked;
 
@@ -52,29 +52,7 @@ public sealed class AudioSyncPanel : ToolWindow {
         MostOfWorkArea = 0.65;
         rows = new StackPanel { Width = PanelWidth - 24, Spacing = 8 };
 
-        // Header: draggable grip, back to controls, close.
-        var head = new DockPanel { LastChildFill = true };
-        var close = Small("✕", Close);
-        Button? backButton = null;
-        var back = Small(ViewerTexts.BackToMenu.Now, () => {
-            var place = Position;
-            var pointer = backButton is { } b ? b.PointToScreen(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2)) : place;
-            Close();
-            Viewer.ShowControlsAt(place, pointer);
-        });
-        backButton = back;
-        DockPanel.SetDock(close, Dock.Right);
-        DockPanel.SetDock(back, Dock.Right);
-        back.Margin = new Thickness(0, 0, 4, 0);
-        head.Children.Add(close);
-        head.Children.Add(back);
-        var grip = new Border {
-            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
-            Child = new TextBlock { Text = "⠿  " + ViewerTexts.SoundSyncOpen.Now, FontWeight = FontWeight.SemiBold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
-        };
-        grip.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { moved = true; BeginMoveDrag(e); } };
-        head.Children.Add(grip);
-        rows.Children.Add(head);
+        AddBackCommand(RememberPlace);
 
         // Intuitive current sync direction readout.
         statusText = new TextBlock {
@@ -158,7 +136,7 @@ public sealed class AudioSyncPanel : ToolWindow {
 
         Inside = rows;
 
-        PositionChanged += (_, _) => { if (following) return; NoteApart(); if (moved) RememberPlace(); };
+        PositionChanged += (_, _) => { if (!following && WindowState == WindowState.Normal) NoteApart(); };
         void Moved(object? sender, EventArgs e) => FollowSoon();
         void Changed(object? sender, AvaloniaPropertyChangedEventArgs e) { if (e.Property == ClientSizeProperty) FollowSoon(); }
         void Shown() => FollowSoon();

@@ -4,9 +4,9 @@ public class CommandsTests {
     static KeyChord Key(KeyCode key, KeyMods mods = KeyMods.None) => new(key, mods);
 
     [Fact]
-    public void There_are_86_commands_with_unique_ids() {
-        Assert.Equal(86, Commands.Viewer.Count);
-        Assert.Equal(86, Commands.Viewer.Select(c => c.Id).Distinct().Count());
+    public void Viewer_commands_have_unique_ids() {
+        Assert.Equal(88, Commands.Viewer.Count);
+        Assert.Equal(Commands.Viewer.Count, Commands.Viewer.Select(c => c.Id).Distinct().Count());
     }
 
     [Fact]
@@ -82,7 +82,7 @@ public class CommandsTests {
         string[] expected = ["play", "mute", "double", "clearVoice", "recycle", "info", "partStart", "partEnd", "partClear", "makeCover", "coverWindow", "saveJpg",
             "brightnessReset", "brightnessStyle", "sharpen", "autoAdjust", "turn90", "turn90left", "zoomReset", "panReset", "subReset", "audioReset",
             "partCycle", "saveGif", "movingWindow", "onTop", "close", "fullScreen", "lightFormula", "copyLook", "levelLine", "cutPart", "removePart",
-            "cutOriginal", "photoUpscale", "photoErase", "reportProblem"];
+            "cutOriginal", "photoUpscale", "photoErase", "reportProblem", "aiGenerateSubtitles", "subtitlesShow"];
         Assert.Equal(expected.Order(), Commands.Viewer.Where(c => c.OncePerPress).Select(c => c.Id).Order());
         // Holding A or S keeps turning.
         Assert.False(Commands.Find("turnLeft")!.OncePerPress);
@@ -93,6 +93,8 @@ public class CommandsTests {
     public void The_keys_are_the_ones_decided() {
         var keys = KeyMap.Defaults;
         Assert.Equal("audioReset", keys.CommandFor(KeyCode.Slash, KeyMods.Shift)!.Id);
+        Assert.Equal("subtitlesShow", keys.CommandFor(KeyCode.S, KeyMods.Alt)!.Id);
+        Assert.Equal("aiGenerateSubtitles", keys.CommandFor(KeyCode.S, KeyMods.Ctrl | KeyMods.Shift)!.Id);
         Assert.Equal("partCycle", keys.CommandFor(KeyCode.Quote, KeyMods.None)!.Id);
         Assert.Null(keys.CommandFor(KeyCode.Backspace, KeyMods.None));
         Assert.Equal("brightnessStyle", keys.CommandFor(KeyCode.D4, KeyMods.None)!.Id);

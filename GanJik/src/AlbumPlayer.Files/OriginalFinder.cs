@@ -85,7 +85,7 @@ public static class OriginalFinder {
         }
         if (now is { IsFolder: false } stamp) {
             bool sameNumber = trusted && item.FileId != 0 && stamp.FileId == item.FileId && stamp.CreatedFt == item.CreatedFt;
-            bool sameLook = stamp.Size == item.Size && stamp.ModifiedFt == item.ModifiedFt;
+            bool sameLook = OriginalRules.LooksSame(item, stamp.Size, stamp.ModifiedFt, stamp.CreatedFt, trusted ? stamp.FileId : 0);
             // A record made before anything was known about the file takes the file that is there.
             bool neverSeen = item.Size == 0 && item.ModifiedFt == 0 && item.FileId == 0;
             if (sameNumber || sameLook || neverSeen) return new OriginalCheck(item, OriginalState.There, path, FactsOf(stamp, trusted));
@@ -97,7 +97,7 @@ public static class OriginalFinder {
                 return new OriginalCheck(item, OriginalState.Followed, moved, FactsOf(found, trusted));
         }
         // A tag editor may have saved it as a new file under the same name: same place, nearly the same size.
-        if (now is { IsFolder: false } edited && OriginalRules.SizeNear(item.Place.Name, item.Size, edited.Size))
+        if (now is { IsFolder: false } edited && (!trusted || item.FileId == 0) && OriginalRules.SizeNear(item.Place.Name, item.Size, edited.Size))
             return new OriginalCheck(item, OriginalState.Edited, path, FactsOf(edited, trusted));
         return new OriginalCheck(item, OriginalState.Missing);
     }
@@ -110,9 +110,9 @@ public static class OriginalFinder {
     // The very file: by its number where numbers last, else by its size and time to the tick, or by its content where the
     // record knows that.
     static bool CertainlySame(ItemRecord item, string path, FileStamp there, bool trusted) {
-        if (trusted && item.FileId != 0 && there.FileId == item.FileId && there.CreatedFt == item.CreatedFt) return true;
+        if (trusted && item.FileId != 0) return OriginalRules.LooksSame(item, there.Size, there.ModifiedFt, there.CreatedFt, there.FileId);
         if (there.Size != item.Size) return false;
-        if (item.ModifiedFt != 0 && there.ModifiedFt == item.ModifiedFt) return true;
+        if (item.ModifiedFt != 0 && there.ModifiedFt == item.ModifiedFt && item.CreatedFt != 0 && item.CreatedFt == there.CreatedFt) return true;
         if (item.Signature == null) return false;
         try { return Signature(path).AsSpan().SequenceEqual(item.Signature); }
         catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { return false; }
@@ -134,6 +134,7 @@ public static class OriginalFinder {
             try { if (Signature(path).AsSpan().SequenceEqual(item.Signature)) return true; }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { return false; }
         }
+        if (trustIds(path) && item.FileId != 0) return false;
         if (item.RecycledUtc != 0) return CertainlySame(item, path, stamp, trusted: false);
         // (At the record's own place: on its own drive, not on another disk that has its letter now.)
         return PathText.Same(table.FullPath(item.Place), path) && !OtherDisk(item, table, stamp) && OriginalRules.SizeNear(item.Place.Name, item.Size, stamp.Size);

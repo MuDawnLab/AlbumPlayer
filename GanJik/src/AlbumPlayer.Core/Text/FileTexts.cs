@@ -69,8 +69,20 @@ public static class FileTexts {
         "This is a link to another folder. It isn't followed and stays where it is.");
 
     // The Recycle Bin
+    public static readonly LocalText DifferentFile = new(
+        "처음 본 파일과 달라 그대로 두었어요. 폴더를 새로 고친 뒤 파일을 확인해 주세요.",
+        "The file has changed, so it was left in place. Refresh the folder and check the file.");
+    public static readonly LocalText RestoreFailed = new(
+        "휴지통에서 복원하지 못한 파일이 있어요", "Some files could not be restored from the Recycle Bin");
+    public static readonly LocalText BinChanged = new(
+        "휴지통에서 같은 파일을 찾지 못했어요. Windows 휴지통을 확인해 주세요.",
+        "The original file could not be identified. Check the Windows Recycle Bin.");
+    public static readonly LocalText BinBlocked = new(
+        "원래 자리에 같은 이름이 있어요. 그 이름을 바꾼 뒤 다시 되돌릴 수 있어요.",
+        "The original name is taken. Rename the other item before trying again.");
     public static readonly LocalText NoRecycleBinHere = new(
-        "이 위치에서는 Windows 휴지통을 쓸 수 없어요.", "The Windows Recycle Bin is unavailable for this location.");
+        "이 위치에서는 Windows 휴지통을 쓸 수 없어 원본을 그대로 두었어요. 편집한 결과는 새 파일로 저장할 수 있어요.",
+        "The Windows Recycle Bin is unavailable here. The original was left in place. You can save edits as a new file.");
     public static readonly LocalText RecycleFailed = new(
         "원본 파일을 휴지통으로 보내지 못했어요.", "Could not move the original file to the Recycle Bin.");
     public static readonly LocalText NotDeletedAfterRestart = new(

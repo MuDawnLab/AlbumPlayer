@@ -117,9 +117,9 @@ Name: "{autodesktop}\Album Player"; Filename: "{app}\AlbumPlayer.exe"; Tasks: de
 Filename: "{app}\AlbumPlayer.exe"; Description: "{cm:LaunchNow}"; Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
-; Whole subfolders go only when, at install time, the folder was new or already Album Player's (OwnFolder).
-Type: filesandordirs; Name: "{app}\tools"; Check: OwnFolder
-Type: filesandordirs; Name: "{app}\ai"; Check: OwnFolder
+; Setup tracks the bundled files. Preserve any files added later.
+Type: dirifempty; Name: "{app}\tools"
+Type: dirifempty; Name: "{app}\ai"
 Type: filesandordirs; Name: "{app}\.albumplayer-update-backup"
 Type: files; Name: "{app}\AlbumPlayer.exe"
 Type: files; Name: "{app}\AlbumPlayer.exe~RF*.TMP"
@@ -143,14 +143,6 @@ Type: dirifempty; Name: "{app}"
 const
   Classes = 'Software\Classes\';
 
-var
-  Owned: Boolean;
-
-function OwnFolder(): Boolean;
-begin
-  Result := Owned;
-end;
-
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
   Folder, Exe, Installed: String;
@@ -159,8 +151,6 @@ begin
   Result := '';
   Folder := AddBackslash(WizardDirValue);
   Exe := Folder + 'AlbumPlayer.exe';
-  Owned := (not DirExists(Folder)) or FileExists(Exe) or
-           not (DirExists(Folder + 'tools') or DirExists(Folder + 'ai'));
   if GetPackedVersion(Exe, Have) and StrToVersion('{#AppVersion}.0', Mine) and
      (ComparePackedVersion(Have, Mine) > 0) then
   begin

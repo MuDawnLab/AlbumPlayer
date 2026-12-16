@@ -8,6 +8,8 @@ namespace AlbumPlayer.Core;
 /// those together. The original is only read. What is kept is joined into one file in its order.
 /// </summary>
 public sealed record VideoEdit {
+    /// <summary>The file the user saw when requesting an in-place edit. Kept while the job waits.</summary>
+    public FileFacts? Seen { get; init; }
     /// <summary>The parts taken out, in order, none touching another (<see cref="RemovedParts"/>).</summary>
     public IReadOnlyList<Part> Removed { get; init; } = [];
     /// <summary>Only this part is kept (null: the whole video).</summary>
@@ -17,6 +19,11 @@ public sealed record VideoEdit {
     public double Turn { get; init; }
     /// <summary>Explicitly picked parts of the video to join in this order. When non-empty, these parts are used directly (preserving order and duplicates) instead of <see cref="Removed"/>/<see cref="Within"/>.</summary>
     public IReadOnlyList<Part> Kept { get; init; } = [];
+
+    /// <summary>The picked parts (<see cref="Kept"/>) are each saved as a new file of their own instead of joined.</summary>
+    public bool OneByOne { get; init; }
+    /// <summary>The subtitles shown, drawn into the new video's pictures (null: none).</summary>
+    public SubtitleBurn? Burn { get; init; }
 
     public bool Boxed => Crop != null;
     public bool JoinedParts => Kept.Count > 0;
@@ -159,8 +166,8 @@ public static class EditRules {
     /// <summary>The copies put one after the other into <paramref name="temp"/> (hidden, there already: "-truncate 0"), without making a
     /// picture again. <paramref name="way"/> as in <see cref="CutRules.Maps"/>. <paramref name="notes"/>: "-metadata" arguments with the
     /// original's notes (the date it was taken), which the joining does not carry by itself; "" for none.</summary>
-    public static string JoinArguments(string list, string temp, int way, string notes) =>
-        "-v error -nostdin -y -f concat -safe 0 -i " + Quote(list) + " " + CutRules.Maps(way) + " -c copy -ignore_unknown" + notes +
+    public static string JoinArguments(string list, string temp, int way, string notes, string sound = "") =>
+        "-v error -nostdin -y -f concat -safe 0 -i " + Quote(list) + " " + CutRules.Maps(way) + " -c copy" + SoundRules.CopyOrMake(sound, temp) + " -ignore_unknown" + notes +
         (CopiesNotes(temp) ? " -movflags use_metadata_tags" : "") + " -avoid_negative_ts make_zero -truncate 0 -progress pipe:1 -nostats " + Quote(temp);
 
     // Writers that keep the notes of the original only when asked to: the MP4 family (as CutRules).
@@ -194,10 +201,12 @@ public static class EditRules {
     /// are joined (FFmpeg's concat filter, the sound with them when the video has sound), and the pictures go through
     /// <paramref name="chain"/> (the box, an even size, NV12) to the encoder. One H.264 MP4 with AAC sound. Subtitles are not taken.
     /// </summary>
-    public static string ExactArguments(string source, string temp, IReadOnlyList<Part> kept, bool sound, string chain, string encoder) {
+    /// <param name="burns">For each kept part, the filters that draw its subtitles before the parts are joined ("" or null: none).</param>
+    public static string ExactArguments(string source, string temp, IReadOnlyList<Part> kept, bool sound, string chain, string encoder, string soundChain = "",
+        IReadOnlyList<string>? burns = null) {
         var b = new StringBuilder("-v error -nostdin -y");
         foreach (var part in kept) b.Append(" -ss ").Append(Seconds(part.StartMs)).Append(" -t ").Append(Seconds(part.LengthMs)).Append(" -i ").Append(Quote(source));
-        b.Append(" -filter_complex ").Append(Quote(ExactGraph(kept.Count, sound, chain)));
+        b.Append(" -filter_complex ").Append(Quote(ExactGraph(kept.Count, sound, chain, soundChain, burns)));
         b.Append(" -map [v]").Append(sound ? " -map [a]" : "").Append(" -sn -dn ").Append(encoder);
         if (sound) b.Append(" -c:a aac -b:a 192k");
         b.Append(" -map_metadata 0 -movflags use_metadata_tags -truncate 0 -progress pipe:1 -nostats -f mp4 ").Append(Quote(temp));
@@ -205,22 +214,30 @@ public static class EditRules {
     }
 
     /// <summary>The filter graph of <see cref="ExactArguments"/>: [v] the pictures, [a] the sound.</summary>
-    public static string ExactGraph(int parts, bool sound, string chain) {
-        if (parts <= 1) return "[0:V:0]" + chain + "[v]" + (sound ? ";[0:a:0]anull[a]" : "");
+    public static string ExactGraph(int parts, bool sound, string chain, string soundChain = "", IReadOnlyList<string>? burns = null) {
+        string heard = soundChain.Length > 0 ? soundChain : "anull";
+        string Burn(int i) => burns != null && i < burns.Count ? burns[i] : "";
+        if (parts <= 1) return "[0:V:0]" + (Burn(0).Length > 0 ? Burn(0) + "," : "") + chain + "[v]" + (sound ? ";[0:a:0]" + heard + "[a]" : "");
         var b = new StringBuilder();
-        for (int i = 0; i < parts; i++) b.Append('[').Append(i.ToString(Inv)).Append(":V:0]").Append(sound ? "[" + i.ToString(Inv) + ":a:0]" : "");
-        b.Append("concat=n=").Append(parts.ToString(Inv)).Append(":v=1:a=").Append(sound ? "1" : "0").Append("[j]").Append(sound ? "[a]" : "");
+        for (int i = 0; i < parts; i++)
+            if (Burn(i).Length > 0) b.Append('[').Append(i.ToString(Inv)).Append(":V:0]").Append(Burn(i)).Append("[s").Append(i.ToString(Inv)).Append("];");
+        for (int i = 0; i < parts; i++)
+            b.Append(Burn(i).Length > 0 ? "[s" + i.ToString(Inv) + "]" : "[" + i.ToString(Inv) + ":V:0]").Append(sound ? "[" + i.ToString(Inv) + ":a:0]" : "");
+        b.Append("concat=n=").Append(parts.ToString(Inv)).Append(":v=1:a=").Append(sound ? "1" : "0").Append("[j]").Append(sound ? (soundChain.Length > 0 ? "[ja]" : "[a]") : "");
         b.Append(";[j]").Append(chain).Append("[v]");
+        if (sound && soundChain.Length > 0) b.Append(";[ja]").Append(soundChain).Append("[a]");
         return b.ToString();
     }
 
     /// <summary>What the pictures go through before Windows' encoder when a box of them is kept: the box cut out as a thumbnail's is
     /// (<see cref="FilterText.Cut"/>), at its own size made even, then the matrix and NV12 (<see cref="FilterText.ForH264"/>). The size of
     /// the new video comes with it.</summary>
-    public static (string Chain, int Width, int Height) BoxChain(int uprightWidth, int uprightHeight, CropFraction crop, double turn, string? untagged) {
+    /// <param name="burn">The filters that draw the subtitles, on the box as it is cut out ("": none).</param>
+    public static (string Chain, int Width, int Height) BoxChain(int uprightWidth, int uprightHeight, CropFraction crop, double turn, string? untagged, string burn = "") {
         var plan = CoverPlan.From(uprightWidth, uprightHeight, crop, turn, int.MaxValue / 4).Inside();
         var (w, h) = plan.ClipSize;
         var steps = FilterText.Cut(plan, w, h);
+        if (burn.Length > 0) steps.Add(burn);
         steps.AddRange(FilterText.ForH264(w, h, untagged));
         return (FilterText.Chain(steps), w, h);
     }

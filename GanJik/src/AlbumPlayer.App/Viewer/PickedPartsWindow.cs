@@ -11,19 +11,19 @@ namespace AlbumPlayer.App.Viewer;
 /// <summary>
 /// The small popup window above [N parts] in the viewer's playback bar: shows each picked part's time range
 /// and length, lets the user click a part to jump to its start, move parts up or down, remove one, clear all, or
-/// join them into one new video right away. Closes like a menu when deactivated, on Esc, or when the list empties.
+/// join them into one new video right away, or save each as a new video of its own. Closes like a menu when deactivated, on Esc, or when the list empties.
 /// </summary>
 public sealed class PickedPartsWindow : ToolWindow {
-    readonly TextBlock heading;
     readonly StackPanel list;
-    readonly Button clearButton, joinButton;
+    readonly Button clearButton, splitButton, joinButton;
+    // The switches for the new videos made here (the settings' own, 'Saving new files').
+    readonly CheckBox evenBox, quietBox, burnBox;
     IReadOnlyList<Part> lastParts = [];
     bool lastJoinWithCurrent;
     bool leaving;
 
     public PickedPartsWindow(ViewerWindow viewer) : base(viewer) {
         MostOfWorkArea = 0.65;
-        heading = new TextBlock { FontSize = 12.5, FontWeight = FontWeight.SemiBold, Margin = new Thickness(0, 0, 0, 8) };
         list = new StackPanel { Spacing = 4, MinWidth = 280 };
         clearButton = Small(EditTexts.PickedClearAll.Now, () => {
             Viewer.Engine?.ClearPickedParts();
@@ -34,17 +34,33 @@ public sealed class PickedPartsWindow : ToolWindow {
             if (!leaving) Close();
         });
         joinButton.Classes.Add("chosen");
+        splitButton = Small(EditTexts.SplitPicked.Now, () => {
+            Viewer.Engine?.SplitPickedParts();
+            if (!leaving) Close();
+        });
+
+        evenBox = Making.MakingParts.Check(EditTexts.SoundEven, AppState.Settings.Get(AppSettings.NewSoundEven), on => AppState.Change(AppSettings.NewSoundEven, on ? "1" : "0"));
+        quietBox = Making.MakingParts.Check(EditTexts.SoundQuiet, AppState.Settings.Get(AppSettings.NewSoundQuiet), on => AppState.Change(AppSettings.NewSoundQuiet, on ? "1" : "0"));
+        burnBox = Making.MakingParts.Check(EditTexts.Burn, AppState.Settings.Get(AppSettings.NewSubtitlesBurn), on => AppState.Change(AppSettings.NewSubtitlesBurn, on ? "1" : "0"));
+        ToolTip.SetTip(evenBox, EditTexts.SoundEvenTip.Now);
+        ToolTip.SetTip(quietBox, EditTexts.SoundQuietTip.Now);
+        ToolTip.SetTip(burnBox, EditTexts.BurnTip.Now);
+        burnBox.IsVisible = false;
+        var switches = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0), Children = { evenBox, quietBox, burnBox } };
 
         var actions = new Avalonia.Controls.Grid {
-            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto"),
+            ColumnDefinitions = new ColumnDefinitions("Auto,*,Auto,Auto"),
+            ColumnSpacing = 6,
             Margin = new Thickness(0, 10, 0, 0),
         };
         Avalonia.Controls.Grid.SetColumn(clearButton, 0);
-        Avalonia.Controls.Grid.SetColumn(joinButton, 2);
+        Avalonia.Controls.Grid.SetColumn(splitButton, 2);
+        Avalonia.Controls.Grid.SetColumn(joinButton, 3);
         actions.Children.Add(clearButton);
+        actions.Children.Add(splitButton);
         actions.Children.Add(joinButton);
 
-        Inside = new StackPanel { Children = { heading, list, actions } };
+        Inside = new StackPanel { Children = { list, switches, actions } };
 
         Deactivated += (_, _) => {
             if (leaving) return;
@@ -60,6 +76,11 @@ public sealed class PickedPartsWindow : ToolWindow {
             return;
         }
         bool withCurrent = s.PartStartMs.HasValue && s.PartEndMs.HasValue && !s.PartAll;
+        // (The subtitle switch only while subtitles show; the boxes follow the settings changed elsewhere.)
+        burnBox.IsVisible = s.SubtitlesVisible && (s.Subtitle != null || s.HasOwnSubtitle);
+        evenBox.IsChecked = AppState.Settings.Get(AppSettings.NewSoundEven);
+        quietBox.IsChecked = AppState.Settings.Get(AppSettings.NewSoundQuiet);
+        burnBox.IsChecked = AppState.Settings.Get(AppSettings.NewSubtitlesBurn);
         if (SameParts(lastParts, s.PickedParts) && withCurrent == lastJoinWithCurrent) return;
         lastParts = s.PickedParts;
         lastJoinWithCurrent = withCurrent;
@@ -71,10 +92,10 @@ public sealed class PickedPartsWindow : ToolWindow {
             ? EditTexts.PickedPopupTitleOne.Format(totalText)
             : EditTexts.PickedPopupTitle.Format(s.PickedParts.Count, totalText);
         Title = title;
-        heading.Text = title;
 
         bool toBin = AppState.Settings.Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin;
         ToolTip.SetTip(joinButton, EditTexts.JoinPickedTip(s.PickedParts.Count, withCurrent, toBin).Now);
+        ToolTip.SetTip(splitButton, EditTexts.SplitPickedTip(s.PickedParts.Count, withCurrent).Now);
 
         list.Children.Clear();
         for (int i = 0; i < s.PickedParts.Count; i++) {

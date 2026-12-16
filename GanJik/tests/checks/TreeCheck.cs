@@ -28,6 +28,8 @@ public static class TreeCheck {
         string Sign() => string.Concat(plugged.Select(d => d.Letter + "=" + d.Serial + ";"));
         var opened = await MadeUp.Open(root, before: c => {
             MadeUp.NoDrives(c);
+            c.ReadSpace = _ => null;
+            c.ScanRootsForChecks = () => [];
             c.DriveLetters = () => plugged.Select(d => d.Letter).ToList();
             c.DriveSignature = Sign;
             c.ReadDrives = answered => { foreach (var d in plugged) answered(d); return Task.CompletedTask; };
@@ -37,6 +39,8 @@ public static class TreeCheck {
         var catalog = opened.Catalog;
         try {
             foreach (string f in new[] { @"Q:\강아지 사진", @"Q:\강아지 사진\2024 봄", @"Q:\여행", @"R:\영상", @"S:\고양이", @"S:\움짤 모음", @"T:\2023", @"T:\2024", @"U:\산책" }) await catalog.AddFolder(f);
+            await catalog.AddFolder(@"R:\여행");
+            await catalog.AddFolder(@"T:\여행");
             string was = Sign();
             plugged.RemoveAll(d => d.Letter == "T");
             await catalog.CheckChangedForChecks(was, Sign());
@@ -48,6 +52,18 @@ public static class TreeCheck {
                 return window;
             }
             TreeRow Row(FolderWindow w, string key) => w.Tree.Rows.First(r => r.Key == key);
+            var search = await Show(960, 663);
+            search.View.SetQuery(search.View.Query with { Scope = SearchScope.AddedAll });
+            // Replace the pending search before it can publish its page.
+            search.SearchForChecks("no-such-folder");
+            search.SearchForChecks("여행");
+            await MadeUp.Until(() => !search.View.Busy && search.View.FoundFolders.Count >= 3, 5000);
+            await Settle(search);
+            var matches = search.View.FoundFolders.Where(f => f.Name == "여행").ToArray();
+            Check(matches.Length == 3 && matches.Select(f => f.DriveKey).Distinct().Count() == 3 && matches.Count(f => f.Offline) == 1,
+                "three namesakes on separate drives, one unplugged");
+            await Snap(search, "albums-06-drives");
+            search.Close();
             foreach (bool korean in new[] { true, false })
                 foreach (var (w, h) in new[] { (1280, 672), (1138, 663), (960, 672) }) {
                     AppState.UseForChecks(Start(korean));

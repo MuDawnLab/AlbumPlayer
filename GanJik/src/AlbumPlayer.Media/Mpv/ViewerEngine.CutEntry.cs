@@ -16,7 +16,7 @@ public sealed partial class ViewerEngine {
         var item = items[index];
         if (coverShown != null) return CutWay.Thumbnail;
         if (FileKinds.IsVideo(item.Path)) return CutWay.Video;
-        if (item.Kind == MediaKind.Photo && PhotoCut.KindOf(item.Path) != PhotoCut.Kind.None) return CutWay.Photo;
+        if (item.Kind == MediaKind.Photo) return CutWay.Photo;
         return CutWay.None;
     }
 
@@ -46,7 +46,7 @@ public sealed partial class ViewerEngine {
     string CutKeyNow() => IsPhotoCut ? "" : partCycleKey;
 
     string CutTipNow() => CutNotNow() ?? CutWayNow() switch {
-        CutWay.Video => part.Whole ? CutTexts.EntryTipAgain.Now : part.Start.HasValue ? CutTexts.EntryTipEnd.Now : CutTexts.EntryTipStart.Now + KeyNote("partCycle"),
+        CutWay.Video => L.P("지금부터 끝까지 선택합니다. 시작과 끝 손잡이를 끌어 구간을 바꿀 수 있습니다.", "Select from here to the end, then drag either handle to adjust.") + KeyNote("partCycle"),
         CutWay.Photo => area.Editing ? CutTexts.EntryTipDrawing.Now : CutTexts.EntryTipPhoto.Now,
         CutWay.Thumbnail => CutTexts.EntryTipThumbnail.Now,
         _ => CutTexts.EntryTipNone.Now,
@@ -56,23 +56,13 @@ public sealed partial class ViewerEngine {
         if (CutNotNow() is { } why) { Note(why); return; }
         switch (CutWayNow()) {
             case CutWay.Video when Motion: {
-                // (A whole part goes, and a new one starts here.)
-                if (part.Whole) part.Clear();
-                double at = Here;
-                var outcome = part.Cycle(at, PartGap);
-                PartDone(outcome, at, pointed: false);
-                // (Said with the button instead of the key.)
-                if (outcome == PartMarks.Outcome.Started) Note(CutTexts.EntryStarted.Format(TimeText.Stamp(at)));
-                else if (outcome == PartMarks.Outcome.Completed && part.Start is { } start && part.End is { } end)
-                    Note(CutTexts.EntryEnded.Format(TimeText.Stamp(start), TimeText.Stamp(end)));
+                if (!part.Whole && durationMs >= PartGap)
+                    SelectRange(Math.Min(Here, durationMs - PartGap), durationMs);
+                AskAt(ViewerAsk.PartTimes, layout.Of(OsdHit.Cut));
                 return;
             }
             case CutWay.Photo when area.Available:
-                if (area.Editing) { AreaEditing(false); return; }
-                // (The box is the whole photo to begin with.)
-                WholeBox();
-                AreaEditing(true);
-                Note(CutTexts.EntryDraw.Now);
+                BeginEdges();
                 return;
             case CutWay.Thumbnail: Note(CutTexts.EntryTipThumbnail.Now); return;
             case CutWay.None: Note(CutTexts.EntryTipNone.Now); return;

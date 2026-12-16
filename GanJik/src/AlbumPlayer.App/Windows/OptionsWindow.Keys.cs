@@ -172,8 +172,8 @@ public sealed partial class OptionsWindow {
             Lines = [
                 T("뷰어창에서 쓰는 단축키를 원하는 키로 바꿀 수 있어요. 손에 익은 다른 프로그램의 키와 맞추고 싶을 때 써 보세요.",
                   "You can change the keys used in the viewer to the keys you like. Use it when you want them to match another program your hands are used to."),
-                T("이 창의 설명과 단축키 모아 보기에는 언제나 처음 정해진 키로 적혀 있어요. 여기서 키를 바꿨다면 거기 적힌 키 대신 바꾼 키를 눌러 주세요.",
-                  "The explanations in this window and All shortcuts always show the keys Album Player started with. If you change a key here, press your new key instead of the one written there."),
+                T("단축키 모아보기에서도 현재 키를 확인하고 바로 바꿀 수 있어요.",
+                  "All shortcuts shows the current keys. You can change them there too."),
                 T("오른쪽의 키를 누른 다음, 쓰고 싶은 키를 키보드에서 누르면 돼요. [[+]]를 누르면 같은 일에 키를 하나 더 쓸 수 있고, [[×]]를 누르면 그 키를 빼요.",
                   "Click a key on the right, then press the key you want to use. [[+]] adds one more key for the same job, and [[×]] takes it off.")],
             Tips = [
@@ -192,13 +192,13 @@ public sealed partial class OptionsWindow {
             on.Waiting.Enqueue(() => {
                 var box = Box(true);
                 box.Tag = OldKeysCard;
-                box.Child = new StackPanel { Children = { SetHere(), new OldKeysPart(() => { StopKeys(); keysBeforeReset = null; keyBeforeReset = null; }) } };
+                box.Child = new StackPanel { Children = { new OldKeysPart(() => { StopKeys(); keysBeforeReset = null; keyBeforeReset = null; }) } };
                 on.Cards.Children.Add(box);
             });
         on.Waiting.Enqueue(() => {
             var list = Box(true);
             list.Tag = KeysCard;
-            var rows = new StackPanel { Children = { SetHere(), Heading(T("뷰어창 키", "Viewer keys")) } };
+            var rows = new StackPanel { Children = { Heading(T("뷰어창 키", "Viewer keys")) } };
             list.Child = rows;
             on.Cards.Children.Add(list);
             // The rows are many: a few at a time.

@@ -54,7 +54,7 @@ public static class VideoEraser {
     public static SKBitmap? ExtractFrameBitmap(string ffmpeg, string sourcePath, double timeSec, CancellationToken stop) {
         IoGuard.AssertOffUi();
         double t = Math.Max(0, timeSec);
-        string args = $"-v error -nostdin -ss {t.ToString("0.###", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -f image2pipe -vcodec png -";
+        string args = $"-v error -nostdin -ss {t.ToString("0.######", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -f image2pipe -vcodec png -";
         try {
             var (exit, output, _) = Ffmpeg.Run(ffmpeg, args, 20000, stop, quiet: true);
             if (exit != 0 || output.Length < 32) return null;
@@ -95,10 +95,11 @@ public static class VideoEraser {
         int windowRadius,
         int featherPx,
         AppPaths? paths,
-        CancellationToken stop) {
+        CancellationToken stop, double from = 0, double until = double.PositiveInfinity) {
         IoGuard.AssertOffUi();
-        if (boxes.Count == 0) return null;
-        double t = Math.Max(0, timeSec);
+        if (boxes.Count == 0 || !double.IsFinite(timeSec) || !double.IsFinite(from)
+            || from < 0 || timeSec < from || !(timeSec < until)) return null;
+        double t = timeSec;
 
         if (method == VideoEraseMethod.Delogo) {
             int w = 0, h = 0;
@@ -117,7 +118,7 @@ public static class VideoEraser {
             string maskPath = CreateRemoveLogoMask(w, h, pixelBoxes);
             try {
                 string vf = BuildRemoveLogoFilter(maskPath);
-                string args = $"-v error -nostdin -ss {t.ToString("0.###", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -vf {Ffmpeg.Quote(vf)} -f image2pipe -vcodec png -";
+                string args = $"-v error -nostdin -ss {t.ToString("0.######", Inv)} -i {Ffmpeg.Quote(sourcePath)} -frames:v 1 -vf {Ffmpeg.Quote(vf)} -f image2pipe -vcodec png -";
                 var (exit, output, _) = Ffmpeg.Run(ffmpeg, args, 25000, stop, quiet: true);
                 if (exit != 0 || output.Length < 32) return null;
                 return SKBitmap.Decode(output);
@@ -163,23 +164,20 @@ public static class VideoEraser {
                 int radius = Math.Clamp(windowRadius, 3, 60);
                 int feather = Math.Clamp(featherPx, 0, 24);
 
-                int stripW = 0, stripH = 0;
-                var offsets = new int[pixelBoxes.Count];
-                for (int i = 0; i < pixelBoxes.Count; i++) {
-                    offsets[i] = stripW;
-                    stripW += pixelBoxes[i].W;
-                    if (pixelBoxes[i].H > stripH) stripH = pixelBoxes[i].H;
-                }
-                int frameRgbBytes = stripW * stripH * 3;
+                var (stripW, stripH, offsets, turn) = Strip(pixelBoxes);
+                int frameRgbBytes = checked(stripW * stripH * 3);
                 if (frameRgbBytes <= 0) { targetBgra.Dispose(); return null; }
 
-                int maxWindow = (int)Math.Max(5, (48L * 1024 * 1024) / frameRgbBytes);
-                int effRadius = Math.Min(radius, Math.Max(2, (maxWindow - 1) / 2));
-                int frameCount = effRadius * 2 + 1;
-                double winStart = Math.Max(0, t - effRadius / fps);
-
-                string decFilter = BuildStripDecodeFilter(pixelBoxes, stripH);
-                string decArgs = $"-v error -nostdin -ss {winStart.ToString("0.###", Inv)} -i {Ffmpeg.Quote(sourcePath)}"
+                int effRadius = EffectiveRadius(radius, frameRgbBytes);
+                if (effRadius < 1) { targetBgra.Dispose(); return null; }
+                long center = Math.Max(0, (long)Math.Round((t - from) * fps));
+                long first = Math.Max(0, center - effRadius);
+                int frameCount = (int)(center - first) + effRadius + 1;
+                double winStart = from + first / fps;
+                if (winStart >= until) { targetBgra.Dispose(); return null; }
+                string duration = double.IsFinite(until) ? $"-t {(until - winStart).ToString("0.######", Inv)} " : "";
+                string decFilter = BuildStripDecodeFilter(pixelBoxes, stripH, turn, fps);
+                string decArgs = $"-v error -nostdin -ss {winStart.ToString("0.######", Inv)} {duration}-i {Ffmpeg.Quote(sourcePath)}"
                     + $" -frames:v {frameCount} -filter_complex {Ffmpeg.Quote(decFilter)} -map \"[out]\" -an -sn -dn -f rawvideo -pix_fmt rgb24 -";
                 var (exit, output, _) = Ffmpeg.Run(ffmpeg, decArgs, 30000, stop, quiet: true);
                 int nFrames = exit == 0 ? output.Length / frameRgbBytes : 0;
@@ -205,7 +203,7 @@ public static class VideoEraser {
                             }
                             if (alpha <= 0.001) continue;
 
-                            int pixOff = (y * stripW + (ox + x)) * 3;
+                            int pixOff = (turn[bi] ? x * stripW + ox + b.H - 1 - y : y * stripW + ox + x) * 3;
                             for (int k = 0; k < nFrames; k++) {
                                 int baseIdx = k * frameRgbBytes + pixOff;
                                 rVals[k] = output[baseIdx];
@@ -267,10 +265,10 @@ public static class VideoEraser {
             return VideoEraseOutcome.Fail(L.P("지울 영역이 너무 작아요.", "The marked area is too small."));
 
         double totalDurSec = facts.DurationMs / 1000.0;
-        double startSec = req.StartSec is { } s ? Math.Clamp(s, 0, Math.Max(0, totalDurSec - 0.05)) : 0;
-        double endSec = req.EndSec is { } e ? Math.Clamp(e, startSec + 0.05, totalDurSec) : totalDurSec;
+        var (startSec, endSec, validRange) = CutRules.VideoRangeSeconds(totalDurSec, req.StartSec, req.EndSec);
+        if (!validRange) return VideoEraseOutcome.Fail(VideoAiTexts.InvalidRange.Now);
         bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
-        double clipDurSec = Math.Max(0.05, endSec - startSec);
+        double clipDurSec = endSec - startSec;
         double fps = Ffmpeg.PicturesASecond(ffprobe, req.SourcePath, stop);
         if (!double.IsFinite(fps) || fps <= 0.1 || fps > 240) fps = 30.0;
 
@@ -347,7 +345,7 @@ public static class VideoEraser {
             string vf = FilterText.Chain(filters);
 
             string trimArgs = hasRange
-                ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+                ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
                 : "";
 
             bool usualTried = false;
@@ -388,6 +386,14 @@ public static class VideoEraser {
 
     // ───────── Method 2: Offline Streaming Temporal Median Background Restoration ─────────
 
+    internal static int EffectiveRadius(int radius, int bytes) =>
+        bytes <= 0 ? 0 : Math.Min(radius, (int)((96L * 1024 * 1024 / bytes - 1) / 2));
+
+    internal static (long First, int Count) Samples(long center, int radius, long available) {
+        long first = Math.Max(0, center - radius);
+        return (first, (int)(Math.Min(available, center + radius + 1) - first));
+    }
+
     static VideoEraseOutcome RunTemporalMedian(
         string ffmpeg,
         string ffprobe,
@@ -411,22 +417,13 @@ public static class VideoEraser {
         int radius = Math.Clamp(req.WindowRadius, 3, 60);
         int feather = Math.Clamp(req.FeatherPx, 0, 24);
 
-        // Pack all boxes side-by-side into one compact strip so memory stays tiny even for 4K/long videos.
-        int stripW = 0;
-        int stripH = 0;
-        var offsets = new int[boxes.Count];
-        for (int i = 0; i < boxes.Count; i++) {
-            offsets[i] = stripW;
-            stripW += boxes[i].W;
-            if (boxes[i].H > stripH) stripH = boxes[i].H;
-        }
-        int frameRgbBytes = stripW * stripH * 3;
-        int frameRgbaBytes = stripW * stripH * 4;
+        var (stripW, stripH, offsets, turn) = Strip(boxes);
+        int frameRgbBytes = checked(stripW * stripH * 3);
+        int frameRgbaBytes = checked(stripW * stripH * 4);
 
-        // Cap ring buffer memory (~96 MB) for unusually huge boxes by clamping effective radius.
-        const long maxRingBytes = 96L * 1024 * 1024;
-        int maxWindow = (int)Math.Max(5, maxRingBytes / Math.Max(1, frameRgbBytes));
-        int effectiveRadius = Math.Min(radius, Math.Max(2, (maxWindow - 1) / 2));
+        int effectiveRadius = EffectiveRadius(radius, frameRgbBytes);
+        if (effectiveRadius < 1)
+            return VideoEraseOutcome.Fail(L.P("지울 영역이 너무 커요. 영역을 줄여 주세요.", "Reduce the area to erase."));
         int windowLen = effectiveRadius * 2 + 1;
 
         // Precompute smooth cosine feather alpha mask [0..255] for each pixel in the strip.
@@ -448,16 +445,16 @@ public static class VideoEraser {
                         double smooth = 0.5 * (1.0 - Math.Cos(Math.PI * Math.Clamp(t, 0, 1)));
                         a = (byte)Math.Clamp((int)Math.Round(smooth * 255.0), 0, 255);
                     }
-                    alphaStrip[rowOff + x] = a;
+                    alphaStrip[turn[bi] ? x * stripW + ox + b.H - 1 - y : rowOff + x] = a;
                 }
             }
         }
 
         string trimArgs = hasRange
-            ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+            ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
             : "";
 
-        string decFilter = BuildStripDecodeFilter(boxes, stripH);
+        string decFilter = BuildStripDecodeFilter(boxes, stripH, turn, fps);
         string decArgs = $"-v error -nostdin {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
             + $" -filter_complex {Ffmpeg.Quote(decFilter)} -map \"[out]\" -an -sn -dn -f rawvideo -pix_fmt rgb24 -";
 
@@ -469,15 +466,15 @@ public static class VideoEraser {
             stop.ThrowIfCancellationRequested();
             if (encoder == usual) usualTried = true;
             string encArgs = H264.Arguments(encoder, EncodeQuality, outW, outH, fps);
-            string overlayGraph = BuildStripOverlayFilter(boxes, offsets, outW, outH);
+            string overlayGraph = BuildStripOverlayFilter(boxes, offsets, turn, outW, outH, fps);
 
             string[] audioModes = hasAudio ? ["-c:a copy", "-c:a aac -b:a 192k"] : ["-an"];
             foreach (string audioArg in audioModes) {
                 stop.ThrowIfCancellationRequested();
                 string fullEncArgs = $"-v error -nostdin -y {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
-                    + $" -f rawvideo -pix_fmt rgba -s {stripW}x{stripH} -r {fps.ToString("0.####", Inv)} -i pipe:0"
+                    + $" -f rawvideo -pix_fmt rgba -s {stripW}x{stripH} -r {fps.ToString("0.########", Inv)} -i pipe:0"
                     + $" -filter_complex {Ffmpeg.Quote(overlayGraph)} -map \"[vout]\"{(hasAudio ? " -map 0:a?" : "")} -sn -dn"
-                    + $" {encArgs} {audioArg} -map_metadata 0 -movflags use_metadata_tags+faststart -truncate 0 -f mp4 {Ffmpeg.Quote(req.OutputTempPath)}";
+                    + $" {encArgs} {audioArg} -map_metadata 0 -movflags use_metadata_tags+faststart -f mp4 {Ffmpeg.Quote(req.OutputTempPath)}";
 
                 var (ok, err) = RunStreamingPipeline(
                     ffmpeg, decArgs, fullEncArgs, stop,
@@ -486,13 +483,19 @@ public static class VideoEraser {
                         for (int i = 0; i < windowLen; i++) ring[i] = new byte[frameRgbBytes];
                         byte[] outFrame = new byte[frameRgbaBytes];
 
-                        int count = 0;
-                        int head = 0; // slot where next frame is written
+                        // Read into a spare buffer so a partial final frame cannot corrupt the ring.
+                        byte[] spare = new byte[frameRgbBytes];
                         long framesWritten = 0;
+                        long totalRead = 0;
+                        (long First, int Count) previous = (-1, 0);
+                        var ordered = new byte[windowLen][];
 
-                        // Helper: compute temporal median over current ring slots [0..validCount-1] and write RGBA frame
-                        void EmitMedian(int validCount) {
-                            Parallel.For(0, stripH, y => {
+                        void EmitMedian() {
+                            var samples = Samples(framesWritten, effectiveRadius, totalRead);
+                            int validCount = samples.Count;
+                            for (int i = 0; i < validCount; i++) ordered[i] = ring[(samples.First + i) % windowLen];
+                            bool sliding = validCount == windowLen && previous.Count == windowLen && samples.First == previous.First + 1;
+                            if (samples != previous) Parallel.For(0, stripH, y => {
                                 Span<byte> rVals = stackalloc byte[validCount];
                                 Span<byte> gVals = stackalloc byte[validCount];
                                 Span<byte> bVals = stackalloc byte[validCount];
@@ -511,8 +514,13 @@ public static class VideoEraser {
                                         continue;
                                     }
                                     int sp = rgbRow + x * 3;
+                                    if (sliding) {
+                                        byte[] incoming = ordered[validCount - 1];
+                                        if (spare[sp] == incoming[sp] && spare[sp + 1] == incoming[sp + 1] &&
+                                            spare[sp + 2] == incoming[sp + 2]) continue;
+                                    }
                                     for (int k = 0; k < validCount; k++) {
-                                        byte[] f = ring[k];
+                                        byte[] f = ordered[k];
                                         rVals[k] = f[sp];
                                         gVals[k] = f[sp + 1];
                                         bVals[k] = f[sp + 2];
@@ -528,39 +536,25 @@ public static class VideoEraser {
                                 }
                             });
 
+                            previous = samples;
                             encStream.Write(outFrame, 0, frameRgbaBytes);
                             framesWritten++;
                             if (framesWritten % 4 == 0)
                                 progress?.Invoke(Math.Clamp(framesWritten / (double)estTotalFrames, 0, 0.98));
                         }
 
-                        // Prime initial lookahead frames (up to radius + 1)
-                        int totalRead = 0;
-                        while (totalRead <= effectiveRadius) {
-                            ct.ThrowIfCancellationRequested();
-                            if (!ReadExact(decStream, ring[head], frameRgbBytes)) break;
-                            head = (head + 1) % windowLen;
-                            count = Math.Min(count + 1, windowLen);
-                            totalRead++;
-                        }
-
-                        if (totalRead == 0) return;
-
-                        // Emit frames while reading ahead
+                        bool eof = false;
                         while (true) {
                             ct.ThrowIfCancellationRequested();
-                            EmitMedian(count);
-
-                            if (!ReadExact(decStream, ring[head], frameRgbBytes)) break;
-                            head = (head + 1) % windowLen;
-                            count = Math.Min(count + 1, windowLen);
-                            totalRead++;
-                        }
-
-                        // Drain remaining frames so output frame count matches input frame count exactly
-                        while (framesWritten < totalRead) {
-                            ct.ThrowIfCancellationRequested();
-                            EmitMedian(count);
+                            while (!eof && totalRead <= framesWritten + effectiveRadius) {
+                                ct.ThrowIfCancellationRequested();
+                                if (!ReadExact(decStream, spare, frameRgbBytes)) { eof = true; break; }
+                                int slot = (int)(totalRead % windowLen);
+                                (spare, ring[slot]) = (ring[slot], spare);
+                                totalRead++;
+                            }
+                            if (framesWritten >= totalRead) break;
+                            EmitMedian();
                         }
                     });
 
@@ -660,7 +654,7 @@ public static class VideoEraser {
         }
 
         string trimArgs = hasRange
-            ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+            ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
             : "";
 
         string decArgs = $"-v error -nostdin {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
@@ -772,7 +766,7 @@ public static class VideoEraser {
             var usual = encoders.Choose(stop);
             if (usual == H264Encoder.None) return VideoEraseOutcome.Fail(CutTexts.NoEncoder.Now);
             string trimArgs = hasRange
-                ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+                ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
                 : "";
             string vf = FilterText.Chain(FilterText.ForH264(outW, outH));
             string encArgs = H264.Arguments(usual, 80, outW, outH, fps);
@@ -834,19 +828,44 @@ public static class VideoEraser {
         return data.ToArray();
     }
 
-    static string BuildStripDecodeFilter(List<PixelBox> boxes, int stripH) {
+    // Try both orientations for mixed wide and tall boxes, retaining the unrotated layout on ties.
+    internal static (int Width, int Height, int[] Offsets, bool[] Turn) Strip(List<PixelBox> boxes) {
+        int height = boxes.Max(b => b.H);
+        long best = (long)height * boxes.Sum(b => b.W);
+        int minimum = boxes.Max(b => Math.Min(b.W, b.H));
+        foreach (int candidate in boxes.Select(b => b.H).Append(minimum).Distinct()) {
+            if (candidate < minimum) continue;
+            long pixels = (long)candidate * boxes.Sum(b => b.H > candidate ? b.H : b.W);
+            if (pixels < best) { height = candidate; best = pixels; }
+        }
+        int width = 0;
+        int[] offsets = new int[boxes.Count];
+        bool[] turn = new bool[boxes.Count];
+        for (int i = 0; i < boxes.Count; i++) {
+            var b = boxes[i];
+            offsets[i] = width;
+            turn[i] = b.H > height;
+            width = checked(width + (turn[i] ? b.H : b.W));
+        }
+        return (width, height, offsets, turn);
+    }
+
+    static string BuildStripDecodeFilter(List<PixelBox> boxes, int stripH, bool[] turn, double fps) {
+        string input = $"[0:v]fps={fps.ToString("0.########", Inv)}:start_time=0,";
+
         if (boxes.Count == 1) {
             var b = boxes[0];
-            return $"[0:v]crop={b.W}:{b.H}:{b.X}:{b.Y}[out]";
+            return $"{input}crop={b.W}:{b.H}:{b.X}:{b.Y}:exact=1[out]";
         }
         var sb = new StringBuilder();
-        sb.Append($"[0:v]split={boxes.Count}");
+        sb.Append($"{input}split={boxes.Count}");
         for (int i = 0; i < boxes.Count; i++) sb.Append($"[s{i}]");
         sb.Append(';');
         for (int i = 0; i < boxes.Count; i++) {
             var b = boxes[i];
-            sb.Append($"[s{i}]crop={b.W}:{b.H}:{b.X}:{b.Y}");
-            if (b.H < stripH) sb.Append($",pad={b.W}:{stripH}:0:0:black");
+            sb.Append($"[s{i}]crop={b.W}:{b.H}:{b.X}:{b.Y}:exact=1,format=rgb24");
+            if (turn[i]) sb.Append(",transpose=clock");
+            if ((turn[i] ? b.W : b.H) < stripH) sb.Append($",pad=iw:{stripH}:0:0:black");
             sb.Append($"[c{i}];");
         }
         for (int i = 0; i < boxes.Count; i++) sb.Append($"[c{i}]");
@@ -854,26 +873,28 @@ public static class VideoEraser {
         return sb.ToString();
     }
 
-    static string BuildStripOverlayFilter(List<PixelBox> boxes, int[] offsets, int outW, int outH) {
+    static string BuildStripOverlayFilter(List<PixelBox> boxes, int[] offsets, bool[] turn, int outW, int outH, double fps) {
+        string source = $"[0:v]fps={fps.ToString("0.########", Inv)}:start_time=0[base];";
         string h264Tail = FilterText.Chain(FilterText.ForH264(outW, outH));
         if (boxes.Count == 1) {
             var b = boxes[0];
-            return $"[0:v][1:v]overlay={b.X}:{b.Y}:shortest=1,{h264Tail}[vout]";
+            return $"{source}[base][1:v]overlay={b.X}:{b.Y}:format=rgb:shortest=1,{h264Tail}[vout]";
         }
         var sb = new StringBuilder();
-        sb.Append($"[1:v]split={boxes.Count}");
+        sb.Append($"{source}[1:v]split={boxes.Count}");
         for (int i = 0; i < boxes.Count; i++) sb.Append($"[p{i}]");
         sb.Append(';');
         for (int i = 0; i < boxes.Count; i++) {
             var b = boxes[i];
-            sb.Append($"[p{i}]crop={b.W}:{b.H}:{offsets[i]}:0[b{i}];");
+            if (turn[i]) sb.Append($"[p{i}]crop={b.H}:{b.W}:{offsets[i]}:0,transpose=cclock[b{i}];");
+            else sb.Append($"[p{i}]crop={b.W}:{b.H}:{offsets[i]}:0[b{i}];");
         }
-        string prev = "[0:v]";
+        string prev = "[base]";
         for (int i = 0; i < boxes.Count; i++) {
             var b = boxes[i];
             bool last = i == boxes.Count - 1;
             string next = last ? "[ov]" : $"[v{i}]";
-            sb.Append($"{prev}[b{i}]overlay={b.X}:{b.Y}{(last ? ":shortest=1" : "")}{next};");
+            sb.Append($"{prev}[b{i}]overlay={b.X}:{b.Y}:format=rgb{(last ? ":shortest=1" : "")}{next};");
             prev = next;
         }
         sb.Append($"[ov]{h264Tail}[vout]");

@@ -373,6 +373,28 @@ public static class AutoCoverAnalyzer {
         /// a face, only places that hold that face whole with the room above the head are looked at.</summary>
         public CropFraction Cut(Candidate c, double durationMs, CancellationToken stop) {
             int gw = c.GridW, gh = c.GridH;
+            // The rectangle: as large as fits, so it slides along one side only.
+            double fa = c.FrameAspect, cw = Math.Min(1, targetAspect / fa), ch = Math.Min(1, fa / targetAspect);
+            bool across = cw < 1;
+            int length = across ? gw : gh, rect = Math.Clamp((int)Math.Round((across ? cw : ch) * length), 1, length);
+            int last = length - rect;
+
+            // The face that has to stay whole: the main person's, else the best.
+            int lo = 0, hi = last;
+            if (MainFace(c) is { } face) {
+                double margin = mp.AutoHeadMargin;
+                double a0 = across ? face.X : Math.Max(0, face.Y - margin * face.H), a1 = across ? face.X + face.W : face.Y + face.H;
+                int need0 = (int)Math.Floor(Math.Clamp(a0, 0, 1) * length), need1 = (int)Math.Ceiling(Math.Clamp(a1, 0, 1) * length);
+                int from = Math.Max(0, need1 - rect), to = Math.Min(last, need0);
+                if (from <= to) { lo = from; hi = to; }
+                else { lo = hi = Math.Clamp((int)Math.Round((need0 + need1) / 2.0 - rect / 2.0), 0, last); }
+            }
+            CropFraction At(int position) {
+                double offset = last <= 0 ? 0 : position / (double)last * (across ? 1 - cw : 1 - ch);
+                return across ? new CropFraction(offset, 0, cw, 1) : new CropFraction(0, offset, 1, ch);
+            }
+            if (lo == hi) return At(lo);
+
             var s = new double[gw * gh];
             // F: 1 inside each face.
             if (mp.AutoSalFace > 0)
@@ -410,43 +432,25 @@ public static class AutoCoverAnalyzer {
                 if (most > 0) for (int i = 0; i < edge.Length; i++) s[i] += mp.AutoSalEdge * edge[i] / most;
             }
 
-            // The rectangle: as large as fits, so it slides along one side only.
-            double fa = c.FrameAspect, cw = Math.Min(1, targetAspect / fa), ch = Math.Min(1, fa / targetAspect);
-            bool across = cw < 1;
-            int length = across ? gw : gh, rect = Math.Clamp((int)Math.Round((across ? cw : ch) * length), 1, length);
-            int last = length - rect;
-
-            // Sums of s over the rectangle at each place, from the summed-area table.
-            var table = new double[(gw + 1) * (gh + 1)];
+            // The rectangle spans one entire axis. Preserve row-wise addition order
+            // but retain only the final row or column of the summed-area table.
+            var sums = new double[length + 1];
             for (int y = 0; y < gh; y++) {
                 double row = 0;
                 for (int x = 0; x < gw; x++) {
                     row += s[y * gw + x];
-                    table[(y + 1) * (gw + 1) + x + 1] = table[y * (gw + 1) + x + 1] + row;
+                    if (across) sums[x + 1] += row;
                 }
-            }
-            double Sum(int x0, int y0, int x1, int y1) =>
-                table[y1 * (gw + 1) + x1] - table[y0 * (gw + 1) + x1] - table[y1 * (gw + 1) + x0] + table[y0 * (gw + 1) + x0];
-
-            // The face that has to stay whole: the main person's, else the best.
-            int lo = 0, hi = last;
-            if (MainFace(c) is { } face) {
-                double margin = mp.AutoHeadMargin;
-                double a0 = across ? face.X : Math.Max(0, face.Y - margin * face.H), a1 = across ? face.X + face.W : face.Y + face.H;
-                int need0 = (int)Math.Floor(Math.Clamp(a0, 0, 1) * length), need1 = (int)Math.Ceiling(Math.Clamp(a1, 0, 1) * length);
-                int from = Math.Max(0, need1 - rect), to = Math.Min(last, need0);
-                if (from <= to) { lo = from; hi = to; }
-                else { lo = hi = Math.Clamp((int)Math.Round((need0 + need1) / 2.0 - rect / 2.0), 0, last); }
+                if (!across) sums[y + 1] = sums[y] + row;
             }
             int best = lo;
             double bestSum = double.MinValue, middle = last / 2.0;
             for (int at = lo; at <= hi; at++) {
-                double sum = across ? Sum(at, 0, at + rect, gh) : Sum(0, at, gw, at + rect);
+                double sum = sums[at + rect] - sums[at];
                 // Equal sums (a plain picture): the place nearer the middle.
                 if (sum > bestSum + 1e-9 || Math.Abs(sum - bestSum) <= 1e-9 && Math.Abs(at - middle) < Math.Abs(best - middle)) { best = at; bestSum = sum; }
             }
-            double offset = last <= 0 ? 0 : best / (double)last * (across ? 1 - cw : 1 - ch);
-            return across ? new CropFraction(offset, 0, cw, 1) : new CropFraction(0, offset, 1, ch);
+            return At(best);
         }
     }
 

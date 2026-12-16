@@ -50,15 +50,15 @@ public static class BackupTexts {
     // Backup step 1
     public static readonly LocalText BackupStep1Title = new("1단계 · 백업에 넣을 항목 확인", "Step 1 · Choose what to include");
     public static readonly LocalText ItemCoreName = new("썸네일 그림·태그·폴더 목록·설정 (필수)", "Thumbnail images, tags, folder list, and settings (required)");
-    public static readonly LocalText ItemCoreHint = new("기록 파일과 썸네일 그림(원본 크기 그림 포함)을 함께 묶어요.", "Includes the records database and thumbnail pictures (including full-size copies).");
+    public static readonly LocalText ItemCoreHint = new("재생 목록, 이어 보기 위치, 원본과 만든 파일의 연결도 저장합니다. 별도 사진으로 지정한 썸네일은 표시용 이미지만 저장하므로 복원 후 다시 편집하려면 원본 사진이 필요합니다.", "Includes playlists, playback positions and links to originals. For thumbnails made from separate pictures, only the display image is saved. Keep the original picture for later edits.");
     public static readonly LocalText ItemClipsName = new("움직이는 썸네일 영상 (clip)", "Moving thumbnail clips");
     public static readonly LocalText ItemClipsHint = new("끄면 백업 파일이 작아져요. 복원한 뒤 필요할 때 다시 만들 수 있어요.", "Turn off for a smaller backup. Clips can be made again later if needed.");
     public static readonly LocalText ItemFacesName = new("얼굴 분류 기록", "Face grouping records");
     public static readonly LocalText ItemFacesHint = new("얼굴을 찾고 묶어 둔 정보예요. 다른 사람에게 줄 백업이라면 끄는 것이 좋아요.", "Face scan and grouping data. Turn off if you plan to share this backup file.");
     public static readonly LocalText EstimatedTotal = new("예상 백업 크기 (압축 전)", "Estimated backup size (uncompressed)");
     public static readonly LocalText BackupExcludedNote = new(
-        "원본 사진·영상, 임시 캐시(tiles·cache), AI 모델, API 키와 ChatGPT 로그인 정보는 백업에 넣지 않아요.",
-        "Original photos and videos, temporary caches (tiles, cache), local AI models, API keys, and ChatGPT sign-in tokens are not included.");
+        "원본과 만든 파일 자체는 백업에 넣지 않아요. 앱에서만 자른 범위와 빈 곳 표시, JPG로 따로 저장한 이력, 작업 기록은 옮겨지지 않아요. 임시 파일, AI 모델, API 키와 ChatGPT 로그인 정보도 제외해요.",
+        "Originals and files you created are excluded. In-app trims, gap markers, separate JPG export history and job history don't transfer. Temporary files, AI models, API keys and ChatGPT sign-in details are also excluded.");
 
     // Backup step 2
     public static readonly LocalText BackupStep2Title = new("2단계 · 저장 위치 고르고 시작", "Step 2 · Choose where to save and start");

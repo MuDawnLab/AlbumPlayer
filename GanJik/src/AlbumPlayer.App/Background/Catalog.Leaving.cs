@@ -60,6 +60,7 @@ public sealed partial class Catalog {
             leaving = true;
         }
         if (last != null) LeaveWork = Task.Run(() => { lock (waitingGate) PutWaiting(last); });
+        AiHistory.StopAll();
         foreach (var entry in Line.Snapshot()) Jobs.Cancel(entry.Id);
     }
 

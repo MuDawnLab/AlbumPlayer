@@ -115,15 +115,18 @@ public sealed record CoverPlan {
         double w = crop.Width * sourceWidth, h = crop.Height * sourceHeight;
         int cutW = Math.Max(2, (int)Math.Round(w / 2) * 2), cutH = Math.Max(2, (int)Math.Round(h / 2) * 2);
         // The whole picture stays the whole picture (an odd side is not rounded away from it).
-        bool whole = Math.Abs(crop.X) < 1e-9 && Math.Abs(crop.Y) < 1e-9 && Math.Abs(crop.Width - 1) < 1e-9 && Math.Abs(crop.Height - 1) < 1e-9 && Math.Abs(turn % 360) < 0.0001;
-        if (whole) { cutW = sourceWidth; cutH = sourceHeight; }
+        turn = NormalTurn(turn);
+        var (wholeW, wholeH) = Math.Abs(turn) == 90 ? (sourceHeight, sourceWidth) : (sourceWidth, sourceHeight);
+        bool whole = turn % 90 == 0 && Math.Abs(w - wholeW) < 1e-6 && Math.Abs(h - wholeH) < 1e-6 &&
+            Math.Abs(crop.X + crop.Width / 2 - 0.5) < 1e-9 && Math.Abs(crop.Y + crop.Height / 2 - 0.5) < 1e-9;
+        if (whole) { cutW = wholeW; cutH = wholeH; }
         double mx = Math.Round((crop.X + crop.Width / 2) * sourceWidth), my = Math.Round((crop.Y + crop.Height / 2) * sourceHeight);
         if (whole) { mx = sourceWidth / 2.0; my = sourceHeight / 2.0; }
         double scale = Math.Min(1, longest / (double)Math.Max(cutW, cutH));
         int outW = Math.Max(1, (int)Math.Round(cutW * scale)), outH = Math.Max(1, (int)Math.Round(cutH * scale));
         return new CoverPlan {
             SourceWidth = sourceWidth, SourceHeight = sourceHeight, MiddleX = mx, MiddleY = my, CutWidth = cutW, CutHeight = cutH,
-            Turn = NormalTurn(turn), Width = outW, Height = outH,
+            Turn = turn, Width = outW, Height = outH,
         };
     }
 

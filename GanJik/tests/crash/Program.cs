@@ -98,6 +98,7 @@ static partial class Program {
                 break;
             }
             case "rename": engine.RenameFile(words[2], words[3]).GetAwaiter().GetResult(); break;
+            case "swap": engine.RenameFiles([(words[2], Path.GetFileName(words[3])), (words[3], Path.GetFileName(words[2]))]).GetAwaiter().GetResult(); break;
             case "renamefolder": engine.RenameFolder(words[2], words[3]).GetAwaiter().GetResult(); break;
             case "recycle": engine.Recycle([words[2]]).GetAwaiter().GetResult(); break;
             case "recover":

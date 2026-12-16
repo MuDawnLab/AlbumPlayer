@@ -34,9 +34,11 @@ public sealed record VideoUpscaleJobRequest {
 public sealed partial class Catalog {
     public Task<CutOutcome> EraseVideo(VideoEraseJobRequest request, Action<double>? told = null, Action<string>? why = null) {
         string title = VideoAiTexts.JobTitle.Format(PathText.NameOf(request.SourcePath));
-        var job = Jobs.Start(JobKind2.Make, title, doing: VideoAiTexts.JobDoing.Now);
+        if (AiHistory.Begin(request.SourcePath, AiOperation.VideoErase, title, VideoAiTexts.JobDoing.Now) is not { } job)
+            return Task.FromResult(CutOutcome.Not(CutTrouble.Failed, L.P("이미 편집 중인 영상입니다.", "This video is already being edited.")));
+        AiHistory.Details(job.Id, row => row with { Video = new(request.StartSec, request.EndSec, 0, default, null, request.Method, request.Boxes.ToArray()) });
         var (now, ready, _) = Follow(request.SourcePath, 0);
-        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready);
+        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready, external: request.Method == VideoEraseMethod.ExternalApi);
         if (entry != null) entry.Told = why;
         return Behind(job, async () => {
             if (entry == null) return CutOutcome.Not(CutTrouble.Failed, "no FFmpeg");
@@ -74,10 +76,13 @@ public sealed partial class Catalog {
             return CutOutcome.Not(CutTrouble.Unreadable);
 
         double totalMs = facts.DurationMs;
-        double startMs = request.StartSec is { } s ? Math.Clamp(s * 1000.0, 0, Math.Max(0, totalMs - 50)) : 0;
-        double endMs = request.EndSec is { } e ? Math.Clamp(e * 1000.0, startMs + 50, totalMs) : totalMs;
+        var inputStamp = AiSource.Read(source);
+        AiHistory.Details(job.Id, row => row with { Input = inputStamp });
+        var range = CutRules.VideoRangeSeconds(totalMs / 1000, request.StartSec, request.EndSec);
+        if (!range.Valid) return CutOutcome.Not(CutTrouble.Failed, VideoAiTexts.InvalidRange.Now);
+        double startMs = range.Start * 1000, endMs = range.End * 1000;
         bool hasRange = request.StartSec.HasValue || request.EndSec.HasValue;
-        double clipMs = Math.Max(50, endMs - startMs);
+        double clipMs = endMs - startMs;
 
         string wanted = NewFiles.FolderFor(source, AppState.Settings.Get(AppSettings.NewFilePlace), ViewerSetup.NewFilesFolder());
         string stem = NewFiles.StemFor(PathText.NameOf(source), hasRange ? startMs : null, VideoAiTexts.SuffixVideoErase.Now);
@@ -131,6 +136,7 @@ public sealed partial class Catalog {
             placed = true;
             CutJournal.Remove(CutJournalFile, temp);
 
+            if (AiSource.Read(named) is { } result) AiHistory.RecordedOutput(job.Id, result);
             _ = NoteMade(named, source, MadeHow.PartCut, startMs, endMs);
             return new CutOutcome(
                 named,
@@ -151,9 +157,11 @@ public sealed partial class Catalog {
     public Task<CutOutcome> UpscaleVideo(VideoUpscaleJobRequest request, Action<double>? told = null, Action<string>? why = null) {
         int scale = request.Scale >= 4 ? 4 : 2;
         string title = VideoUpscaleTexts.JobTitle.Format(PathText.NameOf(request.SourcePath), scale);
-        var job = Jobs.Start(JobKind2.Make, title, doing: VideoUpscaleTexts.JobDoing.Now);
+        if (AiHistory.Begin(request.SourcePath, AiOperation.VideoScale, title, VideoUpscaleTexts.JobDoing.Now) is not { } job)
+            return Task.FromResult(CutOutcome.Not(CutTrouble.Failed, L.P("이미 편집 중인 영상입니다.", "This video is already being edited.")));
+        AiHistory.Details(job.Id, row => row with { Video = new(request.StartSec, request.EndSec, scale, request.Model, request.Method, null, null) });
         var (now, ready, _) = Follow(request.SourcePath, 0);
-        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready);
+        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready, external: request.Method == VideoUpscaleMethod.ExternalApi);
         if (entry != null) entry.Told = why;
         return Behind(job, async () => {
             if (entry == null) return CutOutcome.Not(CutTrouble.Failed, "no FFmpeg");
@@ -192,10 +200,13 @@ public sealed partial class Catalog {
 
         int scale = request.Scale >= 4 ? 4 : 2;
         double totalMs = facts.DurationMs;
-        double startMs = request.StartSec is { } s ? Math.Clamp(s * 1000.0, 0, Math.Max(0, totalMs - 50)) : 0;
-        double endMs = request.EndSec is { } e ? Math.Clamp(e * 1000.0, startMs + 50, totalMs) : totalMs;
+        var inputStamp = AiSource.Read(source);
+        AiHistory.Details(job.Id, row => row with { Input = inputStamp });
+        var range = CutRules.VideoRangeSeconds(totalMs / 1000, request.StartSec, request.EndSec);
+        if (!range.Valid) return CutOutcome.Not(CutTrouble.Failed, VideoAiTexts.InvalidRange.Now);
+        double startMs = range.Start * 1000, endMs = range.End * 1000;
         bool hasRange = request.StartSec.HasValue || request.EndSec.HasValue;
-        double clipMs = Math.Max(50, endMs - startMs);
+        double clipMs = endMs - startMs;
 
         string wanted = NewFiles.FolderFor(source, AppState.Settings.Get(AppSettings.NewFilePlace), ViewerSetup.NewFilesFolder());
         string stem = NewFiles.StemFor(PathText.NameOf(source), hasRange ? startMs : null, VideoUpscaleTexts.SuffixVideoUpscale.Now);
@@ -247,6 +258,7 @@ public sealed partial class Catalog {
             placed = true;
             CutJournal.Remove(CutJournalFile, temp);
 
+            if (AiSource.Read(named) is { } result) AiHistory.RecordedOutput(job.Id, result);
             _ = NoteMade(named, source, MadeHow.PartCut, startMs, endMs);
             return new CutOutcome(
                 named,

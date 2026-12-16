@@ -5,9 +5,12 @@
 #   powershell -NoProfile -ExecutionPolicy Bypass -File tools\api.ps1 M InheritsTransform  # members whose name has it
 $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "dotnet-env.ps1")
+$albumGate = Enter-AlbumBuild
+try {
 $project = Join-Path $ganjikRoot "tools\apidump\apidump.csproj"
 $dll = Join-Path $ganjikRoot "tools\apidump\bin\Release\net10.0-windows10.0.19041.0\apidump.dll"
 if (-not (Test-Path -LiteralPath $dll)) {
-    & $dotnet build $project -c Release --nologo -v:q -consoleLoggerParameters:NoSummary | Out-Host
+    & $dotnet build $project -c Release --nologo -v:q -consoleLoggerParameters:NoSummary @serialBuild | Out-Host
 }
 & $dotnet $dll @args
+} finally { Exit-AlbumBuild $albumGate }

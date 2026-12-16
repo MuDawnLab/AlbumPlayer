@@ -737,6 +737,23 @@ public class TileSupplyTests {
     }
 
     [Fact]
+    public async Task Predicted_tiles_yield_to_both_visible_windows() {
+        using var temp = new TempFolder();
+        using var supply = Supply();
+        supply.MemoryLimit = 240_000;
+        var requests = Enumerable.Range(0, 6).Select(i => new TileWant {
+            Key = i.ToString(), Path = @"Z:\none\" + i, SavedFile = Jpeg(temp, i + ".jpg", 200, 150, i),
+            SavedIsFinal = true, Side = 200, InView = i == 0,
+        }).ToList();
+        supply.Want(this, requests);
+        var second = new object();
+        supply.Want(second, [requests[5] with { InView = true }]);
+        Assert.True(await Until(() => supply.IsHeld("0") && supply.IsHeld("5")));
+        supply.Want(second, [requests[3] with { InView = true }]);
+        Assert.True(await Until(() => supply.IsHeld("0") && supply.IsHeld("3")));
+    }
+
+    [Fact]
     public async Task Memory_is_limited_by_bytes_and_what_is_wanted_now_is_never_let_go() {
         using var temp = new TempFolder();
         var released = new List<FakeImage>();

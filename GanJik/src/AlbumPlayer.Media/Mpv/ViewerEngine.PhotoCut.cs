@@ -39,7 +39,7 @@ public sealed partial class ViewerEngine {
         photoNewFile = false;
         ShowWork();
         Note(PhotoCutTexts.Begun.Now);
-        PhotoCutAsked(new PhotoCutShot(item.Path, box));
+        PhotoCutAsked(new PhotoCutShot(item.Path, box, SeenForEdit));
     }
 
     // [Keep only this box as a new file] under a photo's box: the same checks as cutting the original.
@@ -56,7 +56,7 @@ public sealed partial class ViewerEngine {
         photoNewFile = true;
         ShowWork();
         Note(PhotoCutTexts.NewFileBegun.Now);
-        PhotoNewFileAsked(new PhotoCutShot(item.Path, box));
+        PhotoNewFileAsked(new PhotoCutShot(item.Path, box, SeenForEdit));
     }
 
     /// <summary>

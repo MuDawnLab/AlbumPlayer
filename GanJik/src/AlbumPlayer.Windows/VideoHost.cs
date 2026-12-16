@@ -76,7 +76,7 @@ public sealed unsafe partial class VideoHost : IDisposable {
         set {
             if (cursor == (int)value) return;
             cursor = (int)value;
-            // The shape on screen changes when the mouse next moves; nudging it here would need the screen thread.
+            if (Handle != 0) PostMessage(Handle, RefreshCursor, 0, 0);
         }
     }
 
@@ -139,6 +139,9 @@ public sealed unsafe partial class VideoHost : IDisposable {
         if (captured && Handle != 0) PostMessage(Handle, WM_DROPCAPTURE, 0, 0);
     }
 
+    const uint RefreshCursor = 0x8000 + 42;
+    [LibraryImport("user32.dll")] private static partial int GetCursorPos(out long point);
+    [LibraryImport("user32.dll")] private static partial nint WindowFromPoint(long point);
     const uint WM_DROPCAPTURE = 0x8000 + 41;   // WM_APP + 41
 
     /// <summary>For the checks: the left button goes down at a place of the area, as Windows would say it (screen thread).</summary>
@@ -203,6 +206,10 @@ public sealed unsafe partial class VideoHost : IDisposable {
                 return 0;
             case WM_CAPTURECHANGED:
                 if (captured && lParam != Handle) { captured = false; Send(HostMouse.CaptureLost, 0, 0); }
+                return 0;
+            case RefreshCursor:
+                if (GetCursorPos(out long point) != 0 && WindowFromPoint(point) == Handle)
+                    SetCursor(cursor == 0 ? 0 : LoadCursor(0, cursor));
                 return 0;
             case WM_SETCURSOR:
                 if ((lParam & 0xFFFF) != HTCLIENT) return null;

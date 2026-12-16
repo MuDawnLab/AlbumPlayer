@@ -18,17 +18,26 @@ public static class FolderTexts {
     public static readonly LocalText SearchScopeCurrentAbout = new("지금 보고 있는 폴더와 하위 폴더 안에서 찾아요.", "Search inside the current folder and its subfolders.");
     public static readonly LocalText SearchScopeAdded = new("추가한 폴더", "Added folders");
     public static readonly LocalText SearchScopeAddedMenu = new("추가한 폴더 전체", "All added folders");
-    public static readonly LocalText SearchScopeAddedShort = new("추가", "Added");
+    public static readonly LocalText SearchScopeAddedShort = new("등록 폴더", "Saved folders");
     public static readonly LocalText SearchScopeAddedAbout = new("[간직하기]에 추가한 모든 폴더의 기억된 목록에서 찾아요. 잠든 외장 하드는 깨우지 않아요.", "Search remembered lists of all folders added to Album Player without waking sleeping drives.");
     public static readonly LocalText SearchScopeWholePc = new("내 PC 전체", "Whole PC");
     public static readonly LocalText SearchScopeWholePcShort = new("PC", "PC");
-    public static readonly LocalText SearchScopeWholePcAbout = new("무료 파일 검색 프로그램(Everything)이 켜져 있으면 내 컴퓨터 전체의 사진·영상·폴더를 빠르게 찾아요. 꺼져 있으면 기억된 폴더에서 찾아요.", "Searches photos, videos, and folders across your whole PC via Everything (free file search tool) when running, or remembered folders otherwise.");
-    public static readonly LocalText WholePcFallbackNote = new("무료 파일 검색 프로그램(Everything)이 켜져 있지 않아 기억된 폴더에서만 찾았어요", "Everything (free file search tool) isn't running, so only remembered folders were searched");
+    public static readonly LocalText SearchRemembered = new("기억한 폴더만", "Remembered folders only");
+    public static readonly LocalText SearchRememberedShort = new("기억한 곳", "Remembered");
+    public static readonly LocalText SearchScopeWholePcAbout = new("Everything에 등록된 사진·영상·폴더 이름을 찾아요. 응답이 없으면 기억한 폴더에서만 찾아요. #으로 시작하는 태그도 기억한 목록에서 찾아요.", "Search names of photos, videos and folders indexed by Everything. If it doesn't respond, only remembered folders are searched. Tag searches starting with # also use remembered lists.");
+    public static readonly LocalText WholePcFallbackNote = new("Everything의 응답이 없어 기억한 폴더에서만 찾았어요", "Everything didn't respond. Only remembered folders were searched.");
     public static readonly LocalText WholePcSearching = new("내 PC 전체에서 찾는 중이에요…", "Searching whole PC…");
     public static readonly LocalText Format = new("형식", "Format");
     public static readonly LocalText FormatCount = new("형식 {0}", "{0} formats");
     public static readonly LocalText FormatTip = new("보여 줄 파일 형식 고르기", "Choose which file formats to show");
     public static readonly LocalText AllFormats = new("모든 형식", "All formats");
+    public static readonly LocalText WithSubtitles = new("자막 있는 파일", "With subtitles");
+    public static readonly LocalText NoSubtitles = new("자막 있는 영상이 없어요", "No videos with subtitles");
+    public static readonly LocalText CheckingTracks = new("영상 안의 자막 확인 중…", "Checking embedded subtitles…");
+    public static readonly LocalText ClearSubtitleFilter = new("자막 조건 풀기", "Clear subtitle filter");
+    public static readonly LocalText SubtitleOrderTip = new(
+        "여러 자막이 있으면 최근순은 가장 새 자막, 오래된순은 가장 오래된 자막을 기준으로 해요. 자막 파일의 만든 날짜를 알 수 없는 영상과 내장 자막만 있는 영상은 그 뒤에, 자막이 없는 파일은 맨 뒤에 보여요.",
+        "With multiple subtitle files, the most recent or earliest creation date counts, depending on the direction. Undated or embedded-only subtitles follow. Files without subtitles come last.");
     public static readonly LocalText Photos = new("사진", "Photos");
     public static readonly LocalText Videos = new("영상", "Videos");
     public static readonly LocalText NewWindowTip = new("새 창 (Ctrl+N)", "New window (Ctrl+N)");
@@ -58,21 +67,27 @@ public static class FolderTexts {
     public static readonly LocalText SortSize = new("크기", "Size");
     public static readonly LocalText SortType = new("종류", "Type");
     public static readonly LocalText SortCover = new("썸네일 만든 순서", "Order thumbnails were made");
+    public static readonly LocalText SortSubtitle = new("자막 만든 순서", "Subtitle creation date");
     public static readonly LocalText SortRelevance = new("관련도순", "Relevance");
+    public static readonly LocalText SortRecent = new("최근 본 순서", "Recently viewed");
     /// <summary>Which end comes first, in words that fit what is sorted by (the old app's DirectionName).</summary>
     public static LocalText Direction(SortKind kind, bool descending) => kind switch {
         SortKind.Modified => descending ? NewestFirst : OldestFirst,
         SortKind.Size => descending ? LargestFirst : SmallestFirst,
         SortKind.CoverOrder => descending ? LatestCoverFirst : FirstCoverFirst,
+        SortKind.SubtitleOrder => descending ? LatestSubtitleFirst : FirstSubtitleFirst,
         SortKind.Type => descending ? TypeBackward : TypeForward,
         SortKind.Relevance => descending ? RelevanceHigh : RelevanceLow,
+        SortKind.RecentlyViewed => descending ? ViewedLatest : ViewedEarliest,
         _ => descending ? NameBackward : NameForward,
     };
     static readonly LocalText NewestFirst = new("최신순", "Newest first"), OldestFirst = new("오래된순", "Oldest first"),
         LargestFirst = new("큰 것부터", "Largest first"), SmallestFirst = new("작은 것부터", "Smallest first"),
         LatestCoverFirst = new("최근에 만든 썸네일부터", "Latest thumbnail first"), FirstCoverFirst = new("먼저 만든 썸네일부터", "First thumbnail first"),
+        LatestSubtitleFirst = new("최근에 만든 자막부터", "Newest subtitles first"), FirstSubtitleFirst = new("오래전에 만든 자막부터", "Oldest subtitles first"),
         TypeForward = new("종류순", "Type A → Z"), TypeBackward = new("종류 역순", "Type Z → A"),
         RelevanceHigh = new("관련도 높은 순", "Most relevant"), RelevanceLow = new("관련도 낮은 순", "Least relevant"),
+        ViewedLatest = new("최근에 본 것부터", "Viewed most recently first"), ViewedEarliest = new("오래전에 본 것부터", "Viewed longest ago first"),
         NameForward = new("이름순", "A → Z"), NameBackward = new("이름 역순", "Z → A");
     public static readonly LocalText Shuffle = new("섞기", "Shuffle");
     public static readonly LocalText CoverSize = new("썸네일 크기", "Thumbnail size");
@@ -133,12 +148,12 @@ public static class FolderTexts {
     public static readonly LocalText DriveGoneBody = new("드라이브를 연결하면 바로 보여요.", "It shows as soon as the drive is connected.");
     public static readonly LocalText Problem = new("이 폴더를 읽지 못했어요", "This folder could not be read");
     public static readonly LocalText ProblemBody = new("무슨 일이 있었는지는 errors.txt에 적어 두었어요.", "What happened is written in errors.txt.");
-    public static readonly LocalText NoFoldersAdded = new("아직 [간직하기]에 추가한 폴더가 없어요", "No folder has been added to Album Player yet");
+    public static readonly LocalText NoFoldersAdded = new("사진과 영상을 모아 볼 폴더를 고르세요", "Choose a folder of photos and videos");
     public static readonly LocalText NoFoldersAddedBody = new(
-        "[간직하기]에 추가한 폴더는 하드가 잠들어 있어도 렉 없이 바로 열려요.",
-        "A folder added to Album Player opens at once with no lag, even while its drive is asleep.");
+        "고른 폴더는 [간직하기]에 추가됩니다. 파일은 원래 자리에 그대로 있습니다.",
+        "The folder will appear in Album Player. Your files stay where they are.");
     public static readonly LocalText NoFoldersUncovered = new("[간직하기]에 폴더를 추가하면 여기에 모여요", "Add a folder to Album Player and its files gather here");
-    public static readonly LocalText ChooseFolderToAdd = new("폴더 고르기", "Choose a folder");
+    public static readonly LocalText ChooseFolderToAdd = new("폴더 추가", "Add folder");
     public static readonly LocalText TurnOnRecent = new("최근 본 것 켜기", "Turn on Recently viewed");
     public static readonly LocalText ChooseSimilarFolders = new("찾을 폴더 고르기", "Choose folders to search");
     public static readonly LocalText ShowAllItems = new("전체 보기", "Show all");
@@ -149,8 +164,8 @@ public static class FolderTexts {
     public static readonly LocalText AddToGanJik = new("[간직하기]에 추가", "Add to Album Player");
     public static readonly LocalText RemoveFromGanJik = new("[간직하기]에서 제거", "Remove from Album Player");
     public static readonly LocalText AddHint = new(
-        "이 폴더를 [간직하기]에 추가하면 다음부터 렉 없이 바로 열려요",
-        "Add this folder to Album Player and from next time it opens at once, with no lag");
+        "[간직하기]에 추가하면 다음에 열 때 파일 목록을 먼저 볼 수 있어요",
+        "Add this folder to see the saved file list next time it opens");
     public static readonly LocalText Added = new("‘{0}’ 폴더를 [간직하기]에 추가했어요", "Added the folder ‘{0}’ to Album Player");
     public static readonly LocalText AddedBody = new(
         "안에 있는 폴더까지 이름을 한 번 읽어 둬요. 뒤에서 하니까 그냥 써도 돼요.",
@@ -174,7 +189,7 @@ public static class FolderTexts {
     public static readonly LocalText ShowHidden = new("숨긴 폴더 다시 표시 ({0})", "Show hidden folders again ({0})");
     public static readonly LocalText Pinned = new("고정한 폴더", "Pinned folders");
     public static readonly LocalText OneDrive = new("OneDrive", "OneDrive");
-    public static readonly LocalText ChooseFolder = new("폴더 고르기 (Ctrl+O)", "Choose a folder (Ctrl+O)");
+    public static readonly LocalText ChooseFolder = new("폴더 열기 (Ctrl+O)", "Open folder (Ctrl+O)");
 
     // The folders area
     public static readonly LocalText Folders = new("폴더 ({0:N0})", "Folders ({0:N0})");
@@ -255,8 +270,8 @@ public static class FolderTexts {
     public static readonly LocalText RangeComputer = new("컴퓨터 전체 · 폴더 {0:N0}개", "Whole computer · {0:N0} folders");
     public static readonly LocalText RangeComputerPlain = new("컴퓨터 전체", "Whole computer");
     public static readonly LocalText RangeNote = new(
-        "처음 찾는 동안 렉이 걸릴 수 있어요. 파일 이름만 읽어서, 파일 탐색기에서 드라이브를 검색할 때와 비슷한 정도예요. 백그라운드에서 하고, 모음 왼쪽 아래 버튼의 [멈추기]로 그만둘 수 있어요.",
-        "It can lag during the first look. Only file names are read, so it is about as much as searching a drive in File Explorer. It runs in the background, and [Stop] in the button at the bottom left of the collection ends it.");
+        "[컴퓨터 전체]를 고르면 설정에서 허용한 드라이브에서 썸네일이 없는 사진과 영상을 찾아요. Everything이 응답하지 않으면 폴더를 직접 훑어요. 이때 렉이 걸릴 수 있어요. [멈추기]로 중단할 수 있어요.",
+        "Whole computer looks for photos and videos without thumbnails on drives allowed in Settings. If Everything doesn't respond, the app scans folders directly. This may slow your PC. Select Stop to end the scan.");
     public static readonly LocalText RangeShort = new("범위", "Range");
     public static readonly LocalText Crawling = new("훑는 중이에요. 폴더 {0:N0}개를 봤고, 사진이 있는 폴더는 {1:N0}개예요.", "Looking. {0:N0} folders seen, {1:N0} of them with photos.");
     public static readonly LocalText CrawlDone = new("사진이 있는 폴더 {0:N0}개를 찾았어요.", "Found {0:N0} folders with photos.");

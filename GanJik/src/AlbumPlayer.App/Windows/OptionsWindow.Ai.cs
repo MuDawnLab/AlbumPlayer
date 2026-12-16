@@ -11,9 +11,9 @@ using AlbumPlayer.Windows;
 namespace AlbumPlayer.App.Windows;
 
 /// <summary>
-/// Settings chapter "AI 연결 (선택)" — staged 1→2→3→4 step UI:
+/// Settings chapters "AI 연결 (선택)" and "자막 만들기·번역" — staged 1→2→3→4 step UI:
 /// - General AI: Step 1 (Off / ChatGPT subscription / API key) → Step 2 (ChatGPT login OR API company chips) → Step 3 (Key/Model/Effort/Test + collapsible guides) + conditional Ask AI card
-/// - Subtitle Translation AI: Step 1 (Same / Dedicated) → Step 2 (Dedicated provider + Model/Effort/Test) → Step 3 (collapsible details, hidden when both off)
+/// - Subtitle Translation AI: Step 1 (provider chips, none chosen at first) → Step 2 (Key/Model/Effort/Test) → Step 3 (collapsible details, hidden when both off)
 /// - Subtitle Speech-to-Text (STT): Step 1 (Off / Deepgram / Groq / OpenAI / Custom) → Step 2 (Key/Model/Guide) → Step 3 (Language) → Step 4 (collapsible line splitting, all 2–4 hidden when Off)
 /// </summary>
 public sealed partial class OptionsWindow {
@@ -57,10 +57,11 @@ public sealed partial class OptionsWindow {
         provider is AppSettings.AiAnthropic or AppSettings.AiOpenAi or AppSettings.AiGemini
             or AppSettings.AiDeepSeek or AppSettings.AiGrok or AppSettings.AiOpenRouter or AppSettings.AiCustom;
 
-    void AddAi(Section ai) {
+    void AddAi(Section ai, Section subtitles) {
         var chat = ai.Child("ai.chat", PhotoAiTexts.TreeAiChat.Now);
         // 1. General AI (staged 1 -> 2 -> 3)
         chat.Add(new Part(GeneralAiSectionCard, () => [
+            AiTaskChatWindow.Label, T("대화 모델 비교", "Compare chat models"), "Ctrl+I",
             AiConnectTexts.Step1GeneralTitle.Now, AiConnectTexts.ModeOff.Now, AiConnectTexts.ModeChatGpt.Now, AiConnectTexts.ModeApiKey.Now,
             AiConnectTexts.Step2CompanyTitle.Now, AiConnectTexts.Step3ConnectTitle.Now, AiConnectTexts.ChatGptStepTitle.Now,
             AiConnectTexts.OfflineShortLine.Now, AiConnectTexts.ApiKeyLabel.Now, AiConnectTexts.SaveKey.Now, AiConnectTexts.ClearKey.Now,
@@ -71,21 +72,24 @@ public sealed partial class OptionsWindow {
         ]));
 
         // 2. Quick direct-ask card (only visible when General AI is connected)
-        chat.Add(new Part(ConditionalAskAiCard, () => [
+        var askPart = new Part(ConditionalAskAiCard, () => [
             AskAiTexts.Ask.Now, AskAiTexts.AboutConnected.Now, AiConnectTexts.DirectTitle.Now, AiConnectTexts.DirectAsk.Now,
+        ]);
+        chat.Add(askPart);
+        chat.More(askPart);
+
+        // 3. What one press of [Generate subtitles] does, first in the subtitles chapter
+        subtitles.Child("ai.make", AiConnectTexts.MakeChapter.Now).Add(new Part(SubtitleMakeSectionCard, () => [
+            AppSettings.SubStart.Title.Now, .. AppSettings.SubStart.Choices.Select(c => c.Label.Now),
+            AppSettings.SubAfterMake.Title.Now, AppSettings.SubKeepOriginal.Title.Now, AppSettings.SttFirstPieceMinutes.Title.Now,
+            AppSettings.SttPieceMinutes.Title.Now, AppSettings.SubAtOnce.Title.Now, AppSettings.SubPieceMode.Title.Now,
+            AppSettings.SubOpeningSeconds.Title.Now, AppSettings.SubReview.Title.Now, "초벌", "교정", "문맥", "추가 요금", "첫 대사",
+            AiConnectTexts.MakeFoldOpen.Now, AiConnectTexts.SttChooseButton.Now,
+            "AI 사용 안내", "AI guide", "자막 만들기", "자막 파일 이름", "원문 자막", "동시에", "SRT",
         ]));
 
-        // 3. Dedicated AI for subtitle translation (staged 1 -> 2 -> 3)
-        chat.Add(new Part(SubtitleAiSectionCard, () => [
-            AiConnectTexts.SubStep1Title.Now, AiConnectTexts.SubModeSame.Now, AiConnectTexts.SubModeDedicated.Now,
-            AiConnectTexts.SubStep2Title.Now, AiConnectTexts.SubStep3FoldOpen.Now,
-            AppSettings.SubAiProvider.Title.Now, AppSettings.SubAiModel.Title.Now, AppSettings.SubAiEndpoint.Title.Now,
-            AppSettings.SubPreScan.Title.Now, AppSettings.SubChunkLines.Title.Now,
-            "자막 번역", "ChatGPT", "DeepSeek", "Claude", "OpenAI", "Gemini", "Grok", "OpenRouter",
-        ]));
-
-        // 4. Subtitle Speech-to-Text (STT) (staged 1 -> 2 -> 3 -> 4; 2–4 hidden when Off)
-        var stt = ai.Child("ai.stt", PhotoAiTexts.TreeAiStt.Now);
+        // 4. Making subtitles from speech (STT) (staged 1 -> 2 -> 3 -> 4; 2–4 hidden when Off), in the subtitles chapter
+        var stt = subtitles.Child("ai.stt", PhotoAiTexts.TreeAiStt.Now);
         stt.Add(new Part(SttSectionCard, () => [
             AiConnectTexts.SttStep1Title.Now, AiConnectTexts.SttModeOff.Now, AiConnectTexts.SttStep2Title.Now,
             AiConnectTexts.SttStep3Title.Now, AiConnectTexts.SttStep4FoldOpen.Now,
@@ -93,10 +97,20 @@ public sealed partial class OptionsWindow {
             AiConnectTexts.SttDeepgramGuideTitle.Now, AiConnectTexts.SttGuideTitle.Now,
             AppSettings.SttProvider.Title.Now, AppSettings.SttLanguage.Title.Now,
             AppSettings.SttMaxChars.Title.Now, AppSettings.SttMaxSeconds.Title.Now, AppSettings.SttPauseSeconds.Title.Now,
-            "Deepgram", "nova-3", "nova-2", "Groq", "Whisper", "STT", "gsk_", "whisper.cpp", "SRT", "자막 만들기",
+            "Deepgram", "nova-3", "nova-2", "Groq", "Whisper", "STT", "gsk_", "whisper.cpp", "SRT", "자막 만들기", "음성 인식",
         ]));
 
-        // 5. Local AI models & optional photo/video AI editing API
+        // 5. The AI for subtitle translation, chosen apart from the general AI (staged 1 -> 2 -> 3), beside making subtitles
+        var translate = subtitles.Child("ai.subtitle", PhotoAiTexts.TreeSubTranslate.Now);
+        translate.Add(new Part(SubtitleAiSectionCard, () => [
+            AiConnectTexts.SubStep1Title.Now, AiConnectTexts.SubNotChosen.Now, AiConnectTexts.SubNoneYet.Now,
+            AiConnectTexts.SubStep2Title.Now, AiConnectTexts.SubStep3FoldOpen.Now,
+            AppSettings.SubAiProvider.Title.Now, AppSettings.SubAiModel.Title.Now, AppSettings.SubAiEndpoint.Title.Now,
+            AppSettings.SubPreScan.Title.Now, AppSettings.SubChunkLines.Title.Now,
+            "자막 번역", "번역", "ChatGPT", "DeepSeek", "Claude", "OpenAI", "Gemini", "Grok", "OpenRouter",
+        ]));
+
+        // 6. Local AI models & optional photo/video AI editing API
         var media = ai.Child("ai.media", PhotoAiTexts.TreeAiMedia.Now);
         media.Add(new Part(PhotoAiEditSectionCard, () => [
             PhotoAiTexts.SectionTitle.Now, PhotoAiTexts.ReadySummaryTitle.Now, PhotoAiTexts.HowToTitle.Now, PhotoAiTexts.CompareTitle.Now,
@@ -121,33 +135,49 @@ public sealed partial class OptionsWindow {
         return btn;
     }
 
-    static (Button ToggleBtn, Border Body) MakeCollapsible(string openLabel, string closeLabel, Control content) {
-        bool expanded = false;
+    static (Button ToggleBtn, Border Body) MakeCollapsible(string openLabel, string closeLabel, Control content, params Setting[] controls) {
+        string description = openLabel;
+        bool advanced = controls.Length > 0;
+        if (advanced) {
+            string title = T("세부 조정", "Details");
+            openLabel = "▸   " + title;
+            closeLabel = "▾   " + title;
+        }
         var body = new Border {
             IsVisible = false,
             Margin = new Thickness(0, 6, 0, 0),
             Child = content,
         };
         Button? toggle = null;
-        toggle = Press(openLabel, () => {
-            expanded = !expanded;
-            body.IsVisible = expanded;
-            toggle!.Content = expanded ? closeLabel : openLabel;
-        });
+        void Reveal(bool show) {
+            body.IsVisible = show;
+            toggle!.Content = show ? closeLabel : openLabel;
+        }
+        toggle = Press(openLabel, () => Reveal(!body.IsVisible));
+        if (advanced) {
+            ToolTip.SetTip(toggle, description);
+            toggle.Classes.Remove("plain");
+            toggle.Classes.Add("flat");
+            body.Tag = (Action)(() => Reveal(true));
+            if (marking is { } query && (query.In(openLabel) || query.In(description) || controls.Any(s => WordsOf(s).Any(query.In) || s.Of.Any(d => query.In(d.Title.Now))))) Reveal(true);
+        }
         return (toggle, body);
     }
 
     Control BuildEffortRow(ChoiceSetting effortSetting, Page on) {
         var panel = new StackPanel { Spacing = 4 };
         panel.Children.Add(Words(AiConnectTexts.EffortLabel.Now, 13, bold: true));
-        panel.Children.Add(Words(AiConnectTexts.EffortHint.Now, 12, subtle: true));
+        var hint = Words("", 12, subtle: true);
+        panel.Children.Add(hint);
         var row = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
+        bool deep = false;
         var btns = new List<(string Id, Button Btn)>();
-        foreach (var (id, label) in EffortChoices) {
+        foreach (var (id, label) in EffortChoices.Append((AppSettings.EffortMax, new LocalText("가장 높게", "Max")))) {
             string chosen = id;
             var b = MakeChipButton(label.Now, () => {
-                if (AppState.Settings.Get(effortSetting) != chosen) {
-                    AppState.Change(effortSetting, chosen);
+                string value = chosen == "auto" && deep ? "off" : chosen;
+                if (AppState.Settings.Get(effortSetting) != value) {
+                    AppState.Change(effortSetting, value);
                     AiConnectionNotice.Raise();
                 }
             });
@@ -158,8 +188,26 @@ public sealed partial class OptionsWindow {
 
         void Sync() {
             string cur = AppState.Settings.Get(effortSetting);
-            foreach (var (id, b) in btns)
-                b.Classes.Set("chosen", string.Equals(cur, id, StringComparison.OrdinalIgnoreCase));
+            bool sub = effortSetting == AppSettings.SubAiEffort;
+            var settings = AppState.Settings;
+            string provider = settings.Get(sub ? AppSettings.SubAiProvider : AppSettings.AiProvider);
+            string model = settings.Get(sub ? AppSettings.SubAiModel : AppSettings.AiModel);
+            string version = AiConnectTexts.ModelVersion(provider, model);
+            deep = version.Length > 0;
+            string selected = deep ? cur switch {
+                "medium" or "xhigh" => "high", "auto" when model.Contains("reasoner", StringComparison.OrdinalIgnoreCase) => "high",
+                "off" => "auto", _ => cur
+            } : cur is "off" or "max" ? "auto" : cur;
+            hint.Text = (deep ? version + "\n" : "") + (deep && cur is "medium" or "xhigh"
+                ? L.P("전에 고른 ‘보통’은 이 모델에서 ‘높게’로 적용됩니다. ", "This model treats the saved Medium setting as High. ") : "") +
+                (sub ? T("생각하기를 켜면 첫 자막이 늦게 나오고 요금이 늘 수 있습니다.", "Thinking may delay the first subtitle and cost more.") : AiConnectTexts.EffortHint.Now);
+            foreach (var (id, b) in btns) {
+                b.IsVisible = id != (deep ? "medium" : "max");
+                if (id == "auto") b.Content = deep ? T("끄기", "Off") : AiConnectTexts.EffortAutoLabel.Now;
+                if (id == "low") b.Content = T("낮게", "Low");
+                if (id == "high") b.Content = T("높게", "High");
+                b.Classes.Set("chosen", selected == id);
+            }
         }
         Sync();
         on.Updates.Add(Sync);
@@ -183,6 +231,13 @@ public sealed partial class OptionsWindow {
 
     Control GeneralAiSectionCard(Page on) {
         var root = new StackPanel { Spacing = 10, Tag = AppSettings.AiProvider.Key };
+        var chatButton = Press(AiTaskChatWindow.Label + "   Ctrl+I", () => {
+            if (AppState.Catalog is { } catalog) new AiTaskChatWindow(catalog, []).Show();
+        });
+        chatButton.IsEnabled = AppState.Catalog != null;
+        root.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = {
+            chatButton, AiHelp.Guide(() => AiHelp.Topic.Chat, T("대화 모델 비교", "Compare chat models"))
+        } });
         string lastApiProvider = IsApiKeyProvider(AppState.Settings.Get(AppSettings.AiProvider))
             ? AppState.Settings.Get(AppSettings.AiProvider)
             : AppSettings.AiAnthropic;
@@ -194,8 +249,8 @@ public sealed partial class OptionsWindow {
         step1Stack.Children.Add(Heading(AiConnectTexts.Step1GeneralTitle.Now));
         step1Stack.Children.Add(Words(AiConnectTexts.OfflineShortLine.Now, 13, subtle: true));
         step1Stack.Children.Add(Words(
-            T("어디서 쓰나요? 이 설정 창의 AI 질문 · 자막 탐색기 상단 [AI 번역·다듬기] · 뷰어창 오른쪽 클릭 [AI로 렉 원인 진단]에서 바로 실행할 수 있어요.",
-              "Where to use it? Right here in AI Ask, in the Subtitle Explorer toolbar [AI translate/polish], or via right-click in the viewer [Diagnose lag with AI]."),
+            T("설정에서 AI에게 질문하거나 자막 탐색기에서 [AI 번역·다듬기]를 사용할 수 있습니다.",
+              "Ask a question in Settings or use [AI translate/polish] in Subtitle Explorer."),
             12.5, subtle: true));
 
         var btnOff = MakeChipButton(AiConnectTexts.ModeOff.Now, () => {
@@ -325,7 +380,6 @@ public sealed partial class OptionsWindow {
             isReadyForModels: () => ChatGptOAuth.IsPlanReady(AppState.Paths),
             noKeyHint: AiConnectTexts.ChatGptAutoLoadHint,
             showDefaultButton: false,
-            autoSelectFirstIfEmpty: true,
             loadButtonLabel: AiConnectTexts.ChatGptLoadModels,
             comboFirst: true);
 
@@ -562,14 +616,13 @@ public sealed partial class OptionsWindow {
         var modelPicker = BuildModelPicker(
             modelSetting,
             () => AppState.Settings.Get(providerSetting),
-            defaultModelFor: null,
+            defaultModelFor: AppSettings.DefaultAiModelFor,
             _ => [],
             FlushKeyAndEndpoint,
             ct => AiClient.ListModelsAsync(getConfig(), ct),
             isReadyForModels: isReady,
             noKeyHint: AiConnectTexts.ModelsAutoLoadHint,
             showDefaultButton: false,
-            autoSelectFirstIfEmpty: true,
             comboFirst: true);
 
         var saveBtn = Press(AiConnectTexts.SaveKey.Now, () => {
@@ -748,11 +801,11 @@ public sealed partial class OptionsWindow {
             Buttons = [(T("Google AI Studio 열기", "Open Google AI Studio"), () => _ = Feedback.Open("https://aistudio.google.com/apikey"))],
         });
         var deepSeekCard = Draw(new Card {
-            Title = T("DeepSeek API 키 발급 (3단계 · 자막 번역 가성비 추천)", "Get a DeepSeek API key (3 steps · great value for subtitles)"),
+            Title = T("DeepSeek 연결과 잔액 확인", "Connect DeepSeek and check credit"),
             Steps = [
-                T("아래 [[DeepSeek 플랫폼 열기]]를 눌러 로그인해요.", "Click [[Open DeepSeek Platform]] below and sign in."),
-                T("[[Create new API key]]를 눌러 새 키를 만들고 복사해요.", "Click [[Create new API key]] and copy the key."),
-                T("위 ‘API 키’ 칸에 붙여 넣고 [[키 저장]] → [[연결 시험]]을 누르면 끝이에요.", "Paste the key into the API key box above and click [[Save key]] → [[Test connection]]."),
+                T("[[DeepSeek 플랫폼 열기]]에서 가입하거나 로그인하세요. API 잔액이 부족하면 Top up에서 충전할 금액을 확인하세요.", "Use [[Open DeepSeek Platform]] to sign up or sign in. If API credit is low, review the amount under Top up."),
+                T("API keys에서 키를 만들고 복사하세요. 앱으로 돌아와 ‘API 키’ 칸에 붙여 넣고 [[키 저장]]을 누르세요.", "Create and copy a key under API keys. Return here, paste it into the API key field and click [[Save key]]."),
+                T("[[연결 시험]]은 짧은 글을 보내므로 요금이 들 수 있습니다. 401이 뜨면 키를, 402가 뜨면 잔액을 확인하세요.", "[[Test connection]] sends a short message and may incur a charge. For 401 check the key. For 402 check the balance."),
             ],
             Buttons = [(T("DeepSeek 플랫폼 열기", "Open DeepSeek Platform"), () => _ = Feedback.Open("https://platform.deepseek.com/api_keys"))],
         });
@@ -798,55 +851,120 @@ public sealed partial class OptionsWindow {
 
     // ───────── Subtitle Translation AI (Staged 1 -> 2 -> 3) ─────────
 
+    // ───────── What one press of [Generate subtitles] does ─────────
+
+    Control SubtitleMakeSectionCard(Page on) {
+        var root = new StackPanel { Spacing = 10, Tag = AppSettings.SubAfterMake.Key };
+        var sttLang = Of(AppSettings.SttLanguage, T("영상에서 말하는 언어", "Spoken language"), 3,
+            T("영상 속 언어를 자동으로 알아맞혀요.", "Automatically detects the spoken language."),
+            T("한국어 영상일 때 인식 정확도를 높여요.", "Improves accuracy for Korean speech."),
+            T("영어 영상일 때 인식 정확도를 높여요.", "Improves accuracy for English speech."),
+            T("일본어 영상일 때 인식 정확도를 높여요.", "Improves accuracy for Japanese speech."),
+            T("중국어 영상일 때 인식 정확도를 높여요.", "Improves accuracy for Chinese speech."));
+        sttLang.Gist = T("대부분은 ‘자동 감지’로 충분해요. 언어가 섞여 있거나 오인식이 잦으면 직접 골라 주세요.", "Auto detect works for most videos; pick a language if speech is misdetected.");
+        root.Children.Add(DrawSetting(sttLang, on));
+        var services = new WrapPanel { ItemSpacing = 8, LineSpacing = 6 };
+        var speech = Press("", () => Go("ai.stt", AppSettings.SttProvider.Key));
+        var translate = Press("", () => Go("ai.subtitle", AppSettings.SubAiProvider.Key));
+        services.Children.Add(speech);
+        services.Children.Add(translate);
+        void Services() {
+            var set = AppState.Settings;
+            var provider = set.Get(AppSettings.SttProvider);
+            speech.Content = T("음성 인식 · ", "Speech · ") + (provider == AppSettings.SttOff ? T("선택하기", "Choose") :
+                AlbumPlayer.App.Viewer.SubtitleGenDialog.Providers.First(p => p.Id == provider).Label.Now);
+            var ai = set.Get(AppSettings.SubAiProvider);
+            bool general = ai == AppSettings.SubAiNone;
+            if (general) ai = set.Get(AppSettings.AiProvider);
+            string model = set.Get(general ? AppSettings.AiModel : AppSettings.SubAiModel);
+            if (string.IsNullOrWhiteSpace(model)) model = AppSettings.DefaultAiModelFor(ai);
+            string version = AiConnectTexts.ModelVersion(ai, model);
+            translate.Content = T("번역 모델 · ", "Translator · ") + (ai == AppSettings.AiOff ? T("선택하기", "Choose") :
+                version.Length > 0 ? version[(version.IndexOf(':') + 1)..].Trim() : model.Length == 0 ? AiClient.ProviderShortName(ai) : model);
+        }
+        Services();
+        on.Updates.Add(Services);
+        root.Children.Add(services);
+        var start = Of(AppSettings.SubStart, AppSettings.SubStart.Title.Now, 2,
+            T("지금 보는 부분을 먼저 만들고 영상 끝까지 간 뒤 앞부분도 채워요.", "Start where you are watching, then fill in the beginning after reaching the end."),
+            T("영상 앞부분부터 차례로 만들어요.", "Make subtitles in order from the start."));
+        start.Gist = AppSettings.SubStart.Description!.Now;
+        root.Children.Add(DrawSetting(start, on));
+
+        var after = Of(AppSettings.SubAfterMake, AppSettings.SubAfterMake.Title.Now, 2,
+            T("앱 화면이 한국어면 한국어로, 다른 언어면 영어로 번역해요.", "Korean when the app is in Korean, English otherwise."),
+            T("어떤 영상이든 한국어 자막으로 만들어요.", "Korean subtitles for any video."),
+            T("어떤 영상이든 영어 자막으로 만들어요.", "English subtitles for any video."),
+            T("영상에서 말하는 언어 그대로 자막만 만들어요.", "Subtitles in the language spoken, as they are."));
+        after.Gist = T("영상의 말이 이미 그 언어면 번역하지 않아요. 이번에만 다르게 하려면 [자막 옵션 선택…]을 눌러요.", "Nothing is translated when the video is already in that language. To do it differently just once, press [Subtitle options…].");
+        root.Children.Add(DrawSetting(after, on));
+
+        var keep = OnOff(AppSettings.SubKeepOriginal, AppSettings.SubKeepOriginal.Title.Now,
+            T("‘영상이름.srt’(번역) 옆에 ‘영상이름 (jap).srt’처럼 원문도 남겨요.", "Keeps the original, such as ‘video name (jap).srt’, beside ‘video name.srt’ (the translation)."),
+            T("번역이 끝나면 ‘영상이름.srt’ 하나만 남아요. 번역을 다 하지 못했으면 원문도 남겨요.", "Only ‘video name.srt’ is left once the translation is done. If it could not be finished, the original is kept too."));
+        keep.Gist = T("직접 넣은 ‘영상이름.srt’가 있으면 덮어쓰지 않고 ‘영상이름 (kor).srt’로 따로 저장해요.", "If ‘video name.srt’ is a file of your own, it is never overwritten: the new one is saved as ‘video name (kor).srt’.");
+        var more = new StackPanel { Spacing = 8 };
+        more.Children.Add(DrawSetting(keep, on));
+
+        var review = OnOff(AppSettings.SubReview, AppSettings.SubReview.Title.Now,
+            T("끝까지 번역한 뒤 인물과 호칭, 말투를 확인하고 오역이나 끊긴 문장이 있으면 고칩니다.", "After translation, check names, forms of address and tone and fix mistranslations or broken sentences."),
+            T("초벌 번역까지 저장하고 마칩니다.", "Finish after saving the draft."));
+        review.Gist = AppSettings.SubReview.Description!.Now;
+        more.Children.Add(DrawSetting(review, on));
+        var mode = Of(AppSettings.SubPieceMode, AppSettings.SubPieceMode.Title.Now, 3,
+            T("재생과 번역 속도에 맞춰 길이를 정합니다.", "Adjust clip length to playback and translation speed."),
+            T("처음에는 짧게 듣고 자막이 충분히 앞서면 더 길게 듣습니다.", "Start short and increase the clip length when subtitles are ahead."),
+            T("아래에서 정한 분량대로 듣습니다.", "Use the minute values below."));
+        mode.Gist = AppSettings.SubPieceMode.Description!.Now;
+        var opening = Number(AppSettings.SubOpeningSeconds, AppSettings.SubOpeningSeconds.Title.Now, [5, 10, 15, 30], 4, AppSettings.SubOpeningSeconds.Unit!.Now, Seconds);
+        opening.Gist = AppSettings.SubOpeningSeconds.Description!.Now;
+        var first = Number(AppSettings.SttFirstPieceMinutes, AppSettings.SttFirstPieceMinutes.Title.Now, [5, 10, 15, 20], 4, AppSettings.SttFirstPieceMinutes.Unit!.Now, v => L.PF("{0}분", "{0} min", Plain(v)));
+        first.Gist = AppSettings.SttFirstPieceMinutes.Description!.Now;
+        var next = Number(AppSettings.SttPieceMinutes, AppSettings.SttPieceMinutes.Title.Now, [10, 15, 20, 30], 4, AppSettings.SttPieceMinutes.Unit!.Now, v => L.PF("{0}분", "{0} min", Plain(v)));
+        next.Gist = AppSettings.SttPieceMinutes.Description!.Now;
+        var many = Number(AppSettings.SubAtOnce, AppSettings.SubAtOnce.Title.Now, [1, 2, 3, 5], 4, AppSettings.SubAtOnce.Unit!.Now, v => L.PF("{0}편", "{0}", Plain(v)));
+        many.Gist = AppSettings.SubAtOnce.Description!.Now;
+        more.Children.Add(DrawSetting(mode, on));
+        var automatic = DrawSetting(opening, on);
+        var manual = new StackPanel { Spacing = 8, Children = { DrawSetting(first, on), DrawSetting(next, on) } };
+        more.Children.Add(automatic);
+        more.Children.Add(manual);
+        void ShowLengths() {
+            automatic.IsVisible = AppState.Settings.AdaptiveSubtitles;
+            manual.IsVisible = !automatic.IsVisible;
+        }
+        ShowLengths();
+        on.Updates.Add(ShowLengths);
+        more.Children.Add(DrawSetting(many, on));
+        var (toggle, body) = MakeCollapsible(AiConnectTexts.MakeFoldOpen.Now, AiConnectTexts.MakeFoldClose.Now, more, keep, review, mode, opening, first, next, many);
+        root.Children.Add(new StackPanel { Spacing = 2, Children = { new WrapPanel { Children = { toggle } }, body } });
+        root.Children.Add(AiHelp.Guide(() => AiHelp.Topic.Both));
+        return root;
+    }
+
     Control SubtitleAiSectionCard(Page on) {
         var root = new StackPanel { Spacing = 10, Tag = AppSettings.SubAiProvider.Key };
-        string lastSubDedicated = AppState.Settings.Get(AppSettings.SubAiProvider) is var initSub
-            && initSub != AppSettings.SubAiSame && initSub != AppSettings.AiOff
-            ? initSub
-            : AppSettings.AiDeepSeek;
-
-        // Step 1: Same as general AI (default) / Dedicated AI
+        root.Children.Add(AiHelp.Guide(() => AiHelp.Topic.Translate));
+        // Step 1: which AI translates subtitles. None is chosen at first (not "the same as the general AI": a translation AI
+        // such as DeepSeek is rarely the one used for questions); until one is, a connected general AI translates and says so.
         var step1Box = Box(false);
         var step1Stack = new StackPanel { Spacing = 8 };
         step1Box.Child = step1Stack;
         step1Stack.Children.Add(Heading(AiConnectTexts.SubStep1Title.Now));
         step1Stack.Children.Add(Words(
-            T("일반 AI(질문·렉 진단)와 다르게 자막 번역만 DeepSeek·ChatGPT 등 다른 모델로 따로 고를 수 있어요.",
-              "You can keep general AI for helpers while picking a separate provider or model just for subtitle translation."),
+            T("기본 AI(질문·요약)와 따로, 자막 번역에만 쓸 AI를 골라요. 번역에는 DeepSeek처럼 값이 싼 AI를 많이 써요.",
+              "Choose the AI used only for subtitle translation, apart from the general AI (questions and summaries). Low-cost AIs such as DeepSeek are often used for translation."),
             13, subtle: true));
         step1Stack.Children.Add(Words(
             T("자막 탐색기 상단 [AI 번역·다듬기]에서 실행해요.",
               "Run this from [AI translate/polish] in the Subtitle Explorer toolbar."),
             12.5, subtle: true));
 
-        var btnSame = MakeChipButton(AiConnectTexts.SubModeSame.Now, () => {
-            if (AppState.Settings.Get(AppSettings.SubAiProvider) != AppSettings.SubAiSame) {
-                AppState.Change(AppSettings.SubAiProvider, AppSettings.SubAiSame);
-                AiConnectionNotice.Raise();
-            }
-        }, prominent: true);
-        var btnDedicated = MakeChipButton(AiConnectTexts.SubModeDedicated.Now, () => {
-            string cur = AppState.Settings.Get(AppSettings.SubAiProvider);
-            if (cur == AppSettings.SubAiSame || cur == AppSettings.AiOff) {
-                AppState.Change(AppSettings.SubAiProvider, lastSubDedicated);
-                AiConnectionNotice.Raise();
-            }
-        }, prominent: true);
-        step1Stack.Children.Add(new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = { btnSame, btnDedicated } });
-        root.Children.Add(step1Box);
-
-        // Step 2: Dedicated provider picker + config (only shown when Dedicated)
-        var step2Panel = new StackPanel { Spacing = 10 };
-        var step2ChipBox = Box(false);
-        var step2ChipStack = new StackPanel { Spacing = 8 };
-        step2ChipBox.Child = step2ChipStack;
-        step2ChipStack.Children.Add(Heading(AiConnectTexts.SubStep2Title.Now));
         var subCompanyRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
         var subCompanyBtns = new List<(string Id, Button Btn)>();
-        foreach (var (id, label) in SubDedicatedChips) {
+        foreach (var (id, label) in SubDedicatedChips.Append((AppSettings.SubAiNone, AiConnectTexts.SubNotChosen))) {
             string chosen = id;
             var chip = MakeChipButton(label.Now, () => {
-                lastSubDedicated = chosen;
                 if (AppState.Settings.Get(AppSettings.SubAiProvider) != chosen) {
                     AppState.Change(AppSettings.SubAiProvider, chosen);
                     AiConnectionNotice.Raise();
@@ -855,8 +973,16 @@ public sealed partial class OptionsWindow {
             subCompanyBtns.Add((id, chip));
             subCompanyRow.Children.Add(chip);
         }
-        step2ChipStack.Children.Add(subCompanyRow);
-        step2Panel.Children.Add(step2ChipBox);
+        step1Stack.Children.Add(subCompanyRow);
+        var noneLine = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 12.5, Margin = new Thickness(0, 2, 0, 0) };
+        step1Stack.Children.Add(noneLine);
+        root.Children.Add(step1Box);
+
+        // Step 2: connecting the chosen AI (key, model, test). Shown once one is chosen.
+        var step2Panel = new StackPanel { Spacing = 10 };
+        var step2Heading = Box(false);
+        step2Heading.Child = Heading(AiConnectTexts.SubStep2Title.Now);
+        step2Panel.Children.Add(step2Heading);
 
         var subChatGptCard = BuildChatGptCard(
             on,
@@ -880,34 +1006,36 @@ public sealed partial class OptionsWindow {
         root.Children.Add(step2Panel);
 
         // Step 3: Collapsible translation details (shown ONLY when general AI OR dedicated subtitle AI is enabled)
-        var subPreScan = OnOff(AppSettings.SubPreScan, T("번역 전 전체 자막 훑기 (인물·호칭·말투 메모)", "Pre-scan full subtitles before translating (character & tone memo)"),
-            T("묶음이 2개 이상인 긴 자막일 때 본격 번역 전에 전체 원문을 1회 훑어 등장인물 이름, 호칭, 존댓말·반말 관계를 짧은 메모(5~10줄)로 정리해요. 1묶음짜리 짧은 자막은 자동으로 건너뛰어요.", "For long subtitles with 2 or more batches, scans the script once before translating to note character names, forms of address, and speech levels (5–10 lines). Automatically skipped for single-batch subtitles."),
+        var subPreScan = OnOff(AppSettings.SubPreScan, AiConnectTexts.SubPreScanTitle.Now,
+            T("원문에서 인물 이름과 호칭, 말투를 미리 살펴봅니다.", "Check names, forms of address and tone in the original first."),
             T("전체 훑기 없이 바로 첫 묶음부터 번역해요. 시작이 조금 더 빠르지만 긴 영상에서 호칭·말투가 흔들릴 수 있어요.", "Starts translating from the first batch right away. Starts sooner, though names and tone may drift across long videos."));
-        subPreScan.Gist = T("긴 영상에서 호칭과 존댓말·반말 일관성이 좋아져요. 매 묶음 앞에 같은 메모를 붙여 보내므로 API 요금도 적게 들어요.", "Keeps character names and speech levels consistent across long videos, and reuses the same intro memo on each batch to save API cost.");
+        subPreScan.Gist = AiConnectTexts.SubPreScanTip.Now;
 
-        var subChunk = Number(AppSettings.SubChunkLines, T("자막 번역 한 묶음 줄 수", "Subtitle lines per translation batch"),
+        var subChunk = Number(AppSettings.SubChunkLines, AppSettings.SubChunkLines.Title.Now,
             [40, 80, 120, 160], 4, AppSettings.SubChunkLines.Unit!.Now,
             v => L.PF("{0}줄", "{0} lines", Plain(v)));
-        subChunk.Gist = T("기본값은 80줄이에요(20~200줄 입력 가능). 클수록 문맥이 넓고 요청 횟수가 줄지만, 한 묶음당 기다리는 시간이 길어져요.", "Default is 80 lines (20–200 allowed). Larger batches give wider context with fewer requests, though each batch takes longer.");
+        subChunk.Gist = AppSettings.SubChunkLines.Description!.Now;
 
         var step3Content = new StackPanel { Spacing = 8 };
         step3Content.Children.Add(DrawSetting(subPreScan, on));
         step3Content.Children.Add(DrawSetting(subChunk, on));
-        var (step3Toggle, step3Body) = MakeCollapsible(AiConnectTexts.SubStep3FoldOpen.Now, AiConnectTexts.SubStep3FoldClose.Now, step3Content);
+        var (step3Toggle, step3Body) = MakeCollapsible(AiConnectTexts.SubStep3FoldOpen.Now, AiConnectTexts.SubStep3FoldClose.Now, step3Content, subPreScan, subChunk);
         var step3Host = new StackPanel { Spacing = 2, Children = { new WrapPanel { Children = { step3Toggle } }, step3Body } };
         root.Children.Add(step3Host);
 
         void Sync() {
             string generalProv = AppState.Settings.Get(AppSettings.AiProvider);
             string subProv = AppState.Settings.Get(AppSettings.SubAiProvider);
-            bool isDedicated = subProv != AppSettings.SubAiSame && subProv != AppSettings.AiOff;
-            if (isDedicated) lastSubDedicated = subProv;
+            bool isDedicated = subProv != AppSettings.SubAiNone && subProv != AppSettings.AiOff;
 
-            btnSame.Classes.Set("chosen", !isDedicated);
-            btnDedicated.Classes.Set("chosen", isDedicated);
             step2Panel.IsVisible = isDedicated;
             foreach (var (id, b) in subCompanyBtns)
                 b.Classes.Set("chosen", id == subProv);
+            // Not chosen: one line says what happens (the general AI translates instead, or nothing can until one is connected).
+            noneLine.IsVisible = !isDedicated;
+            noneLine.Text = !isDedicated
+                ? AiClient.SubtitleUsesGeneral(AppState.Settings, AppState.Paths) ? AiClient.SubtitleAiLine(AppState.Settings, AppState.Paths) : AiConnectTexts.SubNoneYet.Now
+                : "";
 
             bool anyEnabled = generalProv != AppSettings.AiOff || isDedicated;
             step3Host.IsVisible = anyEnabled;
@@ -924,6 +1052,7 @@ public sealed partial class OptionsWindow {
 
     Control SttSectionCard(Page on) {
         var root = new StackPanel { Spacing = 10, Tag = AppSettings.SttProvider.Key };
+        root.Children.Add(AiHelp.Guide(() => AiHelp.Topic.Speech));
 
         // Step 1: Off / Deepgram / Groq / OpenAI / Custom
         var step1Box = Box(false);
@@ -931,12 +1060,12 @@ public sealed partial class OptionsWindow {
         step1Box.Child = step1Stack;
         step1Stack.Children.Add(Heading(AiConnectTexts.SttStep1Title.Now));
         step1Stack.Children.Add(Words(
-            T("기본값은 ‘사용 안 함’으로 100% 오프라인이에요. 제공자를 고르고 키를 저장하면 영상 말소리만 보내 .srt 자막을 자동으로 만들 수 있어요.",
-              "Off (100% offline) by default. Pick a provider and save a key to auto-generate .srt subtitles from speech audio only."),
+            T("처음에는 음성 인식이 꺼져 있어요. 원문 자막이 있다면 음성 인식 없이 번역만 선택할 수 있어요.",
+              "Speech recognition starts off. If you have the original subtitles, you can translate them without transcription."),
             13, subtle: true));
         step1Stack.Children.Add(Words(
-            T("어디서 쓰나요? 영상을 열고 화면 오른쪽 클릭 → [영상에서 자막 만들기 (AI)] 또는 자막 탐색기의 [자막 만들기 (AI)]를 누르세요.",
-              "Where to use it? Open a video and right-click → [Generate subtitles from video (AI)], or click [Generate with AI] in the Subtitle Explorer."),
+            T("어디서 쓰나요? 영상을 열고 화면 오른쪽 클릭 → [자막] → [자막 만들기 (AI)] 또는 자막 탐색기의 [영상에서 자막 만들기 (AI)]를 누르세요. 묻는 창 없이 바로 시작해요.",
+              "Where to use it? Open a video and right-click → [Subtitles] → [Generate subtitles (AI)], or press [Generate subtitles from video (AI)] in the Subtitle Explorer. It starts at once, without a window that asks."),
             12.5, subtle: true));
 
         var sttRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6 };
@@ -978,21 +1107,21 @@ public sealed partial class OptionsWindow {
         var maxChars = Number(AppSettings.SttMaxChars, T("자막 한 줄 최대 글자 수", "Max characters per subtitle cue"),
             [20, 30, 35, 45], 4, AppSettings.SttMaxChars.Unit!.Now,
             v => L.PF("{0}자", "{0} chars", Plain(v)));
-        maxChars.Gist = T("단어 시간 정보로 자막을 끊을 때 한 화면에 쌓이는 최대 글자 수예요(기본 35자). 숫자를 직접 입력할 수 있어요.", "Max characters accumulated per subtitle cue using word timestamps (default 35). Any number can be typed in.");
+        maxChars.Gist = AppSettings.SttMaxChars.Description!.Now;
 
         var maxSec = Number(AppSettings.SttMaxSeconds, T("자막 한 줄 최대 표시 시간", "Max duration per subtitle cue"),
             [3, 4.5, 6, 8], 4, AppSettings.SttMaxSeconds.Unit!.Now, Seconds);
-        maxSec.Gist = T("자막 한 줄이 화면에 머무는 최대 시간(초)이에요(기본 4.5초). 숫자를 직접 입력할 수 있어요.", "Maximum seconds a single subtitle cue stays on screen (default 4.5 s). Any number can be typed in.");
+        maxSec.Gist = AppSettings.SttMaxSeconds.Description!.Now;
 
         var pauseSec = Number(AppSettings.SttPauseSeconds, T("숨 틈(말 멈춤) 기준 시간", "Pause threshold between words"),
             [0.3, 0.45, 0.7, 1.0], 4, AppSettings.SttPauseSeconds.Unit!.Now, Seconds);
-        pauseSec.Gist = T("단어와 다음 단어 사이의 침묵이 이 시간 이상이면 다음 자막 줄로 끊어요(기본 0.45초).", "Starts a new subtitle cue when silence between words reaches this threshold (default 0.45 s).");
+        pauseSec.Gist = AppSettings.SttPauseSeconds.Description!.Now;
 
         var step4Content = new StackPanel { Spacing = 8 };
         step4Content.Children.Add(DrawSetting(maxChars, on));
         step4Content.Children.Add(DrawSetting(maxSec, on));
         step4Content.Children.Add(DrawSetting(pauseSec, on));
-        var (step4Toggle, step4Body) = MakeCollapsible(AiConnectTexts.SttStep4FoldOpen.Now, AiConnectTexts.SttStep4FoldClose.Now, step4Content);
+        var (step4Toggle, step4Body) = MakeCollapsible(AiConnectTexts.SttStep4FoldOpen.Now, AiConnectTexts.SttStep4FoldClose.Now, step4Content, maxChars, maxSec, pauseSec);
         activePanel.Children.Add(new StackPanel { Spacing = 2, Children = { new WrapPanel { Children = { step4Toggle } }, step4Body } });
 
         root.Children.Add(activePanel);
@@ -1213,7 +1342,6 @@ public sealed partial class OptionsWindow {
         Func<bool>? isReadyForModels = null,
         LocalText? noKeyHint = null,
         bool showDefaultButton = false,
-        bool autoSelectFirstIfEmpty = false,
         LocalText? loadButtonLabel = null,
         bool comboFirst = false,
         bool replaceUnknownModel = false) {
@@ -1413,7 +1541,7 @@ public sealed partial class OptionsWindow {
                     string effective = savedModel.Length > 0 ? savedModel : defModel;
                     // (A custom server's list may not name what it runs, and a fixed list offered in place of the provider's
                     // own says nothing of what it has: a typed name stays in both.)
-                    bool replace = replaceUnknownModel && res.Note.Length == 0 && requestedProv != AppSettings.AiCustom && effective.Length > 0 && !Listed(effective);
+                    bool replace = (replaceUnknownModel || requestedProv == AppSettings.AiDeepSeek) && res.Note.Length == 0 && requestedProv != AppSettings.AiCustom && effective.Length > 0 && !Listed(AppSettings.CurrentAiModelName(requestedProv, effective));
                     if (!replace && savedModel.Length > 0 && !Listed(savedModel)) {
                         fetchedModels.Insert(0, savedModel);
                     }
@@ -1423,19 +1551,11 @@ public sealed partial class OptionsWindow {
                     } finally { quietCombo = false; }
                     modelCombo.IsVisible = true;
                     string loaded = res.Note.Length > 0 ? res.Note : (comboFirst ? AiConnectTexts.ModelsLoadedCompact : AiConnectTexts.ModelsLoaded).Format(res.Models.Count);
-                    // The default is kept as an empty value (it follows the provider); the list's first stands in when it has not got it.
-                    string replacement = replace ? (defModel.Length > 0 && Listed(defModel) ? defModel : fetchedModels[0]) : "";
-                    if (replace) loaded += " " + AiConnectTexts.ModelReplaced.Format(effective, replacement);
+                    if (replace) loaded += " " + T("저장된 모델이 목록에 없습니다. 사용할 모델을 직접 고르세요.", "Saved model not listed. Choose a model.");
                     fetchStatus.Text = TextRules.KeepWords(loaded);
-                    fetchStatus.Classes.Set("accent", res.Note.Length == 0);
-                    fetchStatus.Classes.Set("subtle", res.Note.Length > 0);
-                    if (replace) {
-                        SelectModel(string.Equals(replacement, defModel, StringComparison.OrdinalIgnoreCase) ? "" : replacement);
-                    } else if (autoSelectFirstIfEmpty && string.IsNullOrWhiteSpace(modelBox.Text) && string.IsNullOrWhiteSpace(AppState.Settings.Get(modelSetting))) {
-                        SelectModel(fetchedModels[0]);
-                    } else {
-                        UpdateHighlights();
-                    }
+                    fetchStatus.Classes.Set("accent", !replace && res.Note.Length == 0);
+                    fetchStatus.Classes.Set("subtle", replace || res.Note.Length > 0);
+                    UpdateHighlights();
                 } else {
                     fetchFailed = true;
                     fetchStatus.Text = TextRules.KeepWords(res.Error);

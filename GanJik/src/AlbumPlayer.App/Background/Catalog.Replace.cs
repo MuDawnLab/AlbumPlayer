@@ -14,7 +14,7 @@ namespace AlbumPlayer.App.Background;
 
 /// <summary>What a new file made from an original does to it when it takes its place: the video's times kept (a video), the box kept
 /// (a photo's pixels; a video's box in parts of its picture, with the turn it was drawn at).</summary>
-public sealed record OriginalChange(VideoTrim? Trim = null, PhotoCrop? Crop = null, CropFraction? Box = null, double BoxTurn = 0, bool PhotoEdit = false);
+public sealed record OriginalChange(VideoTrim? Trim = null, PhotoCrop? Crop = null, CropFraction? Box = null, double BoxTurn = 0, bool PhotoEdit = false, FileFacts? Seen = null);
 
 /// <summary>How a new file took its original's place: done (the old one is in the Recycle Bin and Ctrl+Z puts it back), or why not,
 /// and where the new file is then (null: nowhere, nothing was made or it went).</summary>
@@ -165,14 +165,17 @@ public sealed partial class Catalog {
     /// and the original goes to the Recycle Bin; else, or on a drive with no Recycle Bin, it is a new file where new files
     /// go. Behind, as a new video is made; the task ends when all of it is over.
     /// </summary>
-    public Task<DiscardOutcome> DiscardPart(string source, Part part, bool exact, Action<double>? told = null, Action<string>? why = null) =>
-        DiscardPart(source, new VideoEdit { Removed = [part] }, exact, told, why, known: 0, kept: false);
+    public Task<DiscardOutcome> DiscardPart(string source, Part part, CutHow how, Action<double>? told = null, Action<string>? why = null, SubtitleBurn? burn = null, FileFacts? seen = null) =>
+        DiscardPart(source, new VideoEdit { Removed = [part], Burn = burn, Seen = seen }, how, told, why, known: 0, kept: false);
 
-    Task<DiscardOutcome> DiscardPart(string source, VideoEdit edit, bool exact, Action<double>? told, Action<string>? why, long known, bool kept) {
-        bool replace = AppState.Settings.Get(AppSettings.DiscardOriginal) == AppSettings.OriginalToBin;
-        bool bin = replace && BinFor(source);
+    public Task<DiscardOutcome> CropOriginal(string source, VideoEdit edit, Action<double> told, Action<string> why) =>
+        DiscardPart(source, edit, CutHow.Exact, told, why, known: 0, kept: false);
+
+    Task<DiscardOutcome> DiscardPart(string source, VideoEdit edit, CutHow how, Action<double>? told, Action<string>? why, long known, bool kept) {
+        bool replace = edit.Boxed || AppState.Settings.Get(AppSettings.DiscardOriginal) == AppSettings.OriginalToBin;
+        bool bin = replace && (BinForChecks != null || BinFor(source));
         if (!bin || !canWrite)
-            return EditVideo(source, edit, exact, told, why, known, kept).ContinueWith(t => {
+            return EditVideo(source, edit, how, told, why, known, kept).ContinueWith(t => {
                 var made = t.IsCompletedSuccessfully ? t.Result : CutOutcome.Not(CutTrouble.Failed);
                 return new DiscardOutcome(made, false, replace && made.File != null ? ReplaceTexts.NoBinKept.Now : null);
             }, TaskScheduler.Default);
@@ -183,18 +186,20 @@ public sealed partial class Catalog {
         string KeptPlace(string from) => Path.Combine(NewFiles.FolderFor(from, AppState.Settings.Get(AppSettings.NewFilePlace), ViewerSetup.NewFilesFolder()),
             NewFiles.StemFor(PathText.NameOf(from), null, L.P("_편집", "_edit")) + Path.GetExtension(from));
         string? MakeSide(string from) {
-            if (FileIdentity.Of(from) is not { IsFolder: false } stamp) return null;
+            if (FileIdentity.Of(from) is not { IsFolder: false } stamp || edit.Seen is { } expected && !stamp.Matches(expected)) return null;
             asked = stamp;
             side = MakeSideFolder(PathText.Parent(from) ?? "", from, stamp, KeptPlace(from));
             return side;
         }
-        return EditVideo(source, edit, exact, told, why, known, kept, into: MakeSide).ContinueWith(async t => {
+        return EditVideo(source, edit, how, told, why, known, kept, into: MakeSide).ContinueWith(async t => {
             var made = t.IsCompletedSuccessfully ? t.Result : CutOutcome.Not(CutTrouble.Failed);
             if (made.File is not { } file || asked is not { } before) {
                 if (side != null) { DeleteCutFolder(side); }
                 return new DiscardOutcome(made, false);
             }
-            var swapped = await SwapIn(source, file, before, new OriginalChange(Trim: made.Trim), giveBack: null).ConfigureAwait(false);
+            var change = new OriginalChange(Trim: made.Trim, Box: edit.Crop, BoxTurn: edit.Turn);
+            var swapped = made.BurnLeft ? ReplaceOutcome.Not(CutTexts.BurnLeft.Now)
+                : await SwapIn(source, file, before, await VideoCropOf(source, change).ConfigureAwait(false), giveBack: null).ConfigureAwait(false);
             if (swapped.Done) {
                 if (side != null) DeleteCutFolder(side);
                 return new DiscardOutcome(made with { File = swapped.Kept ?? source, Elsewhere = false }, true);
@@ -214,6 +219,23 @@ public sealed partial class Catalog {
         }, TaskScheduler.Default).Unwrap();
     }
 
+    // Direct crop and replacing from a saved copy must move thumbnail coordinates by the very same
+    // pixel rectangle as the encoder uses, including clipping at the frame edge and even dimensions.
+    async Task<OriginalChange> VideoCropOf(string original, OriginalChange change) {
+        if (change.Box is not { } box || FfprobePath is not { } ffprobe) return change;
+        var facts = await Disk.Run(original, WorkRank.OnScreen, () => Ffmpeg.Probe(ffprobe, original, default)).ConfigureAwait(false);
+        if (facts is not { } f) return change;
+        var (w, h) = f.Upright;
+        if (w > 0 && h > 0 && change.Crop == null && CoverPlan.NormalTurn(change.BoxTurn) == 0) {
+            var plan = CoverPlan.From(w, h, box, 0, int.MaxValue / 4).Inside();
+            var (cw, ch) = plan.ClipSize;
+            change = change with { Crop = new PhotoCrop((int)Math.Round(plan.MiddleX - plan.CutWidth / 2.0),
+                (int)Math.Round(plan.MiddleY - plan.CutHeight / 2.0), cw, ch, w, h) };
+        }
+        if (change.Trim == null && f.DurationMs > 0) change = change with { Trim = new VideoTrim([new Part(0, f.DurationMs)], f.DurationMs) };
+        return change;
+    }
+
     // ----- [Send the original to the Recycle Bin] -----
 
     /// <summary>
@@ -223,22 +245,15 @@ public sealed partial class Catalog {
     /// </summary>
     public Task<ReplaceOutcome> ReplaceOriginal(string original, string made, OriginalChange change) => Task.Run(async () => {
         if (!canWrite || closed) return ReplaceOutcome.Not(ReplaceTexts.Failed.Now);
-        if (!BinFor(original)) return ReplaceOutcome.Not(ReplaceTexts.NoBin.Now);
+        if (BinForChecks == null && !BinFor(original)) return ReplaceOutcome.Not(ReplaceTexts.NoBin.Now);
         if (FileIdentity.Of(original) is not { IsFolder: false } before) return ReplaceOutcome.Not(ReplaceTexts.OriginalGone.Now);
-        if (FileIdentity.Of(made) is not { IsFolder: false }) return ReplaceOutcome.Not(ReplaceTexts.MadeGone.Now);
+        if (change.Seen is { } expected && !before.Matches(expected)) return ReplaceOutcome.Not(ReplaceTexts.ChangedMeanwhile.Now);
+        if (FileIdentity.Of(made) is not { IsFolder: false, Size: > 0 } ready) return ReplaceOutcome.Not(ReplaceTexts.MadeGone.Now);
+        if (PathText.Same(original, made) || ready.FileId != 0 && ready.FileId == before.FileId && ready.VolumeSerial == before.VolumeSerial)
+            return ReplaceOutcome.Not(ReplaceTexts.ChangedMeanwhile.Now);
         if (Guard.Holds(made)) return ReplaceOutcome.Not(ReplaceTexts.Busy.Now);
         using var holdMade = Guard.Take(made, 0, ReplaceTexts.Working.Now);
-        // A video's box: what it does to the thumbnails' boxes, in pixels of the upright picture (not when it was drawn turned: those
-        // stay as they are), and its times (the whole video, when no part was kept).
-        if (change.Box is { } box && FfprobePath is { } ffprobe) {
-            var facts = await Disk.Run(original, WorkRank.OnScreen, () => Ffmpeg.Probe(ffprobe, original, default)).ConfigureAwait(false);
-            if (facts is { } f && f.Upright is var (w, h) && w > 0 && h > 0 && change.Crop == null && Math.Abs(CoverPlan.NormalTurn(change.BoxTurn)) < 0.05) {
-                int x = (int)Math.Round(Math.Clamp(box.X, 0, 1) * w), y = (int)Math.Round(Math.Clamp(box.Y, 0, 1) * h);
-                int cw = Math.Max(1, (int)Math.Round(Math.Clamp(box.Width, 0, 1) * w)), ch = Math.Max(1, (int)Math.Round(Math.Clamp(box.Height, 0, 1) * h));
-                change = change with { Crop = new PhotoCrop(x, y, cw, ch, w, h) };
-            }
-            if (change.Trim == null && facts is { DurationMs: > 0 } whole) change = change with { Trim = new VideoTrim([new Part(0, whole.DurationMs)], whole.DurationMs) };
-        }
+        change = await VideoCropOf(original, change).ConfigureAwait(false);
         // (The record stays with the new file only for what it knows was done: without any change marker, nothing is tried.)
         if (change.Trim == null && change.Crop == null && !change.PhotoEdit) return ReplaceOutcome.Not(ReplaceTexts.Failed.Now);
         // A view showing the new file lets go of it while it moves, and opens it where it is then.
@@ -247,8 +262,10 @@ public sealed partial class Catalog {
             if (!letGoMade) return ReplaceOutcome.Not(ReplaceTexts.Unsaved.Now);
             var outcome = await MoveAndSwap(original, made, before, change).ConfigureAwait(false);
             // (Paused in the queue, the new file is still in the hidden folder: the view keeps its name and waits.)
-            if (outcome.Kept is { } now && !PathText.Same(now, made) && !IsSideFolder(PathText.Parent(now) ?? ""))
-                foreach (var viewer in madeViewers) viewer.Engine?.FileReplaced(made, now, null);
+            if (outcome.Kept is { } now && !PathText.Same(now, made) && !IsSideFolder(PathText.Parent(now) ?? "")) {
+                var newFacts = FileIdentity.Of(now)?.Facts;
+                foreach (var viewer in madeViewers) viewer.Engine?.FileReplaced(made, now, null, newFacts);
+            }
             return outcome;
         } finally { TakeBackInViewers(madeViewers); }
     });
@@ -285,6 +302,8 @@ public sealed partial class Catalog {
         (outcome.Replaced ? CutTexts.Discarded : CutTexts.DiscardedNew).Format(PathText.NameOf(file), TimeText.Length(outcome.Made.LengthMs))
         + (outcome.Made.StayedMs >= 50 ? EditTexts.Stayed.Format((outcome.Made.StayedMs / 1000).ToString("0.0", CultureInfo.InvariantCulture)) : "")
         + (outcome.Made.SubtitlesLeft ? CutTexts.SubtitlesLeft.Now : "")
+        + (outcome.Made.FellBack ? CutTexts.FellBack.Now : "")
+        + (outcome.Made.BurnLeft && outcome.Why != CutTexts.BurnLeft.Now ? CutTexts.BurnLeft.Now : "")
         + (outcome.Why is { Length: > 0 } why ? " · " + why : "");
 
     // ----- the swap -----
@@ -305,7 +324,7 @@ public sealed partial class Catalog {
         if (engine.Batches.Any(b => b.State is BatchState.Waiting or BatchState.Running)) return ReplaceOutcome.Not(PhotoCutTexts.QueueBusy.Now);
         using var hold = Guard.Take(original, 0, ReplaceTexts.Working.Now);
         using var marked = MarkCutting(original);
-        if (FileIdentity.Of(original) is not { IsFolder: false } now || now.Size != before.Size || now.ModifiedFt != before.ModifiedFt)
+        if (FileIdentity.Of(original) is not { IsFolder: false } now || !now.Matches(before))
             return ReplaceOutcome.Not(ReplaceTexts.ChangedMeanwhile.Now);
         // The record and its thumbnails' times as they are, for an undo.
         long itemId = 0, oldDuration = 0;
@@ -321,13 +340,14 @@ public sealed partial class Catalog {
         bool sameEnding = string.Equals(Path.GetExtension(work), Path.GetExtension(original), StringComparison.OrdinalIgnoreCase);
         var (letGo, viewers) = await LetGoInViewers(original, ReplaceTexts.Working.Now).ConfigureAwait(false);
         string nowPath = original;
+        FileStamp? expected;
         try {
             if (!letGo) return ReplaceOutcome.Not(ReplaceTexts.Unsaved.Now);
             string binned;
             if (sameEnding) {
                 cutBins[original] = "";
                 var queued = await engine.Enqueue(new TransferRequest {
-                    Items = [new TransferItem { From = work, TargetFolder = PathText.Parent(original) ?? "", Decided = ConflictChoice.Replace, SeenSize = before.Size, SeenModifiedFt = before.ModifiedFt }],
+                    Items = [new TransferItem { From = work, TargetFolder = PathText.Parent(original) ?? "", Decided = ConflictChoice.Replace, SeenSize = before.Size, SeenModifiedFt = before.ModifiedFt, SeenFileId = before.FileId }],
                     Copy = false, Verify = true, Title = ReplaceTexts.Job.Format(PathText.NameOf(original)), Cropped = change.Crop, Trimmed = change.Trim,
                 }).ConfigureAwait(false);
                 if (queued.Batch is not { } batch) return ReplaceOutcome.Not(queued.Rejected.Count > 0 ? ReplaceTexts.Failed.Now + " · " + queued.Rejected[0] : ReplaceTexts.Failed.Now);
@@ -338,12 +358,19 @@ public sealed partial class Catalog {
                     // (Paused in the list of work: the queue still holds the new file and may go on with it.)
                     return ReplaceOutcome.Not(reason.Length > 0 ? ReplaceTexts.Failed.Now + " · " + reason : ReplaceTexts.Failed.Now, ended.State == BatchState.Paused ? work : null);
                 }
+                if (file.Arrived is not { } destination || file.ArrivalStamp is not { } stamp)
+                    return ReplaceOutcome.Not(ReplaceTexts.CheckArrival.Format(original));
+                if (!string.Equals(destination, original, StringComparison.Ordinal))
+                    return ReplaceOutcome.Not(ReplaceTexts.OtherName.Format(destination), destination);
+                expected = stamp;
                 binned = cutBins.TryGetValue(original, out string? where) ? where : "";
             } else {
                 // Beside it under its name with the new ending, then the old one to the Recycle Bin, then the record follows.
                 string folder = PathText.Parent(original) ?? "";
+                expected = FileIdentity.Of(work);
+                if (expected == null) return ReplaceOutcome.Not(ReplaceTexts.Failed.Now);
                 nowPath = await Disk.Run(original, WorkRank.OnScreen, () => MoveToFreeName(work, Path.Combine(folder, Path.GetFileNameWithoutExtension(PathText.NameOf(original)) + Path.GetExtension(work)))).ConfigureAwait(false);
-                try { binned = await StaWorker.Run(() => ShellCalls.Recycle(original), "GanJik recycle").ConfigureAwait(false); }
+                try { binned = SendToBin(original, before); }
                 catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or COMException) {
                     ErrorLog.Quiet(problem);
                     ((IFileWorkHost)this).FilesChanged([folder]);
@@ -360,9 +387,12 @@ public sealed partial class Catalog {
                 ((IFileWorkHost)this).FilesChanged([folder]);
             }
             // The views open the new file where they were (before they take it back, in the finally below).
-            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(original, nowPath, change.Trim is { } trim ? trim.Map : null);
+            if (FileIdentity.Of(nowPath) is not { IsFolder: false } placed || !placed.Matches(expected.Value))
+                return ReplaceOutcome.Not(ReplaceTexts.CheckArrival.Format(nowPath));
+            var newFacts = placed.Facts;
+            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(original, nowPath, change.Trim is { } trim ? trim.Map : null, newFacts);
             // The undo: what is there now, and the thumbnails' times then and now.
-            if (binned.Length > 0 && FileIdentity.Of(nowPath) is { IsFolder: false } placed) {
+            if (binned.Length > 0) {
                 List<LibraryStore.CoverTimes> paired = [];
                 if (change.Trim != null && itemId != 0 && times.Count > 0) {
                     try {
@@ -394,11 +424,11 @@ public sealed partial class Catalog {
         using var hold = Guard.Take(swap.NowPath, 0, PhotoCutTexts.Undo.Now);
         using var marked = MarkCutting(swap.NowPath);
         void Forget() { lock (undoGate) if (ReferenceEquals(lastSwap, swap)) lastSwap = null; }
-        if (FileIdentity.Of(swap.NowPath) is not { } now || now.Size != swap.New.Size || now.ModifiedFt != swap.New.ModifiedFt || now.FileId != swap.New.FileId) {
+        if (FileIdentity.Of(swap.NowPath) is not { } now || !now.Matches(swap.New)) {
             Forget();
             return (false, ReplaceTexts.UndoChanged.Now, null);
         }
-        if (FileIdentity.Of(swap.Binned) is not { } old || old.Size != swap.Old.Size || old.ModifiedFt != swap.Old.ModifiedFt) {
+        if (FileIdentity.Of(swap.Binned) is not { } old || !old.Matches(swap.Old)) {
             Forget();
             return (false, ReplaceTexts.UndoGone.Now, null);
         }
@@ -408,18 +438,18 @@ public sealed partial class Catalog {
         try {
             if (!letGo) return (false, ReplaceTexts.Unsaved.Now, null);
             string newBinned;
-            try { newBinned = await StaWorker.Run(() => ShellCalls.Recycle(swap.NowPath), "GanJik recycle").ConfigureAwait(false); }
+            try { newBinned = SendToBin(swap.NowPath, now); }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or COMException) {
                 ErrorLog.Quiet(problem);
                 return (false, problem.Message, null);
             }
-            try { File.Move(swap.Binned, swap.OldPath); }
+            try { FileIdentity.RenameChecked(swap.Binned, swap.OldPath, old); }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) {
                 ErrorLog.Quiet(problem);
                 // The place is not left empty: the new one comes back out of the bin.
                 try {
                     if (newBinned.Length == 0) throw new IOException("not told where it went");
-                    File.Move(newBinned, swap.NowPath);
+                    FileIdentity.RenameChecked(newBinned, swap.NowPath, now);
                     DropBinNote(newBinned);
                 } catch (Exception worse) when (worse is IOException or UnauthorizedAccessException) {
                     ErrorLog.Quiet(worse);
@@ -440,7 +470,8 @@ public sealed partial class Catalog {
                     await CoversAgain(swap.ItemId).ConfigureAwait(false);
                 } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException) { ErrorLog.Quiet(problem); }
             }
-            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(swap.NowPath, swap.OldPath, null);
+            var oldFacts = FileIdentity.Of(swap.OldPath)?.Facts;
+            foreach (var viewer in viewers) viewer.Engine?.FileReplaced(swap.NowPath, swap.OldPath, null, oldFacts);
             ((IFileWorkHost)this).FilesChanged([PathText.Parent(swap.OldPath) ?? swap.OldPath]);
             return (true, ReplaceTexts.Undone.Now, (string?)swap.OldPath);
         } finally { TakeBackInViewers(viewers); }
@@ -452,13 +483,13 @@ public sealed partial class Catalog {
     /// [Keep only this box as a new file] for a photo: crops the selected box (same
     /// checks; JPG without compressing again), saved as a new file where new files go. The original stays as it is. Behind.
     /// </summary>
-    public Task<(string? File, PhotoCrop? Crop, string? Why, int Widened)> CutPhotoToNewFile(string path, DrawnArea box) => Task.Run(() => {
+    public Task<(string? File, PhotoCrop? Crop, string? Why, int Widened)> CutPhotoToNewFile(string path, DrawnArea box, FileFacts? seen = null) => Task.Run(() => {
         if (!canWrite || closed) return ((string?)null, (PhotoCrop?)null, (string?)PhotoCutTexts.Failed.Now, 0);
         var kind = PhotoCut.KindOf(path);
         if (kind == PhotoCut.Kind.None) return (null, null, PhotoCutTexts.NotThisKind.Format(Path.GetExtension(path).TrimStart('.').ToUpperInvariant()), 0);
         if (Guard.Holds(path)) return ((string?)null, (PhotoCrop?)null, (string?)PhotoCutTexts.Busy.Now, 0);
         using var hold = Guard.Take(path, 0, ReplaceTexts.Working.Now);
-        var ready = PrepareCut(path, kind, box, out string? why);
+        var ready = PrepareCut(path, kind, box, out string? why, seen);
         if (ready == null) return (null, null, why ?? PhotoCutTexts.Failed.Now, 0);
         try {
             string wanted = NewFiles.FolderFor(path, AppState.Settings.Get(AppSettings.NewFilePlace), ViewerSetup.NewFilesFolder());

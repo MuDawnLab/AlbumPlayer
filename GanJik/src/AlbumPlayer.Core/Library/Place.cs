@@ -136,7 +136,7 @@ public sealed record Place(PlaceKind Kind, string Path = "", bool Deep = false) 
         if (stored.StartsWith("tag|", StringComparison.Ordinal) && stored.Length > 4) return Tagged(stored[4..].Split('\t'));
         if (stored.StartsWith("together|", StringComparison.Ordinal) && stored.Length > 11)
             return Of(stored[11..].Split('\t', StringSplitOptions.RemoveEmptyEntries).Select(PathText.TrimEnd).Distinct(StringComparer.OrdinalIgnoreCase).ToList(), stored[9] == '1');
-        return stored switch { "everything" => Everything, "covered" => Covered, "uncovered" => Uncovered, "pc" => ThisPc, "coverbin" => CoverBin, "similar" => Similar, "recent" => Recent, _ => null };
+        return stored switch { "everything" => Everything, "covered" => Covered, "uncovered" => Uncovered, "pc" => ThisPc, "coverbin" => CoverBin, "similar" => Similar, _ => null };
     }
 
     /// <summary>The window's title: the folder's name, or the collection's.</summary>

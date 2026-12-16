@@ -131,6 +131,7 @@ public static class CoverPaneCheck {
         AppState.UseForChecks(catalog);
         ErrorLog.Use(data);
         await Task.Run(() => { ViewerSetup.PutFonts(paths); MpvLibrary.EnsureLoaded(); catalog.UseToolsForChecks(ffmpeg, TestMedia.Ffprobe()!); });
+        string? previousFolder = ViewerSetup.NewFilesFolderForChecks;
         ViewerSetup.NewFilesFolderForChecks = saves;
         ViewerWindow.StartMutedForChecks = ViewerWindow.TreatAsActive = true;
         AppState.Remember("albumShown", "1");
@@ -149,6 +150,7 @@ public static class CoverPaneCheck {
             await Task.Delay(1500);
             await Until(() => catalog.Jobs.Summary().Open == 0, 60000);
             catalog.Close();
+            ViewerSetup.NewFilesFolderForChecks = previousFolder;
             try { Directory.Delete(data, true); } catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
     }
@@ -451,9 +453,15 @@ public static class CoverPaneCheck {
         string file = window.Status.Item?.Path ?? "";
         strip.MenuForChecks(0);
         await Settle(window, 350);
+        Check(window.LastStripMenuForChecks?.All(l => l.Label != CoverTexts.MenuHide.Now) == true, "hiding from the viewer is opt-in");
+        AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
+        AppState.Change(AppSettings.ShowHideThumbnail, "1");
+        await Settle(window, 150);
+        strip.MenuForChecks(0);
+        await Settle(window, 350);
         var lines = window.LastStripMenuForChecks ?? [];
         Say("      the menu: " + string.Join(" | ", lines.Select(l => l.IsDivider ? "-" : l.Label + (l.Under != null ? " >" : ""))));
-        Check(lines.Count >= 8 && lines[0].Label == CoverTexts.MenuDeleteKeeps.Now && lines[1].Label == CoverTexts.MenuHide.Now && lines.Any(l => l.Label == WorkTexts.CopyCoverForUpload.Now) && lines.All(l => l.Label != WorkTexts.RecycleOriginal.Now), "a right click on a thumbnail of the column: the thumbnail's lines, nothing for the original");
+        Check(lines.Count >= 8 && lines[0].Label == CoverTexts.MenuDeleteKeeps.Now && lines[1].Label == CoverTexts.MenuHide.Now && lines.Any(l => l.Label == WorkTexts.Copy.Now && l.Under?.Any(item => item.Label == WorkTexts.CopyCoverForUpload.Now) == true) && lines.All(l => l.Label != WorkTexts.RecycleOriginal.Now), "a right click on a thumbnail of the column: the thumbnail's lines, nothing for the original");
         if (AlbumPlayer.App.Shell.MenuFrame.LastForChecks is { } menu) {
             if (Avalonia.Controls.TopLevel.GetTopLevel(menu) is { } top) await Snap(top, "strip-menu");
             menu.Close();
@@ -485,7 +493,8 @@ public static class CoverPaneCheck {
         strip.MenuForChecks(0);
         await Settle(window, 250);
         AlbumPlayer.App.Shell.MenuFrame.LastForChecks?.Close();
-        window.LastStripMenuForChecks![1].Run!();
+        window.LastStripMenuForChecks!.Single(line => line.Label == CoverTexts.MenuHide.Now).Run!();
+        AppState.Change(AppSettings.ShowHideThumbnail, "0");
         await Settle(window, 250);
         bool hid = strip.CountForChecks == had - 1 && strip.Offering;
         strip.OfferForChecks.Button.RaiseEvent(new Avalonia.Interactivity.RoutedEventArgs(Avalonia.Controls.Button.ClickEvent));
@@ -503,7 +512,7 @@ public static class CoverPaneCheck {
         var engine = window.Engine!;
         engine.SetPaused(true);
         await Task.Delay(400);
-        engine.Command("areaEdit");
+        window.Run("thumbnailBox");
         await Until(() => window.Status.AreaEditing);
         await Task.Delay(300);
         double cell = AppState.Settings.CellShape;
@@ -538,7 +547,7 @@ public static class CoverPaneCheck {
         Check(await Until(() => window.Status is { AreaEditing: false, BoxReady: true }), "[✓ done]");
         engine.Command("areaClear");
         await Task.Delay(200);
-        engine.Command("areaEdit");
+        window.Run("thumbnailBox");
         await Until(() => window.Status.AreaLocked);
         Check(window.Status.AreaLocked && About(window.Status.AreaShape, cell, 0.001), "the next box starts with [1] again");
         await Task.Delay(300);
@@ -597,7 +606,7 @@ public static class CoverPaneCheck {
                 Place(window, w, h);
                 await Settle(window, 400);
                 engine.Command("areaClear");
-                engine.Command("areaEdit");
+                window.Run("thumbnailBox");
                 await Until(() => window.Status.AreaEditing);
                 engine.AreaShape(AppState.Settings.CellShape);
                 await Shot(window, $"look-row-{tag}-{w}");

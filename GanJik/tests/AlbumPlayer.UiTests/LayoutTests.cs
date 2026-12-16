@@ -84,19 +84,29 @@ public class LayoutTests(HeadlessFixture app) {
 
     [Fact]
     public void Nothing_is_cut_or_overlaps_at_any_size_text_size_language_or_color() {
-        var problems = app.Run(() => {
-            var found = new List<string>();
-            int shapes = 0;
-            foreach (var shape in AllShapes()) {
-                shapes++;
+        var output = TestContext.Current.TestOutputHelper;
+        var problems = new List<string>();
+        int count = 0;
+        foreach (var shape in AllShapes()) {
+            // Let the headless dispatcher finish one window's lifetime before opening the next.
+            app.Run(() => {
                 var window = Open(shape);
-                try { foreach (string id in window.SectionIds) { window.Go(id, null); window.PageForChecks(); Dispatcher.UIThread.RunJobs(); Inspect(window, shape, found); } } finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
-            }
-            found.Insert(0, shapes.ToString());
-            return found;
-        });
-        int count = int.Parse(problems[0]);
-        problems.RemoveAt(0);
+                try {
+                    foreach (string id in window.SectionIds) {
+                        window.Go(id, null);
+                        window.PageForChecks();
+                        Dispatcher.UIThread.RunJobs();
+                        Inspect(window, shape, problems);
+                    }
+                } finally { window.Close(); Dispatcher.UIThread.RunJobs(); }
+            });
+            GC.Collect();
+            GC.WaitForPendingFinalizers();
+            var memory = GC.GetTotalMemory(forceFullCollection: true);
+            var followed = app.Run(() => (Tx.Followed, AppState.Followed));
+            count++;
+            output?.WriteLine($"Layout {count}: {shape} ({problems.Count} problems so far; managed {memory / 1048576} MB, followers {followed})");
+        }
         // 5 window sizes x 6 text sizes x 2 languages x 2 colors, and 2 monitor scales x 4 text sizes.
         Assert.Equal(5 * 6 * 2 * 2 + 2 * 4, count);
         Assert.True(problems.Count == 0, problems.Count + " layout problems:\n" + string.Join("\n", problems.Take(40)));
@@ -362,7 +372,8 @@ public class LayoutTests(HeadlessFixture app) {
 
     // Every command with two of the longest keys, and all ten skips.
     static SettingsSnapshot WithLongKeys(SettingsSnapshot settings) {
-        var chords = new[] { KeyMods.Ctrl | KeyMods.Alt | KeyMods.Shift, KeyMods.Ctrl | KeyMods.Alt }
+        var chords = new[] { KeyMods.Ctrl | KeyMods.Alt | KeyMods.Shift, KeyMods.Ctrl | KeyMods.Alt,
+                KeyMods.Ctrl | KeyMods.Shift, KeyMods.Alt | KeyMods.Shift }
             .SelectMany(m => Enum.GetValues<KeyCode>().Where(k => !Commands.Fixed.Contains(k) && k != KeyCode.None && k != KeyCode.IntlBackslash).OrderByDescending(k => KeyNames.Label(k).Length).Select(k => new KeyChord(k, m))).ToArray();
         var map = KeyMap.Defaults;
         int next = 0;
@@ -378,6 +389,8 @@ public class LayoutTests(HeadlessFixture app) {
                 var window = Open(shape);
                 try {
                     AppState.UseForChecks(WithLongKeys(AppState.Settings));
+                    window.Go("advanced", null);
+                    window.PageForChecks();
                     Dispatcher.UIThread.RunJobs();
                     Inspect(window, shape, found);
                 } finally { window.Close(); AppState.UseForChecks(SettingsSnapshot.Empty); Dispatcher.UIThread.RunJobs(); }

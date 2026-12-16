@@ -160,6 +160,7 @@ public sealed class CoverPane {
 
     /// <summary>A thumbnail was saved (the request it was made for, whether it was one more, and what to say).</summary>
     public event Action<CoverRequest, string>? Saved;
+    readonly CheckBox export = new() { Content = L.P("원본 화질 그림도 저장", "Save full-resolution picture too"), MinHeight = 24 };
     public event Action? Cancelled;
 
     public CoverPane(ViewerWindow viewer) {
@@ -360,7 +361,7 @@ public sealed class CoverPane {
         // Fixed top section: title, grid preview, and [Save] button, followed by scrollable options.
         top = new StackPanel {
             Spacing = 6, Margin = new Thickness(SideColumn.Around.Left, 8, SideColumn.Around.Right, 8),
-            Children = { titleRow, peekHeading, peek, saveButton, Row(fileButton, moreButton, cancel), partButton },
+            Children = { titleRow, peekHeading, peek, saveButton, Row(fileButton, moreButton, cancel), export, partButton },
         };
         // A line under the top, so what scrolls under it (the turn's heading, say) is seen to go under it and not to be
         // covered by its buttons (saw that, in English most of all, where [Cancel] goes onto a second line).
@@ -400,6 +401,7 @@ public sealed class CoverPane {
     public void On(CoverRequest made) {
         Off(tell: false);
         request = made;
+        export.IsChecked = AppState.Settings.Get(AppSettings.CoverExport);
         hold = catalog.Guard.Take(made.Path, made.Existing?.Id ?? 0, "cover window");
         foldedByHand = false;
         numberRows.IsVisible = false;
@@ -630,8 +632,14 @@ public sealed class CoverPane {
         ToolTip.SetTip(sceneForwardButton, CoverTexts.NextScene.Now + KeyNames.InTip(keys, "sceneForward"));
         ToolTip.SetTip(skipBackButton, CoverTexts.SkipBack.Now + KeyNames.InTip(keys, SkipSlots.Ids[0].Back));
         ToolTip.SetTip(skipForwardButton, CoverTexts.SkipForward.Now + KeyNames.InTip(keys, SkipSlots.Ids[0].Forward));
-        KeyWords.Write(backWords, "◀", KeyNames.Of(keys, "sceneBack"));
-        KeyWords.Write(forwardWords, "▶", KeyNames.Of(keys, "sceneForward"));
+        string SkipKey(string id, string arrow) {
+            string key = KeyNames.Assigned(keys, id);
+            return key == arrow ? arrow : arrow + KeyNames.Behind(key);
+        }
+        skipBackButton.Content = SkipKey(SkipSlots.Ids[0].Back, "←");
+        skipForwardButton.Content = SkipKey(SkipSlots.Ids[0].Forward, "→");
+        KeyWords.Write(backWords, "◀", KeyNames.Assigned(keys, "sceneBack"));
+        KeyWords.Write(forwardWords, "▶", KeyNames.Assigned(keys, "sceneForward"));
         turnKeys.Text = KeyNames.Pair(keys, "turnLeft", "turnRight");
         KeyWords.Write(levelWords, ViewerTexts.LevelLine.Now, KeyNames.Of(keys, "levelLine"));
         names.Write();
@@ -1202,11 +1210,12 @@ public sealed class CoverPane {
         LetGoOfKeys();
         if (request is not { } made || engine == null || working || Now == null) { answer?.Invoke(false); return; }
         bool change = made.Existing != null && !asNew;
+        bool together = export.IsChecked == true;
         int mine = round;
         Busy(true);
         engine.CoverScene(made.Outside, shot => {
             // On a worker: the cover is made behind.
-            (shot == null ? Task.FromResult(new CoverOutcome(null, "no scene")) : catalog.SaveCover(Draft(made, shot, asNew))).ContinueWith(task => {
+            (shot == null ? Task.FromResult(new CoverOutcome(null, "no scene")) : catalog.SaveCover(Draft(made, shot, asNew) with { Export = together })).ContinueWith(task => {
                 var outcome = task.IsCompletedSuccessfully ? task.Result : new CoverOutcome(null, task.Exception?.GetBaseException().Message ?? "");
                 string says = (!outcome.Made ? CoverTexts.CouldNotMake : change ? CoverTexts.Changed : asNew ? CoverTexts.MadeMore : CoverTexts.Made).Now;
                 engine.CoverTaken(says, outcome.Made);

@@ -12,14 +12,20 @@ public sealed record ResumeRecord(string Place, int Seed, string File, long Used
 
 // What was looked at, kept on this computer only (format 10). Each list keeps no more than it is told: the oldest go.
 public sealed partial class LibraryStore {
-    public Task<(List<ViewedRecord> Viewed, List<ResumeRecord> Resume)> LoadWatched() => db.Read(conn => (
-        conn.Rows("SELECT path, kind, size, modified_ft, viewed_utc FROM viewed ORDER BY viewed_utc DESC",
-            r => new ViewedRecord(r.GetString(0), (MediaKind)r.GetInt32(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4))),
-        conn.Rows("SELECT place, seed, file, used_utc FROM resume ORDER BY used_utc DESC",
-            r => new ResumeRecord(r.GetString(0), r.GetInt32(1), r.GetString(2), r.GetInt64(3)))));
+    public Task<(List<ViewedRecord> Viewed, List<ResumeRecord> Resume)> LoadWatched(VolumeTable? mounted = null) => db.Read(conn => {
+        var paths = new PlaybackPaths(conn, mounted);
+        var viewed = conn.Rows("SELECT path, kind, size, modified_ft, viewed_utc FROM viewed ORDER BY viewed_utc DESC",
+            r => new ViewedRecord(paths.Resolve(r.GetString(0)) ?? "", (MediaKind)r.GetInt32(1), r.GetInt64(2), r.GetInt64(3), r.GetInt64(4)));
+        var resume = conn.Rows("SELECT place, seed, file, used_utc FROM resume ORDER BY used_utc DESC",
+            r => new ResumeRecord(PlaybackPaths.Page(r.GetString(0), paths.Resolve) ?? "", r.GetInt32(1), paths.Resolve(r.GetString(2)) ?? "", r.GetInt64(3)));
+        viewed.RemoveAll(row => row.Path.Length == 0);
+        resume.RemoveAll(row => row.Place.Length == 0);
+        return (viewed, resume);
+    });
 
     /// <summary>This file was looked at now: first in the list, and only the newest <paramref name="keep"/> stay.</summary>
-    public Task NoteViewed(ViewedRecord viewed, int keep) => db.Write(conn => {
+    public Task NoteViewed(ViewedRecord viewed, int keep, VolumeTable? mounted = null) => db.Write(conn => {
+        viewed = viewed with { Path = PlaybackPaths.Bind(viewed.Path, mounted) };
         conn.Exec("INSERT INTO viewed(path, kind, size, modified_ft, viewed_utc) VALUES($p, $k, $s, $m, $t) " +
             "ON CONFLICT(path) DO UPDATE SET path=excluded.path, kind=excluded.kind, size=excluded.size, modified_ft=excluded.modified_ft, viewed_utc=excluded.viewed_utc",
             ("$p", viewed.Path), ("$k", (int)viewed.Kind), ("$s", viewed.Size), ("$m", viewed.ModifiedFt), ("$t", viewed.ViewedUtc));
@@ -27,7 +33,11 @@ public sealed partial class LibraryStore {
     });
 
     /// <summary>How a page was left; only the <paramref name="keep"/> used last stay.</summary>
-    public Task NoteResume(ResumeRecord resume, int keep) => db.Write(conn => {
+    public Task NoteResume(ResumeRecord resume, int keep, VolumeTable? mounted = null) => db.Write(conn => {
+        resume = resume with {
+            Place = PlaybackPaths.Page(resume.Place, p => PlaybackPaths.Bind(p, mounted))!,
+            File = PlaybackPaths.Bind(resume.File, mounted)
+        };
         conn.Exec("INSERT INTO resume(place, seed, file, used_utc) VALUES($p, $s, $f, $t) " +
             "ON CONFLICT(place) DO UPDATE SET place=excluded.place, seed=excluded.seed, file=excluded.file, used_utc=excluded.used_utc",
             ("$p", resume.Place), ("$s", resume.Seed), ("$f", resume.File), ("$t", resume.UsedUtc));
@@ -49,11 +59,16 @@ public sealed partial class LibraryStore {
     });
 
     /// <summary>Remembered per-video audio sync delays in seconds (format 11).</summary>
-    public Task<List<(string Path, double DelaySec)>> LoadAudioSync() => db.Read(conn =>
-        conn.Rows("SELECT path, delay_sec FROM audio_sync", r => (r.GetString(0), r.GetDouble(1))));
+    public Task<List<(string Path, double DelaySec)>> LoadAudioSync(VolumeTable? mounted = null) => db.Read(conn => {
+        var paths = new PlaybackPaths(conn, mounted);
+        var rows = conn.Rows("SELECT path, delay_sec FROM audio_sync", r => (paths.Resolve(r.GetString(0)) ?? "", r.GetDouble(1)));
+        rows.RemoveAll(row => row.Item1.Length == 0);
+        return rows;
+    });
 
     /// <summary>Saves a non-zero audio sync delay for a video path, or deletes the record when reset to 0.</summary>
-    public Task SetAudioSync(string path, double delaySec, long updatedUtc) => db.Write(conn => {
+    public Task SetAudioSync(string path, double delaySec, long updatedUtc, VolumeTable? mounted = null) => db.Write(conn => {
+        path = PlaybackPaths.Bind(path, mounted);
         if (Math.Abs(delaySec) < 0.0005)
             conn.Exec("DELETE FROM audio_sync WHERE path = $p", ("$p", path));
         else

@@ -241,9 +241,14 @@ public class StartArgsTests {
     public void A_helper_run_is_told_apart_before_anything_else() {
         var args = StartArgs.Parse(["--faces", "models", "--data", "x"]);
         Assert.Equal(ChildJob.Faces, args.Child);
-        Assert.Equal(["models", "--data", "x"], args.ChildArgs);
-        Assert.Null(args.DataRoot);
-        Assert.Equal(ChildJob.Similar, StartArgs.Parse(["--similar", "a", "b"]).Child);
+        Assert.Equal(["models"], args.ChildArgs);
+        Assert.Equal("x", args.DataRoot);
+        var similar = StartArgs.Parse(["--similar", "a", "b", "3", "4.5", "--data", @"C:\test folder\가"]);
+        Assert.Equal(ChildJob.Similar, similar.Child);
+        Assert.Equal(["a", "b", "3", "4.5"], similar.ChildArgs);
+        Assert.Equal(@"C:\test folder\가", similar.DataRoot);
+        Assert.Empty(StartArgs.Parse(["--faces", "m", "--data"]).ChildArgs);
+        Assert.Null(StartArgs.Parse(["--similar", "a", "b"]).DataRoot);
     }
 
     [Fact]

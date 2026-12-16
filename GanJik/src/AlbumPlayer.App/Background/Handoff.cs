@@ -18,6 +18,15 @@ public static class Handoff {
 public static class ChildJobs {
     public const int NotThereYet = 64;
 
+    // The helper and any decoder it starts use the same records and scratch area as the calling catalog.
+    internal static void UsePaths(System.Diagnostics.ProcessStartInfo start, AppPaths paths) {
+        System.IO.Directory.CreateDirectory(paths.WorkDir);
+        start.ArgumentList.Add("--data");
+        start.ArgumentList.Add(paths.Root);
+        start.Environment["TEMP"] = paths.WorkDir;
+        start.Environment["TMP"] = paths.WorkDir;
+    }
+
     public static int Run(StartArgs args) {
         switch (args.Child) {
             case ChildJob.Similar when args.ChildArgs.Count >= 2: {

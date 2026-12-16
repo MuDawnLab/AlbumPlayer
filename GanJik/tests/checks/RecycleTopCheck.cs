@@ -34,8 +34,8 @@ public static class RecycleTopCheck {
                 File.Copy(photo, Path.Combine(media, $"사진 {i}.jpg"));
             }
         });
-        AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
-        var opened = await MadeUp.Open(data);
+        AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
+        var opened = await MadeUp.Open(data, before: c => MadeCheck.OnlyOwnDrive(c, data));
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         await Task.Run(() => { ViewerSetup.PutFonts(opened.Paths); MpvLibrary.EnsureLoaded(); });
@@ -60,8 +60,7 @@ public static class RecycleTopCheck {
             await Task.Delay(500);
 
             // ----- where it comes up: corners, edges and a grid of places of every monitor -----
-            // (Above it is only the top line: [Make a GIF], [Throw this part away] and [This part only, as a new file].)
-            string[] topRow = ["movingWindow", "removePart", "cutPart"];
+            // (It is at the end of the menu, with only [Close] after it.)
             int places = 0, under = 0, wrongTop = 0;
             string firstBad = "";
             foreach (var screen in viewer.Screens.All) {
@@ -71,20 +70,20 @@ public static class RecycleTopCheck {
                         var at = new PixelPoint(work.X + (int)((work.Width - 1) * fx), work.Y + (int)((work.Height - 1) * fy));
                         viewer.OpenControlsForChecks(at);
                         var controls = viewer.ControlsForChecks!;
-                        await Settle(controls, 90);
-                        var button = controls.ButtonsForChecks.First(b => b.Button.Command == "recycle").Control;
+                        await Settle(viewer, 90);
+                        var button = controls.LineForChecks("recycle")!;
                         var a = button.PointToScreen(new Point(0, 0));
                         var b = button.PointToScreen(new Point(button.Bounds.Width, button.Bounds.Height));
                         places++;
                         if (at.X >= a.X - 6 && at.X <= b.X + 6 && at.Y >= a.Y - 6 && at.Y <= b.Y + 6) { under++; firstBad = $"{at} in {a}..{b}"; }
-                        double top = button.TranslatePoint(new Point(0, 0), controls)!.Value.Y;
-                        if (controls.ButtonsForChecks.Any(o => o.Control != button && !topRow.Contains(o.Button.Command) && o.Control.IsEffectivelyVisible && o.Control.TranslatePoint(new Point(0, 0), controls)!.Value.Y < top + button.Bounds.Height)) wrongTop++;
+                        var shown = controls.MenuForChecks.Items.OfType<MenuItem>().Where(i => i.IsVisible).ToList();
+                        if (shown.IndexOf(button) != shown.Count - 2) wrongTop++;
                         controls.Close();
                         await Task.Delay(20);
                     }
             }
             Check(places > 0 && under == 0, $"at {places} places of {viewer.Screens.All.Count} monitor(s) the button was under the pointer {under} times {firstBad}");
-            Check(wrongTop == 0, "it is above every other button but the top line's ([Make a GIF] and the two of the part), alone in its line");
+            Check(wrongTop == 0, "the recycle line is the last but one, before [닫기]");
 
             // ----- pressed again and again in the shuffled folder, videos and photos -----
             for (int i = 0; i < 4; i++) {
@@ -92,14 +91,14 @@ public static class RecycleTopCheck {
                 bool here = await Until(() => viewer.Status is { Showing: true } s && s.Item?.Path == now);
                 viewer.OpenControlsForChecks(new PixelPoint(viewer.Position.X + 200, viewer.Position.Y + 150));
                 var controls = viewer.ControlsForChecks!;
-                await Settle(controls, 300);
-                var first = controls.ButtonsForChecks.First(b => b.Button.Command == "recycle");   // (the top line is above it)
-                if (i == 0 || Path.GetExtension(now) != Path.GetExtension(order[0])) await Snap(controls, "recycletop-" + (viewer.Status.Motion ? "video" : "photo"));
-                first.Control.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await Settle(viewer, 300);
+                var first = controls.LineForChecks("recycle")!;
+                if (i == 0 || Path.GetExtension(now) != Path.GetExtension(order[0])) await Snap(controls.WindowForChecks!, "recycletop-" + (viewer.Status.Motion ? "video" : "photo"));
+                controls.PressForChecks("recycle");
                 bool gone = await Until(() => !File.Exists(now) && File.Exists(Path.Combine(bin, Path.GetFileName(now))));
                 bool moved = await Until(() => viewer.Status is { Showing: true } s && s.Item?.Path == next && s.Count == order.Count - i - 1);
                 await Task.Delay(600);
-                Check(shuffled && here && gone && moved && first.Button.Command == "recycle" && viewer.Status.Item?.Path == next,
+                Check(shuffled && here && gone && moved && first != null && viewer.Status.Item?.Path == next,
                     $"shuffled, {i + 1}: \"{Path.GetFileName(now)}\" went to the bin ({gone}) and \"{viewer.Status.Item?.Name}\" is on (next in order: \"{Path.GetFileName(next)}\", {viewer.Status.Index + 1} of {viewer.Status.Count})");
             }
             // The order behind is the same one still.

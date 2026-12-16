@@ -62,8 +62,16 @@ public sealed partial class Catalog {
         r.Adjust.Numbers?.ToStored() ?? "", Esc(r.Spots.Text), Esc(r.Options.ToStored()), Esc(r.Options.Text), ((int)how).ToString(Inv));
 
     // cut, its original's record (0: none), where it was, the part, and whether it is made again exactly.
-    static string CutLine(string source, Part part, bool exact, long item) =>
-        string.Join("\t", "cut", item.ToString(Inv), Esc(source), R(part.StartMs), R(part.EndMs), exact ? "1" : "0");
+    // (And, last, what goes after the original's name when it is not the part's start time.)
+    static string CutLine(string source, Part part, CutHow how, long item, string ending = "", SubtitleBurn? burn = null) =>
+        string.Join("\t", "cut", item.ToString(Inv), Esc(source), R(part.StartMs), R(part.EndMs), HowText(how)) + (ending.Length > 0 || burn != null ? "\t" + Esc(ending) : "") + BurnText(burn);
+
+    // (The subtitles drawn in go last on a line, when there are any.)
+    static string BurnText(SubtitleBurn? burn) => burn == null ? "" : "\tb:" + Esc(burn.ToStored());
+
+    // How a cut or a new video is made, in the list of what waits: "0" copied, "1" made again whole, "2" quick and exact.
+    static string HowText(CutHow how) => how switch { CutHow.Exact => "1", CutHow.Quick => "2", _ => "0" };
+    static CutHow HowOf(string text) => text switch { "1" => CutHow.Exact, "2" => CutHow.Quick, _ => CutHow.Copy };
 
     static bool Number(string text, out double value) => double.TryParse(text, NumberStyles.Float, Inv, out value) && double.IsFinite(value);
 
@@ -87,8 +95,11 @@ public sealed partial class Catalog {
     // What the list says now: from memory only (under its lock).
     string WaitingText() {
         var lines = new List<string>();
-        var now = Line.Snapshot().Where(e => e.Stored != null).ToList();
-        if ((Line.HeldAll || heldBefore) && now.Count + waitingBefore.Count > 0) lines.Add("held");
+        var entries = Line.Snapshot();
+        var now = entries.Where(e => e.Stored != null && !e.Job.Stop.IsCancellationRequested && Jobs.Find(e.Id)?.IsOpen == true).ToList();
+        if (Line.HeldAll || heldBefore) {
+            if (now.Count + waitingBefore.Count > 0 || entries.Any(e => !e.Asked && !e.Job.Stop.IsCancellationRequested)) lines.Add("held");
+        }
         lines.AddRange(waitingBefore);
         lines.AddRange(now.Select(e => e.Stored!));
         return lines.Count == 0 ? "" : WaitingHead + "\n" + string.Join("\n", lines) + "\n";
@@ -134,38 +145,48 @@ public sealed partial class Catalog {
     /// <summary>... and comes back to the line once the drives have answered (one whose drive is not plugged in waits on the line, saying
     /// so, until it is). What can't be read of it is left out.</summary>
     internal void ResumeMakings() {
-        if (closed || Moving == null) return;
+        if (closed) return;
         // (Under the list's lock: what is written meanwhile has each of them once, from the last run or on the line.)
         lock (waitingGate) {
-            if (waitingBefore.Count == 0) return;
             if (heldBefore) Line.Restore(true);
+            if (waitingBefore.Count == 0) { heldBefore = false; return; }
+            bool tools = Moving != null;
             foreach (string one in waitingBefore) {
+                if (!tools && !one.StartsWith("jpg\t", StringComparison.Ordinal)) continue;
                 try { Resume(one.Split('\t')); }
                 catch (Exception problem) { ErrorLog.Quiet(problem); }
             }
-            waitingBefore.Clear();
-            heldBefore = false;
+            if (tools) waitingBefore.Clear();
+            else waitingBefore.RemoveAll(one => one.StartsWith("jpg\t", StringComparison.Ordinal));
+            if (waitingBefore.Count == 0) heldBefore = false;
         }
         KeepWaiting();
     }
 
     void Resume(string[] p) {
         if (p.Length < 2 || !long.TryParse(p[1], NumberStyles.None, Inv, out long item)) return;
+        if (p[0] == "jpg") { ResumeExport(p, item); return; }
         // A new video without parts taken out, with picked parts joined, or with only a box kept, and videos joined (Catalog.Edit.cs).
-        if (p[0] == "edit") { ResumeEdit(p, item); return; }
-        if (p[0] == "parts") { ResumeParts(p, item); return; }
+        SubtitleBurn? burn = null;
+        if (p.Length > 1 && p[^1].StartsWith("b:", StringComparison.Ordinal)) {
+            // A missing subtitle snapshot still counts as a request. Report its loss and keep the original.
+            burn = SubtitleBurn.Parse(Unesc(p[^1][2..])) ?? new SubtitleBurn();
+            p = p[..^1];
+        }
+        if (p[0] == "edit") { ResumeEdit(p, item, burn); return; }
+        if (p[0] == "parts") { ResumeParts(p, item, burn); return; }
         if (p[0] == "join") { ResumeJoin(p); return; }
-        if (p[0] == "autocover" && p.Length is 5 or 6) {
+        if (p[0] == "autocover" && p.Length is 5 or 6 or 7) {
             string source = Unesc(p[2]);
             if (source.Length == 0 || !int.TryParse(p[3], NumberStyles.None, Inv, out int count)) return;
-            QueueAutoCoverOne(source, count, p[4] == "1", item, kept: true, straight: p.Length == 6 && p[5] == "1");
+            QueueAutoCoverOne(source, count, p[4] == "1", item, kept: true, straight: p.Length >= 6 && p[5] == "1", checkpoint: p.Length == 7 ? p[6] : null);
             return;
         }
-        if (p[0] == "cut" && p.Length == 6) {
+        if (p[0] == "cut" && p.Length is 6 or 7) {
             string source = Unesc(p[2]);
             if (source.Length == 0 || !Number(p[3], out double a) || !Number(p[4], out double b) || a < 0 || b <= a) return;
             var part = new Part(a, b);
-            CutPart(source, part, p[5] == "1", null, null, item, kept: true).ContinueWith(task => {
+            CutPart(source, part, HowOf(p[5]), null, null, item, kept: true, p.Length == 7 ? Unesc(p[6]) : "", burn).ContinueWith(task => {
                 var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
                 if (!closed) CutResumed?.Invoke(source, part, outcome);
             }, TaskScheduler.Default);

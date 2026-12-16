@@ -13,7 +13,13 @@ namespace AlbumPlayer.App.Making;
 /// <summary>[Add text ▾]: folded away until wanted. Holds all text controls: text input, position, size, quick looks,
 /// font, letter/edge colors, edge thickness and band behind the text.</summary>
 public sealed class TextStyleFold : StackPanel {
-    static bool lastOpen;
+    // Open or closed is kept for the next time, also after the app is closed (closed at first).
+    const string OpenKey = "gifTextOpen";
+    static bool forgotForChecks;
+    static bool lastOpen {
+        get => !forgotForChecks && AppState.Settings.Ui(OpenKey) == "1";
+        set { forgotForChecks = false; AppState.Remember(OpenKey, value ? "1" : null); }
+    }
 
     readonly Button opener;
     readonly StackPanel body = new() { Margin = new Thickness(0, 6, 0, 4) };
@@ -201,5 +207,5 @@ public sealed class TextStyleFold : StackPanel {
     internal (ColorRow Letters, ColorRow Edges, ColorRow Bands) ColorsForChecks => (letters, edges, bands);
     internal (NumberBox Edge, NumberBox Strength, CheckBox Band, StackPanel Rows) BandForChecks => (edge, strength, band, bandRows);
     internal IReadOnlyList<Button> LooksForChecks => looks.Children.OfType<Button>().ToArray();
-    internal static void ForgetForChecks() => lastOpen = false;
+    internal static void ForgetForChecks() => forgotForChecks = true;
 }

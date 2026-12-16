@@ -270,6 +270,14 @@ public static partial class DuskCheck {
         Say("== Ctrl+Z: its question closed with Esc gives it all up, and a rename that can't be undone leaves the tile where its file is (101) ==");
         if (await NightCheck.Open() is not { } room) return;
         var catalog = room.Catalog;
+        await catalog.CheckDrivesForChecks();
+        string bin = Path.Combine(room.Data, "bin");
+        catalog.BinForChecks = path => {
+            Directory.CreateDirectory(bin);
+            string to = Path.Combine(bin, Path.GetFileName(path));
+            File.Move(path, to);
+            return to;
+        };
         try {
             string to = Path.Combine(room.Media, "옮길 곳"), cat = Path.Combine(room.Media, "고양이.jpg"), dog = Path.Combine(room.Media, "강아지.jpg");
             await Task.Run(() => {
@@ -326,6 +334,63 @@ public static partial class DuskCheck {
             await Until(() => folder.Tiles.IsSettled && folder.Tiles.Tiles.Any(t => t.Name == "하나 더.jpg"), 10000);
             await Settle(folder, 300);
             Check(folder.Tiles.Selected is { Count: 1 } one && PathText.Same(one[0].Path, named), $"the list read again: the chosen tile is still that file ({(folder.Tiles.Selected.Count == 1 ? folder.Tiles.Selected[0].Name : folder.Tiles.Selected.Count + " chosen")})");
+            Place(folder, 960, 660);
+            await Settle(folder, 300);
+            await Snap(folder, "undo-rename-conflict");
+            await Task.Run(() => File.Move(dog, dog + ".other"));
+            folder.FileKeyForChecks(Key.Z, control: true);
+            Check(await Until(() => File.Exists(dog) && !File.Exists(named) && folder.Tiles.Tiles.Any(t => t.Path == dog), 8000), "the rename can be retried");
+            var old = folder.Tiles.Tiles.First(t => t.Path == dog);
+            await Task.Run(() => {
+                File.Move(dog, dog + ".old");
+                File.Copy(dog + ".old", dog);
+                File.SetLastWriteTimeUtc(dog, DateTime.FromFileTimeUtc(old.File.ModifiedFt));
+            });
+            folder.DeleteForChecks(old);
+            Check(await Until(() => folder.Notices.Showing?.Title == WorkTexts.NotRecycled.Now, 8000) && File.Exists(dog),
+                "a different file with the same name, size and modification time stays");
+            await Settle(folder, 250);
+            await Snap(folder, "undo-namesake");
+            await Task.Run(() => { File.Move(dog, dog + ".second"); File.Move(dog + ".old", dog); });
+            catalog.Open(room.Media, WorkRank.OnScreen, fresh: true);
+            await Until(() => folder.Tiles.Tiles.Any(t => t.Path == dog && t.File.FileId == old.File.FileId), 8000);
+            folder.DeleteForChecks(old);
+            if (Check(await Until(() => !File.Exists(dog) && folder.Notices.Showing?.Actions.Any(a => a.Label == ViewerTexts.Undo.Now) == true, 8000),
+                "the album offers Undo for an original in the simulated Recycle Bin")) {
+                await Settle(folder, 250);
+                await Snap(folder, "undo-bin-offer");
+                await Task.Run(() => File.Move(dog + ".second", dog));
+                folder.Notices.Showing!.Actions.First(a => a.Label == ViewerTexts.Undo.Now).Run();
+                Check(await Until(() => folder.Notices.Showing?.Title == FileTexts.RestoreFailed.Now, 8000) && File.Exists(dog) && engine.CanUndo,
+                    "the button refused to overwrite a new file and kept the undo");
+                await Settle(folder, 250);
+                await Snap(folder, "undo-bin-conflict");
+                await Task.Run(() => File.Move(dog, dog + ".second"));
+                folder.FileKeyForChecks(Key.Z, control: true);
+                Check(await Until(() => File.Exists(dog) && !engine.CanUndo, 8000), "Ctrl+Z restored the original");
+            }
+            if (TestMedia.RealFile("11227827_2376_2970.jpg") is { } sample)
+                await Task.Run(() => File.Copy(sample, Path.Combine(room.Media, "보기.jpg")));
+            catalog.Open(room.Media, WorkRank.OnScreen, fresh: true);
+            var other = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(room.Media));
+            FolderWindows.Track(other);
+            Place(other, 960, 660);
+            other.Show();
+            var windows = new[] { folder, other };
+            string third = Path.Combine(room.Media, "하나 더.jpg");
+            bool Selected(string path) => windows.All(w => w.Tiles.Selected is { Count: 1 } chosen &&
+                chosen[0].Path == path && chosen[0].File.FileId == old.File.FileId);
+            try {
+                if (!Check(await Until(() => windows.All(w => w.Tiles.IsSettled && w.Tiles.Tiles.Any(t => t.Path == dog && t.File.FileId == old.File.FileId)), 10000),
+                    "both windows show the restored file")) return;
+                foreach (var window in windows) window.Tiles.SelectForChecks(window.Tiles.Tiles.ToList().FindIndex(t => t.Path == dog));
+                await engine.RenameFiles([(dog, Path.GetFileName(third)), (third, Path.GetFileName(dog))]);
+                Check(await Until(() => Selected(third), 8000), "both windows keep the same file selected across a name swap");
+                await Settle(other, 250);
+                await Snap(other, "undo-swap");
+                other.FileKeyForChecks(Key.Z, control: true);
+                Check(await Until(() => Selected(dog) && !engine.CanUndo, 8000), "undo in the second window restores both selections");
+            } finally { other.Close(); }
             folder.Close();
         } finally { await NightCheck.Close(room); }
     }

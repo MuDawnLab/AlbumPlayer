@@ -30,7 +30,7 @@ public sealed partial class Catalog {
 
     /// <summary>Like <see cref="NamedCoverCopies(IReadOnlyList{ValueTuple{CoverRecord, string}}, CancellationToken)"/>,
     /// but hands over an original-quality picture even when CoverFull was off: existing full-size file → attached LoveMyShelf
-    /// cover file → rendered on demand from the original → thumbnail picture on C: as fallback.</summary>
+    /// cover file → rendered on demand from the original. Failed renders never substitute the original.</summary>
     public string?[] NamedCoverCopies(IReadOnlyList<(CoverRecord Cover, string Name, string OriginalPath, MediaKind Kind, long ItemId)> covers, LibraryModel? model, CancellationToken stop) {
         IoGuard.AssertOffUi();
         var side = new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount / 2, 1, 4), CancellationToken = stop };
@@ -42,9 +42,12 @@ public sealed partial class Catalog {
                     var (cover, _, originalPath, kind, itemId) = covers[i];
                     string? path = FullOf(cover) ?? OldCoverPictureOf(model, itemId, cover.Id);
                     if (path == null && (cover.IsOutside || originalPath.Length > 0)) {
+                        if (!cover.Drawings.IsEmpty || !cover.IsOutside && model != null && !SameSource(model, itemId, originalPath)) return;
                         temps[i] = RenderFullForShare(cover, originalPath, kind, stop);
+                        if (!cover.IsOutside && model != null && !SameSource(model, itemId, originalPath)) return;
                         path = temps[i];
                     }
+                    if (path == null && originalPath.Length > 0) return;
                     path ??= CoverPicture(cover);
                     var file = new FileInfo(path);
                     if (file.Exists) from[i] = file;
@@ -57,11 +60,18 @@ public sealed partial class Catalog {
             var copies = new string?[covers.Count];
             var places = new SharePlace?[covers.Count];
             try {
-                for (int i = 0; i < covers.Count; i++)
-                    if (from[i] is { } file) places[i] = TakeShareName(file, covers[i].Name, Path.GetExtension(file.Name) is { Length: > 1 } ext ? ext : ".jpg");
+                for (int i = 0; i < covers.Count; i++) {
+                    stop.ThrowIfCancellationRequested();
+                    if (from[i] is { } file) places[i] = TakeShareName(file, covers[i].Name, Path.GetExtension(file.Name) is { Length: > 1 } ext ? ext : ".jpg", deferCheck: true);
+                }
                 Parallel.For(0, covers.Count, side, i => {
                     if (places[i] is not { } place) return;
-                    try { copies[i] = WriteShare(place); }
+                    try {
+                        // Compare both files outside the name lock. Only competing names need a second lookup.
+                        if (place.There && Digest(place.Target) != Digest(place.Source))
+                            places[i] = place = TakeShareName(from[i]!, covers[i].Name, Path.GetExtension(place.Target));
+                        copies[i] = WriteShare(place);
+                    }
                     catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); }
                 });
             } finally { foreach (var place in places) if (place is { } one) LetShareNameGo(one); }
@@ -80,7 +90,7 @@ public sealed partial class Catalog {
         foreach (var row in MadeRules.ForCover(rows, covers, coverId)) {
             if (row.How != MadeHow.OldApp || row.Kind != MadeKind.Picture) continue;
             if (model.Item(row.ItemId) is not { RecycledUtc: 0, MissingSinceUtc: 0 } item) continue;
-            if (model.PathOf(item) is { } path && File.Exists(path)) return path;
+            if (model.PathOf(item) is { } path && SameSource(model, item.Id, path)) return path;
         }
         return null;
     }
@@ -123,6 +133,24 @@ public sealed partial class Catalog {
         }
     }
 
+    internal string? ShortShare(string source, double sceneMs, int seconds) {
+        IoGuard.AssertOffUi();
+        if (FfmpegPath is not { } ffmpeg || FfprobePath is not { } ffprobe) return null;
+        double start = Math.Max(0, sceneMs - seconds * 1000d);
+        double end = sceneMs + seconds * 1000d;
+        Directory.CreateDirectory(paths.WorkDir);
+        string temp = Path.Combine(paths.WorkDir, Guid.NewGuid().ToString("N") + Path.GetExtension(source));
+        try {
+            for (int w = 0; w < CutRules.Ways; w++) {
+                var (exit, _) = Ffmpeg.RunLines(ffmpeg, CutRules.CopyArguments(source, temp, start, end, w), CutTimeoutMs, CancellationToken.None, _ => { });
+                if (exit == 0 && Usable(ffprobe, temp, CancellationToken.None))
+                    return ShareCopy(temp, PathText.NameOf(source), Path.GetExtension(source));
+                DeleteQuietly(temp);
+            }
+            return null;
+        } finally { DeleteQuietly(temp); }
+    }
+
     readonly Lock shareGate = new();
     // What is in the folder of copies, so that giving a file its name asks the disk nothing: read once, with the old
     // copies taken away, and again when a day has passed.
@@ -153,7 +181,7 @@ public sealed partial class Catalog {
     static string ShareFolder(AppPaths paths) => Path.Combine(paths.WorkDir, "share");
 
     // The name a copy gets, taken so that nothing else gets it meanwhile.
-    SharePlace TakeShareName(FileInfo from, string originalName, string ending) {
+    SharePlace TakeShareName(FileInfo from, string originalName, string ending, bool deferCheck = false) {
         string folder = ShareFolder(paths);
         string stem = Path.GetFileNameWithoutExtension(originalName);
         if (stem.Length > 80) stem = stem[..80].TrimEnd();
@@ -168,7 +196,10 @@ public sealed partial class Catalog {
                 bool taken = there.TryGetValue(name, out var have);
                 if (taken && have != about) continue;
                 // The same file copied again is the same copy again (taken away by somebody meanwhile, it is made again).
-                if (taken && File.Exists(target)) return new SharePlace(from.FullName, target, about, true);
+                if (File.Exists(target)) {
+                    if (!taken || !deferCheck && Digest(target) != Digest(from.FullName)) continue;
+                    return new SharePlace(from.FullName, target, about, true);
+                }
                 shareWriting.Add(name);
                 return new SharePlace(from.FullName, target, about, false);
             }
@@ -178,7 +209,7 @@ public sealed partial class Catalog {
     string WriteShare(SharePlace place) {
         if (place.There) return place.Target;
         Directory.CreateDirectory(Path.GetDirectoryName(place.Target)!);
-        File.Copy(place.Source, place.Target, true);
+        File.Copy(place.Source, place.Target, false);
         // (A copy has the time of what it was copied from: how old the copy itself is, is told by when it was made.)
         File.SetCreationTimeUtc(place.Target, DateTime.UtcNow);
         lock (shareGate) if (shareThere != null) shareThere[Path.GetFileName(place.Target)] = place.About;

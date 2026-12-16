@@ -43,6 +43,7 @@ public sealed class SubtitleFile {
     /// <summary>The file's size and time when it was read, to notice someone else changing it before a save.</summary>
     public long StampLength { get; set; }
     public long StampTime { get; set; }
+    public bool Extracted { get; set; }
 
     Encoding encoding = new UTF8Encoding(false, true);
     byte[] prefix = [];

@@ -233,6 +233,29 @@ public class ViewTests {
 
     static FolderListing Listing(string path, params FileEntry[] files) => new() { Path = path, Files = files };
 
+    [Fact]
+    public void Extended_search_matches_a_fresh_query_after_composition_or_filters() {
+        var tiles = TileComposer.Compose([Listing(@"E:\P", File("각.jpg"), File("여름-휴가.png"), File("여름.jpg"), File("가.mp4"))], ModelWithCovers());
+        var session = new ViewSession(tiles);
+        foreach (var q in new[] { "가", "각", "여름", "여름휴", "여름휴가", "여름 휴", "휴가 여름", "여름_휴가", "여름", "-", "-각", "#", "각", "" }) {
+            var query = new ViewQuery { Search = q };
+            var expected = new ViewSession(tiles).Apply(query);
+            var actual = session.Apply(query);
+            Assert.Equal(expected.Tiles, actual.Tiles);
+            Assert.Equal(expected.InSource, actual.InSource);
+            Assert.Equal(expected.Formats, actual.Formats);
+        }
+        session.Apply(new ViewQuery { Search = "여", Formats = new HashSet<string> { "JPG" } });
+        Assert.Equal(2, session.Apply(new ViewQuery { Search = "여름" }).Tiles.Count);
+    }
+
+    [Fact]
+    public void Folder_ancestors_include_drive_and_network_roots() {
+        FoundFolder F(string path) => new(path, "", "", "", "", 0, false);
+        var result = FolderSearch.OutermostConnected([F(@"C:\one"), F(@"C:\"), F(@"\\s\share\sub"), F(@"\\s\SHARE"), F(@"\\s\shares")]);
+        Assert.Equal([@"C:\", @"\\s\SHARE", @"\\s\shares"], result);
+    }
+
     static LibraryModel ModelWithCovers() {
         var table = new VolumeTable([new VolumeRecord { Id = 1, Serial = 1, TotalBytes = 1, FileSystem = "NTFS" }],
             [new MountedVolume { Letter = "E", Serial = 1, TotalBytes = 1, FileSystem = "NTFS" }]);
@@ -413,6 +436,9 @@ public class ListingBookTests {
         book.Put(new FolderListing { Path = @"E:\Other", Files = [File("o.jpg")] });
         Assert.Equal([@"E:\P", @"E:\P\b", @"E:\P\a", @"E:\P\a\deep"], book.Tree(@"E:\P\").Select(l => l.Path));
         Assert.Equal(6, book.Tree(@"E:\P", skipHiddenAndLinks: false).Count);
+        var cancelled = new CancellationToken(canceled: true);
+        Assert.Throws<OperationCanceledException>(() => book.Tree(@"E:\P", stop: cancelled));
+        Assert.Equal(4, book.Tree(@"E:\P").Count);
         Assert.Empty(book.Tree(@"E:\Nowhere"));
         book.ForgetTree(@"E:\P");
         Assert.Null(book.Find(@"E:\P\a\deep"));
@@ -523,6 +549,32 @@ public class WorkTests {
             Assert.True(clock.ElapsedMilliseconds >= 50);
             Assert.Equal(1, SlowDiskSim.Touched);
         } finally { SlowDiskSim.Set(null, 0); }
+    }
+
+    [Fact]
+    public void Queue_events_do_not_overwrite_results_or_another_files_progress() {
+        var jobs = new JobRegistry();
+        var first = jobs.Start(JobKind2.Make, "first");
+        var next = jobs.Start(JobKind2.Make, "next");
+        first.Report(.3, "part one");
+        first.Schedule(1, "paused");
+        first.Report(.4, "part two");
+        Assert.Equal(JobPhase.Waiting, jobs.Find(first.Id)!.Phase);
+        Assert.Equal("paused", jobs.Find(first.Id)!.Detail);
+        Assert.Equal(.4, jobs.Find(first.Id)!.Progress);
+        next.Schedule(1, "waiting");
+        first.Schedule(3, "");
+        first.Schedule(2, "late");
+        Assert.Equal(JobPhase.Running, jobs.Find(first.Id)!.Phase);
+        Assert.Equal("part two", jobs.Find(first.Id)!.Detail);
+        Assert.Equal(-1, jobs.Find(next.Id)!.Progress);
+        first.Done("result.jpg");
+        first.Schedule(4, "waiting");
+        first.Report(.9);
+        Assert.Equal("result.jpg", jobs.Find(first.Id)!.Detail);
+        next.Cancelled();
+        Assert.Equal("", jobs.Find(next.Id)!.Detail);
+        Assert.Equal(JobPhase.Cancelled, jobs.Find(next.Id)!.Phase);
     }
 
     [Fact]

@@ -146,6 +146,8 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
     readonly Dictionary<object, TileWant[]> wantedBy = new();   // each window's (and each folder area's) own list
     volatile TileWant[] wanted = [];
     volatile HashSet<string> wantedKeys = new(StringComparer.Ordinal);
+    // Do not fetch an evicted prediction in a loop while the viewport is unchanged.
+    readonly HashSet<string> evictedAhead = new(StringComparer.Ordinal);
     long heldBytes;
     volatile bool closed;
 
@@ -198,6 +200,11 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
     /// <summary>The picture in memory for this key, or null. The best one held is given even when it is smaller
     /// than wanted (a bigger one is on its way if it was asked for).</summary>
     public TImage? Get(string key) => Get(key, out _);
+
+    public bool IsHeld(string key) {
+        lock (gate) return held.ContainsKey(key);
+    }
+
 
     static double GdsfPriority(double clockL, long hits, long bytes) {
         var mp = MathParams.Current;
@@ -260,8 +267,18 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
                         if (one.InView && !all[index].InView) all[index] = all[index] with { InView = true };
                     } else { at[one.Key] = all.Count; all.Add(one); }
                 }
-            wantedKeys = new HashSet<string>(at.Keys, StringComparer.Ordinal);
-            wanted = all.ToArray();
+            // Preserve turn-taking within each priority, including shared keys promoted by another window.
+            var visible = new HashSet<string>(StringComparer.Ordinal);
+            var queue = new TileWant[all.Count];
+            int next = 0;
+            foreach (var item in all)
+                if (item.InView) { visible.Add(item.Key); queue[next++] = item; }
+            foreach (var item in all) if (!item.InView) queue[next++] = item;
+            lock (gate) {
+                evictedAhead.RemoveWhere(k => !at.ContainsKey(k) || visible.Contains(k));
+                wantedKeys = visible;
+                wanted = queue;
+            }
         }
         if (wants.Count == 0) return;
         var lanes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -342,7 +359,10 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
 
     Needs Need(TileWant want) {
         Held? have;
-        lock (gate) held.TryGetValue(want.Key, out have);
+        lock (gate) {
+            if (!want.InView && evictedAhead.Contains(want.Key)) return Needs.Nothing;
+            held.TryGetValue(want.Key, out have);
+        }
         bool savedUsable = want.SavedFile != null && !savedBroken.ContainsKey(want.Key);
         if (have == null) {
             if (Waiting(want.Key)) return Needs.Nothing;
@@ -398,11 +418,12 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
                 string? minKey = null;
                 Held? minHeld = null;
                 foreach (var kv in held) {
-                    if (keep.Contains(kv.Key) || kv.Key == key) continue;
+                    if (keep.Contains(kv.Key)) continue;
                     if (minHeld == null || kv.Value.Priority < minHeld.Priority) { minKey = kv.Key; minHeld = kv.Value; }
                 }
                 if (minKey != null && minHeld != null) {
                     held.Remove(minKey);
+                    evictedAhead.Add(minKey);
                     heldBytes -= minHeld.Bytes;
                     if (double.IsFinite(minHeld.Priority) && minHeld.Priority > gdsfClock) gdsfClock = minHeld.Priority;
                     gone.Add(minHeld.Image);
@@ -411,12 +432,13 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
                 if (heldBytes > limit) {
                     var victims = new List<(string Key, Held Entry)>();
                     foreach (var kv in held) {
-                        if (!keep.Contains(kv.Key) && kv.Key != key) victims.Add((kv.Key, kv.Value));
+                        if (!keep.Contains(kv.Key)) victims.Add((kv.Key, kv.Value));
                     }
                     victims.Sort((a, b) => a.Entry.Priority.CompareTo(b.Entry.Priority));
                     foreach (var (vKey, vEntry) in victims) {
                         if (heldBytes <= limit) break;
                         if (held.Remove(vKey)) {
+                            evictedAhead.Add(vKey);
                             heldBytes -= vEntry.Bytes;
                             if (double.IsFinite(vEntry.Priority) && vEntry.Priority > gdsfClock) gdsfClock = vEntry.Priority;
                             gone.Add(vEntry.Image);
@@ -435,6 +457,7 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
         lock (gate) {
             gone = held.Values.Select(h => h.Image).ToList();
             held.Clear();
+            evictedAhead.Clear();
             gdsfClock = 0;
             heldBytes = 0;
         }
@@ -633,7 +656,8 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
             }
             try {
                 bool standIn = false;
-                foreach (var one in wanted) {
+                var requested = wanted;
+                foreach (var one in requested) {
                     if (!string.Equals(VolumeQueues.LineOf(one.Path), line, StringComparison.OrdinalIgnoreCase)) continue;
                     var need = Need(one);
                     if ((need == Needs.Original || need == Needs.StandIn) && working.TryAdd("s|" + one.Key, 0)) { want = one; standIn = need == Needs.StandIn; break; }
@@ -654,6 +678,9 @@ public sealed class TileSupply<TImage> : IDisposable where TImage : class {
                         }
                     }
                     try {
+                        // Drive identification can outlast a page change. Avoid decoding a
+                        // file that has since left every window's request list.
+                        if (!ahead && !ReferenceEquals(requested, wanted) && !wanted.Any(w => w.Key == want.Key)) continue;
                         long started = Stopwatch.GetTimestamp();
                         if (standIn) MakeStandIn(want);
                         else {

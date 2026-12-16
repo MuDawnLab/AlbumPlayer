@@ -7,6 +7,10 @@ namespace AlbumPlayer.Windows;
 /// <summary>What a file is at one moment, read from one open handle: its size, its times exactly as Windows keeps
 /// them, the serial number of its volume and its number on that volume.</summary>
 public readonly record struct FileStamp(long Size, long ModifiedFt, long CreatedFt, uint VolumeSerial, ulong FileId, uint Attributes, uint Links) {
+    public FileFacts Facts => new(Size, ModifiedFt, CreatedFt, FileId);
+    public bool Matches(FileFacts expected) => !IsFolder && Size == expected.Size && ModifiedFt == expected.ModifiedFt &&
+        (expected.FileId != 0 ? FileId == expected.FileId : expected.CreatedFt == 0 || CreatedFt == expected.CreatedFt);
+    public bool Matches(FileStamp expected) => VolumeSerial == expected.VolumeSerial && Matches(expected.Facts);
     public bool IsFolder => (Attributes & 0x10) != 0;
     public bool IsReadOnly => (Attributes & 0x1) != 0;
     /// <summary>A link, or a cloud file (OneDrive keeps this mark on files that are here too).</summary>
@@ -85,6 +89,25 @@ public static unsafe partial class FileIdentity {
     public static FileStamp? Read(SafeFileHandle file) {
         BY_HANDLE_FILE_INFORMATION info;
         return GetFileInformationByHandle(file, &info) ? StampOf(info) : null;
+    }
+
+    // FILE_RENAME_INFO names the destination and never replaces it. Check and rename the same handle
+    // so a different file cannot take the source name between the two operations.
+    public static void RenameChecked(string path, string to, FileStamp expected) {
+        IoGuard.AssertOffUi();
+        using var handle = CreateFile(Long(path), DELETE | FILE_READ_ATTRIBUTES, FILE_SHARE_READ, 0, OPEN_EXISTING,
+            FILE_FLAG_OPEN_REPARSE_POINT, 0);
+        if (handle.IsInvalid) throw new IOException(new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()).Message);
+        if (Read(handle) is not { } now || !now.Matches(expected)) throw new IOException(FileTexts.DifferentFile.Now);
+        string target = Long(Path.GetFullPath(to));
+        int offset = 2 * IntPtr.Size;
+        byte[] info = new byte[offset + sizeof(uint) + (target.Length + 1) * sizeof(char)];
+        fixed (byte* p = info) {
+            *(uint*)(p + offset) = (uint)(target.Length * sizeof(char));
+            target.AsSpan().CopyTo(new Span<char>(p + offset + sizeof(uint), target.Length));
+            if (!SetFileInformationByHandle(handle, 3, p, (uint)info.Length))
+                throw new IOException(new System.ComponentModel.Win32Exception(Marshal.GetLastPInvokeError()).Message);
+        }
     }
 
     /// <summary>The stamp of the file or folder at a path, or null when it is not there or can't be opened.

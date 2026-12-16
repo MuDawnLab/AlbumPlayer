@@ -23,6 +23,14 @@ internal static class Program {
         }
 
         var args = StartArgs.Parse(argv);
+#if STORE_PREVIEW
+        // Keep preview runs outside normal migration, shell registration and update flows.
+        if (string.IsNullOrWhiteSpace(args.DataRoot)) {
+            var root = Packaging.IsPackaged ? Packaging.DataRoot(null)
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            args = args with { DataRoot = System.IO.Path.Combine(root, "AlbumPlayer.StorePreview") };
+        }
+#endif
         // The records folder is only named here; nothing touches the disk on this thread.
         var paths = new AppPaths(Packaging.DataRoot(args.DataRoot));
         ErrorLog.Use(paths.Root);
@@ -46,6 +54,11 @@ internal static class Program {
         // into that folder (for the site). No window opens.
         if (argv.Length >= 2 && argv[0] == AiGuide.WriteSwitch) return AiGuide.WriteFirstValues(argv[1]) ? 0 : 1;
 
+        // Started on a desktop nobody sees (some tools start programs that way): this copy starts again on the person's desktop
+        // and leaves, so its windows, and those of every later start handed to it, can be seen. Not for the checks.
+        bool offScreen = args.Check == null && !args.NoFocus && SeenDesktop.IsOffScreen();
+        bool startSmall = false;
+        if (offScreen && SeenDesktop.StartAgainOnSeen(startSmall)) return 0;
         var single = new SingleInstance(paths.Root, holdSetupMutex: !Packaging.IsPackaged && args.DataRoot == null && !AppEdition.IsPersonal);
         if (!single.IsFirst) return Handoff.ToRunningCopy(single, args.OpenPath);
         // The copy from GitHub started from inside the ZIP, or without the files beside it: a box says how to unpack it. After the

@@ -5,6 +5,7 @@ using Avalonia.Threading;
 using AlbumPlayer.App;
 using AlbumPlayer.App.Background;
 using AlbumPlayer.App.Viewer;
+using AlbumPlayer.App.Windows;
 using AlbumPlayer.Core;
 using AlbumPlayer.Media.Mpv;
 using SkiaSharp;
@@ -57,18 +58,22 @@ public static class RealFilesCheck {
     }
 
 
-    public static async Task Run() {
+    public static async Task Run(bool ratesOnly = false) {
         Say("== the large view with the sample media files (hidden windows, no sound) ==");
         if (TestMedia.RealFolder() is not { } folder) { Say("      (no sample media folder: skipped)"); return; }
         string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         string saves = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "real-saves");
-        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
+        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
             .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether);
         AppState.UseForChecks(basic);
-        var opened = await MadeUp.Open(data);
+        var opened = await MadeUp.Open(data, before: c => MadeCheck.OnlyOwnDrive(c, data));
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
-        await Task.Run(() => { ViewerSetup.PutFonts(opened.Paths); MpvLibrary.EnsureLoaded(); });
+        await Task.Run(() => {
+            ViewerSetup.PutFonts(opened.Paths);
+            MpvLibrary.EnsureLoaded();
+            catalog.UseToolsForChecks(TestMedia.Ffmpeg(), TestMedia.Ffprobe());
+        });
         ViewerSetup.NewFilesFolderForChecks = saves;
         ViewerWindow.StartMutedForChecks = true;
         ViewerWindow.TreatAsActive = true;
@@ -89,6 +94,25 @@ public static class RealFilesCheck {
             }
             Say($"      {items.Count} files to look at: {items.Count(i => i.Kind == MediaKind.Video)} videos, {items.Count(i => i.Kind == MediaKind.Animation)} moving pictures, {items.Count(i => i.Kind == MediaKind.Photo)} photos");
             if (items.Count == 0) { Fail("nothing to open"); return; }
+            // The album and the viewer have different readers. A thumbnail alone cannot verify playback.
+            var heic = items.FirstOrDefault(i => i.Name.EndsWith(".heic", StringComparison.OrdinalIgnoreCase));
+            if (!ratesOnly && heic != null && PathText.Parent(heic.Path) is { } parent) {
+                var album = new FolderWindow(catalog, AlbumPlayer.Core.Place.Folder(parent));
+                Place(album, 960, 663);
+                album.Show();
+                try {
+                    if (await Until(() => album.Tiles.Tiles.Any(t => t.Path == heic.Path), 15000)) {
+                        var tile = album.Tiles.Tiles.First(t => t.Path == heic.Path);
+                        album.Tiles.Reveal(album.Tiles.Tiles.ToList().IndexOf(tile));
+                        var key = Catalog.MemoryKeyOf(tile);
+                        await Until(() => catalog.Tiles.Get(key) != null, 15000);
+                        var size = catalog.Tiles.Get(key)?.PixelSize;
+                        Check(size is { Width: > 0, Height: > 0 }, $"HEIC album thumbnail: {size}");
+                        await Settle(album);
+                        await Snap(album, "real-heic-album");
+                    } else Fail("HEIC missing from album");
+                } finally { album.Close(); }
+            }
 
             var plain = new Window { Width = 300, Height = 200, Content = new TextBlock { Text = "warm-up" } };
             plain.Show();
@@ -149,6 +173,28 @@ public static class RealFilesCheck {
                 if (!await Until(() => window.Status.Index == at && window.Status.Showing, 15000)) { Fail("did not come up again: " + item.Name); continue; }
                 Say($"   -- {item.Name} ({TimeText.Size(item.Size)}, {TimeText.Length(window.Status.DurationMs)})");
                 double length = window.Status.DurationMs;
+
+                if (ratesOnly) {
+                    foreach (int playRate in new[] { 1, 2 }) {
+                        engine.Command(playRate == 1 ? "speedReset" : "double");
+                        engine.Seek(0);
+                        engine.SetPaused(false);
+                        Check(await Until(() => window.Status.Speed == playRate), $"speed set to {playRate}");
+                        await Task.Delay(600);
+                        var before = Number(await Ask(engine, "frame-drop-count"));
+                        double pos = window.Status.PositionMs;
+                        clock.Restart();
+                        await Task.Delay(3000);
+                        double seconds = clock.Elapsed.TotalSeconds;
+                        double advanced = (window.Status.PositionMs - pos) / 1000;
+                        var lastCount = Number(await Ask(engine, "frame-drop-count"));
+                        string lost = before < 0 || lastCount < before || advanced <= 0 ? "counter reset or unavailable" : $"{lastCount - before}";
+                        Say($"      {playRate}x: {advanced:F2} video s in {seconds:F2} s, {lost} dropped, raw {before}..{lastCount}, " + await Passes(engine));
+                        await Picture(window, $"rates-{i:00}-{playRate}");
+                    }
+                    engine.Command("speedReset");
+                    continue;
+                }
 
                 // Playing for three seconds: does the time keep up with the clock, and are scenes left out?
                 await Task.Delay(600);
@@ -239,7 +285,6 @@ public static class RealFilesCheck {
                 // One adjustment more at a time, to see which of them a graphics card can't keep up with.
                 engine.Seek(Math.Min(length * 0.2, Math.Max(0, length - 12000)));
                 engine.SetPaused(false);
-                double rate = wanted > 0 ? wanted : shown;
                 foreach (bool lightWay in big ? new[] { true, false } : new[] { true }) {
                     if (!lightWay) {
                         // The same once more the fine way, to see what the light way saves.
@@ -248,18 +293,29 @@ public static class RealFilesCheck {
                     }
                     foreach (var (what, commands) in new (string, string[])[] {
                         ("brighter", ["brighter", "brighter", "brighter", "brighter", "brighter"]), ("and more contrast", ["contrastUp", "contrastUp"]), ("and sharper", ["sharpen"]), ("and turned 20°", ["turnRight", "turnRight"]) }) {
+                        // Use the same interval after every change. A seek and a loop can reset the raw counters.
+                        engine.SetPaused(true);
+                        await Until(() => window.Status.Paused);
+                        engine.Seek(0);
+                        await Until(() => window.Status.PositionMs < 250);
                         foreach (string command in commands) { engine.Command(command); await Task.Delay(40); }
+                        engine.SetPaused(false);
                         await Task.Delay(800);
                         droppedBefore = Number(await Ask(engine, "frame-drop-count"));
                         lateBefore = Number(await Ask(engine, "vo-delayed-frame-count"));
+                        double start = window.Status.PositionMs;
                         from = LagWatch.Now;
                         await Task.Delay(2500);
-                        dropped = Number(await Ask(engine, "frame-drop-count")) - droppedBefore;
-                        late = Number(await Ask(engine, "vo-delayed-frame-count")) - lateBefore;
+                        double end = window.Status.PositionMs;
+                        var after = Number(await Ask(engine, "frame-drop-count"));
+                        var lateAfter = Number(await Ask(engine, "vo-delayed-frame-count"));
                         playing = watch.Between(from, LagWatch.Now);
                         var plan = engine.DrawPlanForChecks;
                         string wayNow = !big ? "" : plan.Smaller ? $" (light, {plan.Part} first)" : plan.Plain ? " (light)" : " (fine)";
-                        Say($"      {(dropped <= rate * 2.5 * 0.05 + 2 ? "ok  " : "note")}  {what}{wayNow}, while playing: {dropped:F0} scenes left out and {late:F0} late of about {rate * 2.5:F0}; screen {playing.LongestMs:F0} ms; {await Passes(engine)}");
+                        string report = after < droppedBefore || lateAfter < lateBefore || droppedBefore < 0 || lateBefore < 0 || end <= start
+                            ? "counters reset or unavailable"
+                            : $"{after - droppedBefore:F0} scenes left out and {lateAfter - lateBefore:F0} late";
+                        Say($"      {what}{wayNow}, seek to start then {start:F0}..{end:F0} ms: {report}, raw {droppedBefore}..{after}; screen {playing.LongestMs:F0} ms; {await Passes(engine)}");
                         if (what == "and sharper" && lightWay) await Picture(window, $"real-{i:00}-adjusted");
                     }
                     engine.Command("turnReset");

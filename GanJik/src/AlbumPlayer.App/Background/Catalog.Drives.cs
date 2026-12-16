@@ -111,7 +111,7 @@ public sealed partial class Catalog {
         var answers = await Task.WhenAll(ask.Select(letter => Task.Run(() => {
             try { return ReadDrive(letter); } catch (Exception problem) { ErrorLog.Quiet(problem); return null; }
         }))).ConfigureAwait(false);
-        ApplyDrives(kept.Concat(answers.Where(d => d != null).Select(d => d!)).ToList());
+        await ApplyDrives(kept.Concat(answers.Where(d => d != null).Select(d => d!)).ToList()).ConfigureAwait(false);
         // Folders on screen on a drive that came back are watched again.
         RestartWatches(ask);
         RefreshDevices();

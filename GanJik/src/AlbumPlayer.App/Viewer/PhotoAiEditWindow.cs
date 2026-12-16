@@ -516,12 +516,18 @@ public sealed class PhotoAiEditWindow : AppWindow {
         confirmCard.IsVisible = true;
     }
 
+    long resultJob;
     void StartExecution(bool confirmedApi) {
         if (sourceSk == null || isRunning) return;
+        string stage = useLocalEngine ? PhotoAiTexts.RunningLocal.Now : PhotoAiTexts.RunningApi.Now;
+        if (catalog.AiHistory.Begin(sourcePath, AiOperation.Edit, Title ?? PathText.NameOf(sourcePath), stage) is not { } job) {
+            statusText.Text = L.P("이미 편집 중인 사진입니다.", "This photo is already being edited.");
+            return;
+        }
         isRunning = true;
         confirmCard.IsVisible = false;
         runCts?.Cancel();
-        runCts = new CancellationTokenSource();
+        runCts = CancellationTokenSource.CreateLinkedTokenSource(job.Stop);
         var ct = runCts.Token;
 
         statusText.Text = useLocalEngine ? PhotoAiTexts.RunningLocal.Now : PhotoAiTexts.RunningApi.Now;
@@ -538,6 +544,7 @@ public sealed class PhotoAiEditWindow : AppWindow {
 
         _ = Task.Run(async () => {
             try {
+                ct.ThrowIfCancellationRequested();
                 if (local) {
                     if (paths == null) throw new InvalidOperationException("AppPaths unavailable.");
                     if (curMode == PhotoAiMode.Upscale) {
@@ -565,7 +572,10 @@ public sealed class PhotoAiEditWindow : AppWindow {
                 srcCopy.Dispose();
                 maskCopy?.Dispose();
             }
-        }, ct).ContinueWith(t => Dispatcher.UIThread.Post(() => {
+        }).ContinueWith(t => Dispatcher.UIThread.Post(() => {
+            if (ct.IsCancellationRequested || t.IsCanceled) job.Cancelled();
+            else if (t.IsFaulted) job.Failed(FriendlyError.Explain(t.Exception));
+            else job.Done(L.P("미리보기 완료 · 저장은 편집 창에서 할 수 있습니다.", "Preview ready. Save in the editor."));
             isRunning = false;
             runCts?.Dispose();
             runCts = null;
@@ -576,6 +586,7 @@ public sealed class PhotoAiEditWindow : AppWindow {
             if (t.IsCompletedSuccessfully) {
                 ClearResult();
                 resultSk = t.Result;
+                resultJob = job.Id;
                 resultAvalonia = ScreenBitmaps.From(resultSk);
                 isComparePhase = true;
                 canvas.SetCompareMode(true, resultAvalonia);
@@ -608,6 +619,7 @@ public sealed class PhotoAiEditWindow : AppWindow {
                         try {
                             string final = Pictures.ReserveName(dir, stem, saveExt);
                             File.WriteAllBytes(final, encoded);
+                            if (AiSource.Read(final) is { } output) catalog.AiHistory.RecordedOutput(resultJob, output);
                             _ = catalog.NoteMade(final, sourcePath, MadeHow.NewFile, null);
                             return final;
                         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
@@ -667,6 +679,7 @@ public sealed class PhotoAiEditWindow : AppWindow {
 
             if (closed) return;
             if (outcome.Done) {
+                if (await Task.Run(() => AiSource.Read(sourcePath)) is { } output) catalog.AiHistory.RecordedOutput(resultJob, output);
                 notifyViewer?.Invoke(PhotoAiTexts.ReplacedNotice.Now);
                 Close();
             } else {

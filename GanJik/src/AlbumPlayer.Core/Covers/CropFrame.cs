@@ -71,6 +71,7 @@ public sealed class CropFrame {
     public double MiddleY => centerY;
 
     double BaseWidth => Math.Min(imageW, imageH * aspect);
+    bool Sideways => Math.Abs(Rotation) == 90;
     public double MinZoom => BaseWidth / (2 * Math.Max(imageW, imageH * aspect));
     /// <summary>The cover's size in the picture's pixels.</summary>
     public double CutWidth => BaseWidth / zoom;
@@ -153,8 +154,10 @@ public sealed class CropFrame {
 
     /// <summary>The whole picture in its own shape, keeping the turn.</summary>
     public void WholePicture() {
-        aspect = PictureAspect;
-        zoom = 1;
+        // The frame stays upright. Its dimensions follow the turned image,
+        // but the saved center and zoom are in the original coordinate system.
+        aspect = Sideways ? imageH / imageW : PictureAspect;
+        zoom = Sideways ? BaseWidth / imageH : 1;
         centerX = imageW / 2;
         centerY = imageH / 2;
         Clamp();
@@ -186,10 +189,11 @@ public sealed class CropFrame {
     /// <summary>The biggest cut of this shape that lies inside the picture, in its middle ([Fill the grid's cell] and its sisters).</summary>
     public void FillShape(double value) {
         aspect = CoverShapes.Limit(value);
-        zoom = 1;
+        zoom = Sideways ? BaseWidth / Math.Min(imageH, imageW * aspect) : 1;
         // Around where the frame is now, as far as it fits.
-        centerX = Limit(centerX, CutWidth / 2, Math.Max(CutWidth / 2, imageW - CutWidth / 2));
-        centerY = Limit(centerY, CutHeight / 2, Math.Max(CutHeight / 2, imageH - CutHeight / 2));
+        double x = (Sideways ? CutHeight : CutWidth) / 2, y = (Sideways ? CutWidth : CutHeight) / 2;
+        centerX = Limit(centerX, x, Math.Max(x, imageW - x));
+        centerY = Limit(centerY, y, Math.Max(y, imageH - y));
         Clamp();
     }
 

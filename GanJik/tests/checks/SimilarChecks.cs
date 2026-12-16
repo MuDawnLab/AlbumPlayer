@@ -73,7 +73,7 @@ public static class SimilarChecks {
             foreach (string file in Directory.GetFiles(source, "*.jpg", SearchOption.AllDirectories).Order().Take(42)) File.Copy(file, Path.Combine(photos, Path.GetFileName(file)));
         });
         string data = Path.Combine(root, "data");
-        var world = await MadeUp.Open(data);
+        var world = await MadeUp.Open(data, before: catalog => MadeCheck.OnlyOwnDrive(catalog, data));
         var catalog = world.Catalog;
         catalog.RecycleForChecks = path => File.Move(path, Path.Combine(bin, Path.GetFileName(path)));
         var windows = new List<Avalonia.Controls.Window>();
@@ -183,6 +183,12 @@ public static class SimilarChecks {
             var exact = search.Exact[0];
             var keeper = exact.Files[0];
             var copy = exact.Files[1];
+            await Task.Run(() => { File.Move(copy.Path, copy.Path + ".old"); File.Copy(copy.Path + ".old", copy.Path); });
+            var refused = await catalog.RecycleSimilar(copy, [exact], [copy], null);
+            Check(!refused.Gone && File.Exists(copy.Path) && !File.Exists(Path.Combine(bin, copy.Name)),
+                $"a namesake of the duplicate stays even if its contents, size and modification time are identical (id {copy.FileId}, gone {refused.Gone}, {refused.Problem})");
+            if (refused.Gone) return;
+            await Task.Run(() => { File.Move(copy.Path, copy.Path + ".other"); File.Move(copy.Path + ".old", copy.Path); });
             Begin();
             var tidy = SimilarCompareWindow.Open(window, catalog, exact, null, null);
             windows.Add(tidy);
@@ -222,7 +228,11 @@ public static class SimilarChecks {
             await Settle(near150, 300);
             End("the compare window opening at 150%");
             await Snap(near150, "similar-compare-near-1138x663-150");
+            var pair = near150.SlotsForChecks.OfType<SimilarFile>().ToArray();
+            await near150.KeepBothForChecks();
             near150.Close();
+            await SimilarCompareWindow.ChainForChecks;
+            Check(pair.Length == 2 && await Task.Run(() => pair.All(f => File.Exists(f.Path))), "keeping both leaves both originals in place");
             AppState.UseForChecks(basic);
 
             foreach (var (name, lag) in steps) Say($"      {name}: {lag}");

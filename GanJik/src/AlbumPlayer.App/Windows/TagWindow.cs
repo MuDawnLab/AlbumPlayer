@@ -103,6 +103,8 @@ public sealed class TagWindow : AppWindow {
         if (gone) return;
         var model = catalog.Model;
         var all = model.Tags.All;
+        foreach (var tag in all)
+            if (!order.Contains(tag.Name, StringComparer.OrdinalIgnoreCase)) order.Add(tag.Name);
         empty.IsVisible = all.Count == 0;
         empty.Text = TextRules.KeepWords(CoverTexts.TagNone.Now + (Managing ? "\n" + CoverTexts.TagNoneBody.Now : ""));
         if (Managing) {
@@ -116,11 +118,11 @@ public sealed class TagWindow : AppWindow {
         }
         var ids = ItemIds(model);
         chips.Children.Clear();
-        foreach (string name in order.Where(n => model.Tags.Has(n)).Concat(all.Select(t => t.Name).Where(n => !order.Contains(n, StringComparer.OrdinalIgnoreCase)))) {
+        foreach (string name in order) {
             int on = ids.Count(id => id != 0 && model.Tags.Carries(id, name));
             bool every = on == ids.Count, some = on > 0 && !every;
             if (asked.TryGetValue(name, out bool wanted) && (wanted ? every : on == 0)) asked.Remove(name);
-            var chip = new Button { Classes = { "plain" }, Content = every ? "✓ " + name : some ? "– " + name : name, MinWidth = 0 };
+            var chip = new Button { Classes = { "plain" }, Content = (every ? "✓ " : some ? "– " : "　") + name, MinWidth = 0, IsEnabled = model.Tags.Has(name) };
             chip.Classes.Set("chosen", every);
             if (some) ToolTip.SetTip(chip, CoverTexts.TagSome.Now);
             string tag = name;
@@ -135,21 +137,23 @@ public sealed class TagWindow : AppWindow {
         chips.IsVisible = all.Count > 0;
     }
 
-    // The chips in the order they have: new ones typed here (the newest first), then what the files had, then the rest.
+    // New tags are appended so existing rows keep their places.
     readonly List<string> order = [];
 
     bool AddTyped() {
         string name = TagTable.Clean(box.Text);
         if (Managing || name.Length == 0) return false;
         box.Text = "";
-        if (!catalog.Model.Tags.Has(name)) order.Insert(0, name);
+        if (!order.Contains(name, StringComparer.OrdinalIgnoreCase)) order.Add(name);
         catalog.SetTag(tiles, name, true);
         return true;
     }
 
     void FillRows(IReadOnlyList<(string Name, int Count)> all) {
         rows.Children.Clear();
-        foreach (var (name, count) in all) {
+        var counts = all.ToDictionary(t => t.Name, t => t.Count, StringComparer.OrdinalIgnoreCase);
+        foreach (var name in order) {
+            bool exists = counts.TryGetValue(name, out int count);
             string tag = name;
             var edit = new TextBox {
                 Classes = { "plain" }, Text = name, Width = 200, MaxLength = 60,
@@ -157,7 +161,7 @@ public sealed class TagWindow : AppWindow {
             };
             ToolTip.SetTip(edit, L.P("Enter로 저장 · Esc로 취소", "Enter to save · Esc to cancel"));
             Avalonia.Automation.AutomationProperties.SetName(edit, CoverTexts.TagRename.Now);
-            void Rename() { string to = TagTable.Clean(edit.Text); if (to.Length > 0 && to != tag) catalog.RenameTag(tag, to); else edit.Text = tag; }
+            void Rename() { string to = TagTable.Clean(edit.Text); if (to.Length > 0 && to != tag) { if (!order.Contains(to, StringComparer.OrdinalIgnoreCase)) order[order.IndexOf(tag)] = to; catalog.RenameTag(tag, to); } else edit.Text = tag; }
             edit.KeyDown += (_, e) => { if (e.Key == Key.Enter) { Rename(); e.Handled = true; } else if (e.Key == Key.Escape) { edit.Text = tag; e.Handled = true; } };
             var rename = new Button { Classes = { "plain" } }.Label(CoverTexts.TagRename);
             rename.Click += (_, _) => Rename();
@@ -170,7 +174,7 @@ public sealed class TagWindow : AppWindow {
                 catalog.DeleteTag(tag);
             };
             var number = new TextBlock { Text = CoverTexts.TagCount.Format(count), FontSize = 12, Classes = { "subtle" }, VerticalAlignment = VerticalAlignment.Center, MinWidth = 44 };
-            rows.Children.Add(new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 4, Children = { edit, number, rename, delete } });
+            rows.Children.Add(new WrapPanel { IsEnabled = exists, Opacity = exists ? 1 : 0.35, Orientation = Orientation.Horizontal, ItemSpacing = 6, LineSpacing = 4, Children = { edit, number, rename, delete } });
         }
     }
 

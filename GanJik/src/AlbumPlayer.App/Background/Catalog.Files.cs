@@ -33,9 +33,11 @@ public sealed partial class Catalog : IFileWorkHost {
     public event Action? GoingChanged;
     /// <summary>A folder is at another path now (renamed, or moved whole). Raised on the screen thread.</summary>
     public event Action<string, string>? FolderMoved;
+    internal event Action<IReadOnlyList<(string From, string To)>>? FilesRenamed;
 
     /// <summary>For the checks: what sends a file to the Recycle Bin, instead of Windows.</summary>
     public Action<string>? RecycleForChecks { get; set; }
+    internal Func<string, string>? BinForChecks { get; set; }
     /// <summary>For the checks: how the last look over the originals went.</summary>
     internal OriginalFinder.SweepReport? LastSweepForChecks { get; private set; }
 
@@ -160,13 +162,23 @@ public sealed partial class Catalog : IFileWorkHost {
     Task<StoredPath?> IFileWorkHost.StoreFor(string fullPath) => StoreFor(Volumes.RealPath(fullPath));
     string? IFileWorkHost.DataRoot => paths.Root;
 
-    void IFileWorkHost.Recycle(string path) {
-        if (RecycleForChecks is { } play) { play(path); return; }
+    void IFileWorkHost.Recycle(string path) => ((IFileWorkHost)this).RecycleWithPath(path);
+    void IFileWorkHost.RestoredFromBin(string path, string binned) {
+        DropBinNote(binned);
+        if (model.Volumes.TryStore(path, out var place))
+            LookForRestored(model.RecycledFrom(place).Select(item => item.Id).ToArray()).GetAwaiter().GetResult();
+    }
+    string IFileWorkHost.RecycleWithPath(string path) => SendToBin(path, null);
+    string IFileWorkHost.RecycleChecked(string path, FileStamp expected) => SendToBin(path, expected);
+    string SendToBin(string path, FileStamp? expected) {
+        if (BinForChecks == null && RecycleForChecks is { } play) { play(path); return ""; }
         // Windows wants this on a thread of the single-threaded kind; the engine's own thread waits for it.
-        string where = StaWorker.Run(() => ShellCalls.Recycle(path), "GanJik recycle").GetAwaiter().GetResult();
+        string where = BinForChecks is { } bin ? bin(path)
+            : StaWorker.Run(() => ShellCalls.Recycle(path, expected: expected), "GanJik recycle").GetAwaiter().GetResult();
         // (An original being cut: where the old one is now, for an undo. The engine tells the real path; the photo may have
         // been opened through a substituted or network letter.)
         if (!cutBins.IsEmpty) foreach (string cut in cutBins.Keys) if (PathText.Same(cut, path) || PathText.Same(Volumes.RealPath(cut), path)) cutBins[cut] = where;
+        return where;
     }
 
     void IFileWorkHost.FolderWent(string from, string to) { if (!closed) TellFolderMoved(from, to); }
@@ -202,6 +214,8 @@ public sealed partial class Catalog : IFileWorkHost {
     }
 
     void IFileWorkHost.FilesWent(IReadOnlyList<FileWent> files) => FacesWent(files);
+    void IFileWorkHost.FilesRenamed(IReadOnlyList<(string From, string To)> pairs) =>
+        Dispatcher.UIThread.Post(() => { if (!closed) FilesRenamed?.Invoke(pairs); });
 
     void IFileWorkHost.RecordsChanged(RecordsChange change) {
         if (closed || change.IsEmpty) return;
@@ -393,7 +407,7 @@ public sealed partial class Catalog : IFileWorkHost {
     /// (Windows' own file operation, on a thread of the kind it asks for). A file that could not be sent shows
     /// again in its place, and the report says why.
     /// </summary>
-    public async Task<RecycleReport?> RecycleOriginals(IReadOnlyList<string> originals, IReadOnlyDictionary<string, (long Size, long ModifiedFt)>? expected = null) {
+    public async Task<RecycleReport?> RecycleOriginals(IReadOnlyList<string> originals, IReadOnlyDictionary<string, FileFacts>? expected = null, bool undoable = false) {
         var engine = files;
         if (engine == null || originals.Count == 0) return null;
         var asked = originals.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
@@ -410,7 +424,7 @@ public sealed partial class Catalog : IFileWorkHost {
         foreach (string path in asked) { going[path] = 0; going[real[path]] = 0; }
         goingSignal?.Raise();
         RecycleReport report;
-        try { report = await engine.Recycle(asked, expected).ConfigureAwait(false); }
+        try { report = await engine.Recycle(asked, expected, undoable).ConfigureAwait(false); }
         catch (Exception problem) when (problem is OperationCanceledException or IOException or RecordsClosedException or UnauthorizedAccessException) {
             report = new RecycleReport([], 0, [problem.Message]);
         }
@@ -423,7 +437,7 @@ public sealed partial class Catalog : IFileWorkHost {
                 var names = group.Select(PathText.NameOf).ToList();
                 Listings.Change(group.Key, now => now == null ? null : new FolderListing {
                     Path = now.Path, Files = now.Files.Where(f => !names.Contains(f.Name, now.CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase)).ToArray(),
-                    Folders = now.Folders, Subtitles = now.Subtitles, CaseSensitive = now.CaseSensitive, Remembered = now.Remembered, ReadUtc = now.ReadUtc,
+                    Folders = now.Folders, Subtitles = now.Subtitles, SubtitleCreated = now.SubtitleCreated, CaseSensitive = now.CaseSensitive, Remembered = now.Remembered, ReadUtc = now.ReadUtc,
                 });
             }
             Task flush;

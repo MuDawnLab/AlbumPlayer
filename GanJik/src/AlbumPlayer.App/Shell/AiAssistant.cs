@@ -3,6 +3,7 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
+using AlbumPlayer.App.Background;
 using AlbumPlayer.Core;
 using AlbumPlayer.Media.Mpv;
 using AlbumPlayer.Windows;
@@ -19,34 +20,10 @@ public sealed record SettingProposal(SettingDef Def, string RawValue, string Cur
 
 public sealed record DirectAskResult(bool Ok, string Answer, IReadOnlyList<SettingProposal> Changes, string SearchQuery, string Error);
 
-public sealed record LagDiagnoseInfo(
-    int Width, int Height, double Fps, string VideoCodec, string HwDec, bool Hdr,
-    long DroppedFrames, string DriveKind, string Stutter, string StutterHelp) {
-
-    /// <summary>Human-readable summary shown to the user before/during diagnosis (contains zero file names or paths).</summary>
-    public string SummaryText() {
-        var lines = new List<string>();
-        if (Width > 0 && Height > 0) {
-            string res = $"{Width}×{Height}" + (Fps > 0 ? $" · {Fps:0.##}fps" : "") + (VideoCodec.Length > 0 ? $" · {CodecNames.Of(VideoCodec)}" : "") + (Hdr ? " · HDR" : "");
-            lines.Add(L.P("영상: ", "Video: ") + res);
-        } else {
-            lines.Add(L.P("영상: 현재 재생 중인 영상 없음 (일반 4K·버벅임 설정 기준)", "Video: none playing now (general 4K/lag settings review)"));
-        }
-        if (HwDec.Length > 0) lines.Add(L.P("하드웨어 가속: ", "Hardware acceleration: ") + (HwDec is "no" or "" ? L.P("꺼짐 (CPU로 재생)", "Off (CPU playback)") : L.P("켜짐 (그래픽 카드 가속)", "On (Graphics card acceleration)")));
-        if (DroppedFrames > 0) lines.Add(L.P("놓친 장면: ", "Dropped frames: ") + DroppedFrames.ToString("N0", L.Culture));
-        if (DriveKind.Length > 0) lines.Add(L.P("드라이브 종류: ", "Drive type: ") + DriveKind);
-        if (Stutter.Length > 0) lines.Add(L.P("감지된 버벅임: ", "Detected stutter: ") + Stutter);
-        return string.Join("\n", lines);
-    }
-}
-
 public enum SubtitleAiMode { ToKorean, ToEnglish, Polish }
 
 /// <summary>
-/// Implements the 3 first-stage AI helpers using Native AOT-safe Utf8JsonWriter &amp; JsonDocument: 1) Direct Ask:
-/// natural-language settings changes &amp; album search (sends only question + setting catalog/current values) 2)
-/// Subtitle AI: chunked.srt translation/polishing (sends only subtitle text, writes a new.srt beside original) 3) Lag
-/// Diagnosis: technical video/drive/settings diagnosis (sends zero file names or paths)
+/// Handles questions about settings, album search, subtitle translation and polishing.
 /// </summary>
 public static class AiAssistant {
     // ----- 1. Direct Ask (Natural language settings & search) -----
@@ -83,7 +60,7 @@ Rules:
 - For number/decimal settings, value MUST be a plain number within [min..max].
 - Never include aiProvider, aiModel, aiEndpoint, aiEffort, subAiProvider, subAiModel, subAiEndpoint, subAiEffort, sttProvider, sttModel, or sttEndpoint in settings.
 - If the user is only asking a question, leave "settings" as [] and "search" as "".
-- For a question about how to use the app, answer from the app guide below and the tasks sent with the request: name buttons and menus exactly as written in [ ], keys exactly as written in ` `, one step at a time. If the guide does not have it, say the app does not have it. Never make up features, menus or keys.
+- For a question about how to use the app, answer from the app guide below and the tasks sent with the request: name buttons and menus exactly as written in [ ], keys exactly as written in ` `, one step at a time. If the guide omits a detail, say it cannot be confirmed from the guide. Only deny support for explicitly unsupported features. Never make up features, menus or keys.
 
 App guide:
 {{guide.Fixed}}
@@ -94,11 +71,18 @@ App guide:
         return ParseDirectResponse(res.Text, settings);
     }
 
-    static string BuildSettingsCatalog(SettingsSnapshot settings) {
+    // Free text can contain local paths, program names and connection details.
+    static bool CanShare(SettingDef setting) => setting is not TextSetting && !AppSettings.IsConnection(setting);
+
+    // Image editing choices can still be proposed and reviewed locally without disclosing their saved values.
+    static bool CanPropose(SettingDef setting) => CanShare(setting) || setting == AppSettings.ImgEditProvider ||
+        setting == AppSettings.ImgEditUpscaleModel || setting == AppSettings.ImgEditEraseModel;
+
+    internal static string BuildSettingsCatalog(SettingsSnapshot settings) {
         var sb = new StringBuilder(4096);
         foreach (var def in AppSettings.All) {
-            if (def.Key is "aiProvider" or "aiModel" or "aiEndpoint" or "aiEffort" or "subAiProvider" or "subAiModel" or "subAiEndpoint" or "subAiEffort" or "sttProvider" or "sttModel" or "sttEndpoint") continue;
-            string cur = settings.Text(def);
+            if (!CanPropose(def)) continue;
+            string cur = CanShare(def) ? settings.Text(def) : "(private)";
             string allowed = def switch {
                 ChoiceSetting c => string.Join(",", c.Choices.Select(x => $"{x.Value}({x.Label.Ko})")),
                 ToggleSetting => "1(켬),0(끔)",
@@ -135,8 +119,7 @@ App guide:
         foreach (var item in arr.EnumerateArray()) {
             if (item.ValueKind != JsonValueKind.Object) continue;
             string key = item.TryGetProperty("key", out var k) && k.ValueKind == JsonValueKind.String ? (k.GetString() ?? "").Trim() : "";
-            if (key.Length == 0 || key is "aiProvider" or "aiModel" or "aiEndpoint" or "aiEffort" or "subAiProvider" or "subAiModel" or "subAiEndpoint" or "subAiEffort" or "sttProvider" or "sttModel" or "sttEndpoint" || !seen.Add(key)) continue;
-            if (!byKey.TryGetValue(key, out var def)) continue;
+            if (!seen.Add(key) || !byKey.TryGetValue(key, out var def) || !CanPropose(def)) continue;
             string rawVal = "";
             if (item.TryGetProperty("value", out var v)) {
                 rawVal = v.ValueKind switch {
@@ -170,20 +153,35 @@ App guide:
         public List<SubtitleCue>? Cues;
         public string[]? Results;
         public bool[]? DoneMask;
+        internal Action? OnRequest;
+        internal Func<CancellationToken, Task<IDisposable>>? Enter;
+        internal string[] Following = [];
         public int NextChunk;
         public int KeptOriginalChunks;
         public int SavedChunks;
         public int TotalChunks;
         public string? OutputPath;
+        public string? OutputHash;
+        public int Resumed;
         public string? StyleMemo;
         public string LastError = "";
+        /// <summary>The last error is one only the person can mend (a wrong key, no balance).</summary>
+        public bool Fatal;
+        public AiServiceIssue Issue;
     }
 
-    public static void WriteAllTextAtomic(string path, string content) {
+    public static void WriteAllTextAtomic(string path, string content, bool overwrite = true) {
         IoGuard.AssertOffUi();
-        string tmp = path + ".tmp";
-        File.WriteAllText(tmp, content, new UTF8Encoding(false));
-        File.Move(tmp, path, overwrite: true);
+        string tmp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try {
+            File.WriteAllText(tmp, content, new UTF8Encoding(false));
+            if (overwrite && FileKinds.Of(path) == MediaKind.Subtitle) SubtitleLedger.KeepCreationTime(path, tmp);
+            File.Move(tmp, path, overwrite: overwrite);
+        } catch {
+            // A save that could not finish leaves no half file behind.
+            try { if (File.Exists(tmp)) File.Delete(tmp); } catch (Exception) { }
+            throw;
+        }
     }
 
     public static string FormatShortStamp(int ms) {
@@ -200,7 +198,8 @@ App guide:
         int scanPos;
         bool inString;
         bool escaped;
-        int braceDepth;
+        int braceDepth, arrayDepth;
+        bool lines;
         int itemStart = -1;
         int itemDepth = -1;
 
@@ -217,10 +216,19 @@ App guide:
                 } else {
                     if (c == '"') {
                         inString = true;
-                    } else if (c == '{') {
+                    } else if (c == '[') {
+                        if (arrayDepth++ == 0) {
+                            int i = scanPos - 1;
+                            while (i >= 0 && char.IsWhiteSpace(buf[i])) i--;
+                            if (i >= 0 && buf[i] == ':') i--;
+                            while (i >= 0 && char.IsWhiteSpace(buf[i])) i--;
+                            lines = braceDepth == 0 || i >= 6 && buf.ToString(i - 6, 7) == "\"lines\"";
+                        }
+                    } else if (c == ']') arrayDepth = Math.Max(0, arrayDepth - 1);
+                    else if (c == '{') {
                         braceDepth++;
                         // Inside {"lines": [ { ... } ]} an item starts at depth 2; inside [ { ... } ] at depth 1.
-                        if (itemStart < 0 && braceDepth is 1 or 2) {
+                        if (lines && arrayDepth == 1 && itemStart < 0 && braceDepth is 1 or 2) {
                             // Check if this looks like an item object (preceded by '[' or ',' after skipping whitespace)
                             if (IsPrecededByArrayItemDelimiter(scanPos)) {
                                 itemStart = scanPos;
@@ -265,6 +273,81 @@ App guide:
         }
     }
 
+    // ----- translating a piece as soon as it has been recognised -----
+
+    /// <summary>Lines already translated that go along before a batch, so that tone and names carry over.</summary>
+    public const int SubtitleContextLines = 5;
+
+    /// <summary>One piece of a video's subtitles being translated: the lines before it (already translated, only for context) come
+    /// first, its own lines from <see cref="First"/> on.</summary>
+    public sealed class SubtitlePiece {
+        public required List<SubtitleCue> Cues { get; init; }
+        public required int First { get; init; }
+        public bool Context { get; init; } = true;
+        internal Action? OnRequest { get; init; }
+        internal Func<CancellationToken, Task<IDisposable>>? Enter { get; init; }
+        internal string[] Following { get; init; } = [];
+        public required string[] Results { get; init; }
+        public required bool[] Done { get; init; }
+        public int Left { get { int n = 0; for (int i = First; i < Done.Length; i++) if (!Done[i]) n++; return n; } }
+    }
+
+    /// <summary>Translates one piece, batch by batch. <paramref name="onLine"/> gets each line as it is written; lines the AI left out
+    /// are asked for once more at the end. Returns the last error ("" when every line came), and whether only the person can mend it.</summary>
+    public static async Task<(string Error, bool Fatal, AiServiceIssue Issue)> TranslatePieceAsync(
+        SubtitlePiece piece, SubtitleAiMode mode, AiConfig config, string? memo, int chunkSize,
+        Action<string>? onStatus, Action<int, string>? onLine, Func<CancellationToken, Task>? waitIfPaused, CancellationToken ct) {
+        var (resolved, modelErr) = await AiClient.ResolveModelAsync(config, ct).ConfigureAwait(false);
+        if (modelErr != null) return (modelErr, true, AiServiceIssue.None);
+        config = resolved;
+        var state = new SubtitleTranslateState { OnRequest = piece.OnRequest, Following = piece.Following, Enter = piece.Enter };
+        string system = SubtitleSystemPrompt(mode, memo);
+        int maxTokens = AiClient.RecommendedMaxTokens(config, forTranslation: true);
+        int size = Math.Clamp(chunkSize, 20, 200), end = piece.Cues.Count;
+        int total = (end - piece.First + size - 1) / size;
+        for (int at = piece.First, n = 0; at < end && !state.Fatal; at += size, n++) {
+            int stop = Math.Min(end, at + size);
+            string label = AiConnectTexts.SubProgressPercent.Format(n + 1, total, (int)Math.Round(100.0 * n / Math.Max(1, total)));
+            await TranslateRangeWithSplitAsync(piece.Cues, piece.Results, piece.Done, at, stop, piece.Context ? SubtitleContextLines : 0,
+                config, system, maxTokens, label, state, save: null, waitIfPaused, onStatus,
+                (i, _, _, text) => onLine?.Invoke(i, text), ct).ConfigureAwait(false);
+        }
+        if (piece.Left == 0) return ("", false, AiServiceIssue.None);
+        return (state.LastError.Length > 0 ? state.LastError : L.P("AI가 일부 줄을 번역하지 않았어요.", "The AI left some lines untranslated."), state.Fatal, state.Issue);
+    }
+
+    /// <summary>The short note on characters and tone, "" when the AI refused or said nothing of use.</summary>
+    public static async Task<string> MakeStyleMemoAsync(List<SubtitleCue> cues, SubtitleAiMode mode, AiConfig config, Action<string>? onStatus, CancellationToken ct, bool whole = true, Action<AiResult>? onMissingModel = null) {
+        var (resolved, modelErr) = await AiClient.ResolveModelAsync(config, ct).ConfigureAwait(false);
+        if (modelErr != null) return "";
+        string memo = await RunPreScanAsync(cues, mode, resolved, onStatus, ct, whole, onMissingModel).ConfigureAwait(false);
+        if (IsUsableStyleMemo(memo)) return memo;
+        onStatus?.Invoke(AiConnectTexts.SubPreScanSkipped.Now);
+        return "";
+    }
+
+    static string SubtitleSystemPrompt(SubtitleAiMode mode, string? memo) {
+        string taskInstruction = mode switch {
+            SubtitleAiMode.ToKorean => "Translate each subtitle line into natural, idiomatic Korean. Keep lines concise and easy to read on screen (1–2 lines max). Keep Korean word endings with their stems in the same timed entry. Preserve short independent replies as separate entries.",
+            SubtitleAiMode.ToEnglish => "Translate each subtitle line into natural, idiomatic English. Keep lines concise and easy to read on screen (1–2 lines max).",
+            _ => "Fix typos, spacing, punctuation, and awkward line breaks in the original language without changing the meaning.",
+        };
+        string memoBlock = string.IsNullOrWhiteSpace(memo)
+            ? ""
+            : $"\nReference notes for consistency across the entire video (follow these character names, forms of address, and speech levels strictly):\n{memo.Trim()}\n";
+        // Fixed system prompt (including style memo) placed at the beginning of every chunk request so provider prompt caching applies automatically.
+        return $$"""
+You are a professional subtitle editor.
+{{taskInstruction}}{{memoBlock}}
+Input is a JSON object: {"context": [{"orig": "...", "done": "..."}, ...], "lines": [{"i": 0, "t": "original text"}, ...]}.
+"context" (when present) contains up to 5 previous lines for tone, politeness level, and pronoun consistency ONLY. Do NOT include "context" items in your output.
+Keep names, terminology, forms of address and speech levels consistent between speakers. Never add details or guess unclear speech.
+"following" contains unnumbered source lines for reference only. Never return them.
+Return ONLY a valid JSON object: {"lines": [{"i": 0, "t": "edited text"}, ...]}.
+Return lines in input order, starting with the first line. Keep every "i" index matching the input "lines". Do not add or drop lines. Preserve line breaks with \n where helpful.
+""";
+    }
+
     public static async Task<(bool Ok, string NewPath, string Error, int KeptOriginalChunks)> ProcessSubtitleAsync(
         SubtitleFile file,
         SubtitleAiMode mode,
@@ -276,17 +359,18 @@ App guide:
         Action<string>? onPartialSaved = null,
         SubtitleTranslateState? state = null,
         int chunkSize = 80,
-        bool preScan = true,
+        bool preScan = false,
         Action<string>? onStatus = null,
         Action<string>? onMemoReady = null,
-        Action<int, int, string, string>? onLinePreview = null) {
+        Action<int, int, string, string>? onLinePreview = null,
+        SubtitleLedger? ledger = null) {
+        IoGuard.AssertOffUi();
         state ??= new SubtitleTranslateState();
         var cues = state.Cues ??= file.Cues.OrderBy(c => c.StartMs).ToList();
         if (cues.Count == 0)
             return (false, "", L.P("처리할 자막 줄이 없어요.", "No subtitle lines to process."), 0);
 
         int effectiveChunkSize = Math.Clamp(chunkSize, 20, 200);
-        const int ContextLines = 5;
         int totalChunks = (cues.Count + effectiveChunkSize - 1) / effectiveChunkSize;
         state.TotalChunks = totalChunks;
 
@@ -303,44 +387,72 @@ App guide:
             SubtitleAiMode.ToEnglish => ".en.ai",
             _ => ".polished.ai",
         };
+        SrtEntry Entry(int i) => new(cues[i].StartMs, cues[i].EndMs, cues[i].Text);
+        string target = mode == SubtitleAiMode.ToEnglish ? "en" : mode == SubtitleAiMode.ToKorean ? "ko" : "polish";
+        if (ledger != null && state.OutputPath == null) {
+            var resume = SubtitleResume.Read(ledger, file.Path, target, Directory.EnumerateFiles(Path.GetDirectoryName(file.Path)!, "*.srt"));
+            if (resume.Output != null) {
+                for (int i = 0; i < cues.Count; i++) {
+                    if (resume.Text(Entry(i)) is not { } kept) continue;
+                    state.Resumed++;
+                    doneMask[i] = true;
+                    results[i] = kept;
+                    onLinePreview?.Invoke(i, cues[i].StartMs, cues[i].Text, kept);
+                }
+                if (!resume.Modified) { state.OutputPath = resume.Output; state.OutputHash = resume.Hash; }
+            }
+        }
         string outputPath = state.OutputPath ??= NextAvailableSubtitlePath(file.Path, suffix);
 
         var (resolvedConfig, modelErr) = await AiClient.ResolveModelAsync(config, ct).ConfigureAwait(false);
         if (modelErr != null) {
             return (false, "", modelErr, 0);
         }
-        config = resolvedConfig;
+        config = resolvedConfig with { ForSubtitles = true };
 
         // Optional pre-scan pass for long subtitles (2+ chunks): extract character names, forms of address, speech levels, and tone.
-        if (preScan && totalChunks >= 2 && state.StyleMemo == null) {
+        if (preScan && state.Resumed == 0 && totalChunks >= 2 && state.StyleMemo == null) {
             if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
             ct.ThrowIfCancellationRequested();
-            string memo = await RunPreScanAsync(cues, mode, config, onStatus, ct).ConfigureAwait(false);
+            string memo = await RunPreScanAsync(cues, mode, config, onStatus, ct, onMissingModel: failure => {
+                state.Issue = failure.Issue;
+                state.LastError = failure.Error;
+                state.Fatal = true;
+            }).ConfigureAwait(false);
+            if (state.Fatal) return (false, "", state.LastError, 0);
+            // A refused or empty pre-scan must not stop the work, and a refusal must never ride along as the
+            // "memo" on every batch (the model then refuses the lines too): drop it and go straight to the lines.
+            if (!IsUsableStyleMemo(memo)) {
+                memo = "";
+                onStatus?.Invoke(AiConnectTexts.SubPreScanSkipped.Now);
+            }
             state.StyleMemo = memo;
             if (!string.IsNullOrWhiteSpace(memo)) onMemoReady?.Invoke(memo);
         } else if (!string.IsNullOrWhiteSpace(state.StyleMemo)) {
             onMemoReady?.Invoke(state.StyleMemo);
         }
 
-        string taskInstruction = mode switch {
-            SubtitleAiMode.ToKorean => "Translate each subtitle line into natural, idiomatic Korean. Keep lines concise and easy to read on screen (1–2 lines max).",
-            SubtitleAiMode.ToEnglish => "Translate each subtitle line into natural, idiomatic English. Keep lines concise and easy to read on screen (1–2 lines max).",
-            _ => "Fix typos, spacing, punctuation, and awkward line breaks in the original language without changing the meaning.",
-        };
-        string memoBlock = string.IsNullOrWhiteSpace(state.StyleMemo)
-            ? ""
-            : $"\nReference notes for consistency across the entire video (follow these character names, forms of address, and speech levels strictly):\n{state.StyleMemo.Trim()}\n";
-        // Fixed system prompt (including style memo) placed at the beginning of every chunk request so provider prompt caching applies automatically.
-        string systemPrompt = $$"""
-You are a professional subtitle editor.
-{{taskInstruction}}{{memoBlock}}
-Input is a JSON object: {"context": [{"orig": "...", "done": "..."}, ...], "lines": [{"i": 0, "t": "original text"}, ...]}.
-"context" (when present) contains up to 5 previous lines for tone, politeness level, and pronoun consistency ONLY. Do NOT include "context" items in your output.
-Return ONLY a valid JSON object: {"lines": [{"i": 0, "t": "edited text"}, ...]}.
-Keep every "i" index matching the input "lines". Do not add or drop lines. Preserve line breaks with \n where helpful.
-""";
-
-        int maxTokens = AiClient.RecommendedMaxTokens(config.Provider, config.EffectiveModel, forTranslation: true);
+        string systemPrompt = SubtitleSystemPrompt(mode, state.StyleMemo);
+        int maxTokens = AiClient.RecommendedMaxTokens(config, forTranslation: true);
+        void Save() {
+            IoGuard.AssertOffUi();
+            if (File.Exists(outputPath) && (state.OutputHash == null || SubtitleLedger.HashOfFile(outputPath) != state.OutputHash)) {
+                outputPath = state.OutputPath = NextAvailableSubtitlePath(file.Path, suffix);
+                state.OutputHash = null;
+            }
+            string text = BuildSrtText(cues, results);
+            WriteAllTextAtomic(outputPath, text, overwrite: state.OutputHash != null);
+            string hash = SubtitleLedger.HashOf(Encoding.UTF8.GetBytes(text));
+            bool complete = doneMask.All(x => x);
+            if (ledger != null) {
+                if (mode != SubtitleAiMode.Polish)
+                    ledger.Put(hash, new(false, complete, target, cues[^1].EndMs / 1000d, []), state.OutputHash);
+                SubtitleResume.Write(ledger, file.Path, target, outputPath, hash,
+                    Enumerable.Range(0, cues.Count).Select(i => (Entry(i), doneMask[i], results[i], false)), complete);
+            }
+            state.OutputHash = hash;
+            if (!ct.IsCancellationRequested) onPartialSaved?.Invoke(outputPath);
+        }
 
         for (int chunk = state.NextChunk; chunk < totalChunks; chunk++) {
             if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
@@ -351,19 +463,31 @@ Keep every "i" index matching the input "lines". Do not add or drop lines. Prese
             string baseLabel = (mode == SubtitleAiMode.Polish ? AiConnectTexts.SubPolishPercent : AiConnectTexts.SubProgressPercent)
                 .Format(chunk + 1, totalChunks, (int)Math.Round((0.05 + 0.90 * ((double)chunk / Math.Max(1, totalChunks))) * 100));
 
-            bool rangeOk = await TranslateRangeWithSplitAsync(
-                cues, results, doneMask, start, end, ContextLines,
-                config, systemPrompt, maxTokens, baseLabel,
-                state, outputPath, waitIfPaused, onStatus, onLinePreview, onPartialSaved, ct).ConfigureAwait(false);
+            bool rangeOk;
+            try {
+                rangeOk = await TranslateRangeWithSplitAsync(
+                    cues, results, doneMask, start, end, SubtitleContextLines,
+                    config, systemPrompt, maxTokens, baseLabel,
+                    state, Save, waitIfPaused, onStatus, onLinePreview, ct).ConfigureAwait(false);
+            } catch (OperationCanceledException) {
+                if (doneMask.Any(x => x)) { Save(); state.SavedChunks = Math.Max(1, state.SavedChunks); }
+                throw;
+            }
 
             state.NextChunk = chunk + 1;
             if (!rangeOk) {
                 state.KeptOriginalChunks++;
             }
+            // A wrong key or an empty balance: the other batches would only be refused the same way.
+            if (state.Fatal) {
+                if (state.SavedChunks > 0)
+                    return (false, outputPath, AiConnectTexts.SubPartialSaved.Format(totalChunks, state.SavedChunks, PathText.NameOf(outputPath), state.LastError), state.KeptOriginalChunks);
+                break;
+            }
         }
 
-        if (state.SavedChunks == 0) {
-            return (false, "", state.LastError.Length > 0 ? state.LastError : L.P("자막 처리에 실패했어요.", "Subtitle processing failed."), state.KeptOriginalChunks);
+        if (state.SavedChunks == 0 && !doneMask.Any(x => x)) {
+            return (false, "", state.Fatal ? state.LastError : AiConnectTexts.MakeLinesLeft.Format(doneMask.Length, PathText.NameOf(file.Path)), state.KeptOriginalChunks);
         }
 
         if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
@@ -371,8 +495,11 @@ Keep every "i" index matching the input "lines". Do not add or drop lines. Prese
         onSaving?.Invoke();
 
         try {
-            WriteAllTextAtomic(outputPath, BuildSrtText(cues, results));
-            return (true, outputPath, "", state.KeptOriginalChunks);
+            Save();
+            int missing = doneMask.Count(x => !x);
+            if (missing > 0)
+                return (false, outputPath, AiConnectTexts.MakeLinesLeft.Format(missing, PathText.NameOf(file.Path)), state.KeptOriginalChunks);
+            return (true, outputPath, "", 0);
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
             return (false, outputPath, L.P("새 자막 파일을 저장하지 못했어요: ", "Could not save the new subtitle file: ") + ex.Message, state.KeptOriginalChunks);
@@ -384,9 +511,11 @@ Keep every "i" index matching the input "lines". Do not add or drop lines. Prese
         SubtitleAiMode mode,
         AiConfig config,
         Action<string>? onStatus,
-        CancellationToken ct) {
+        CancellationToken ct, bool whole = true, Action<AiResult>? onMissingModel = null) {
         try {
             string transcript = BuildPreScanTranscript(cues, maxChars: 36000);
+            string source = whole ? L.P("전체 원문", "Full transcript") : L.P("먼저 만든 구간", "First available section");
+            string scope = source + " · " + L.PF("{0}/{1}줄", "{0}/{1} lines", transcript.Count(c => c == '\n'), cues.Count);
             string targetLang = mode switch {
                 SubtitleAiMode.ToKorean => "Korean",
                 SubtitleAiMode.ToEnglish => "English",
@@ -407,10 +536,10 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
                 if (!force && now - lastReportTick < 500) return;
                 lastReportTick = now;
                 int sec = (int)Math.Max(0, (now - startTick) / 1000);
-                onStatus?.Invoke(AiConnectTexts.SubPreScanning.Format(sec));
+                onStatus?.Invoke(scope + " · " + AiConnectTexts.SubPreScanning.Format(sec));
             }
             Report(force: true);
-            int preScanMaxTokens = AiClient.IsReasoningModel(config.Provider, config.EffectiveModel) ? 8192 : 1024;
+            int preScanMaxTokens = config.Thinks ? 8192 : 1024;
             var res = await AiClient.SendStreamingAsync(
                 config, sys, transcript,
                 jsonMode: false,
@@ -419,6 +548,7 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
                 onReasoningDelta: _ => Report(),
                 onContentDelta: _ => Report(),
                 ct: ct).ConfigureAwait(false);
+            if (res.Fatal || res.Issue == AiServiceIssue.Model) onMissingModel?.Invoke(res);
             return res.Ok ? res.Text.Trim() : "";
         } catch (OperationCanceledException) {
             throw;
@@ -426,6 +556,33 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
             ErrorLog.Quiet(ex);
             return "";
         }
+    }
+
+    static readonly string[] RefusalMarks = [
+        "i can't", "i cannot", "i can not", "i'm unable", "i am unable", "i won't", "i will not", "i'm sorry", "i apologize",
+        "unable to help", "unable to assist", "can't help", "can't assist", "cannot help", "cannot assist", "not able to help",
+        "against my", "content policy", "explicit content",
+        "도와드릴 수 없", "도와 드릴 수 없", "도움을 드릴 수 없", "도와드리기 어렵", "작성할 수 없", "제공할 수 없", "응할 수 없", "할 수 없습니다", "죄송",
+        "お手伝いできません", "対応できません", "申し訳",
+        "无法", "不能协助", "不能帮助", "抱歉", "無法",
+    ];
+
+    /// <summary>Whether a pre-scan answer is a real character and tone memo rather than an empty answer or a refusal.
+    /// A memo is short bullet lines; a refusal is usually one or two sentences that say it cannot help.</summary>
+    internal static bool IsUsableStyleMemo(string? memo) {
+        string m = (memo ?? "").Trim();
+        if (m.Length < 8) return false;
+        // A memo with several bullet lines is kept even if a word in it sounds like a refusal.
+        int bullets = 0;
+        foreach (string line in m.Split('\n')) {
+            string t = line.TrimStart();
+            if (t.Length > 1 && (t[0] is '-' or '*' or '•' or '・' or '·' || char.IsDigit(t[0]))) bullets++;
+        }
+        if (bullets >= 3) return true;
+        string head = (m.Length > 300 ? m[..300] : m).ToLowerInvariant();
+        foreach (string mark in RefusalMarks)
+            if (head.Contains(mark, StringComparison.Ordinal)) return false;
+        return true;
     }
 
     static string BuildPreScanTranscript(List<SubtitleCue> cues, int maxChars) {
@@ -446,6 +603,8 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
         return sb.ToString();
     }
 
+    internal static bool Adjacent(int end, int start) => start - (long)end <= 10000;
+
     static async Task<bool> TranslateRangeWithSplitAsync(
         List<SubtitleCue> cues,
         string[] results,
@@ -458,31 +617,30 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
         int maxTokens,
         string baseLabel,
         SubtitleTranslateState state,
-        string outputPath,
+        Action? save,
         Func<CancellationToken, Task>? waitIfPaused,
         Action<string>? onStatus,
         Action<int, int, string, string>? onLinePreview,
-        Action<string>? onPartialSaved,
         CancellationToken ct) {
-        // Skip cues already translated on a previous run/yield
-        while (start < end && doneMask[start]) start++;
-        if (start >= end) return true;
-
-        int rangeLen = end - start;
-        int ctxStart = Math.Max(0, start - contextLines);
-        string userJson = BuildSubtitleChunkJson(cues, results, ctxStart, start, end);
-
-        int[] retryDelaysMs = [2000, 5000];
-        AiResult res = default!;
-        int applied = 0;
-
-        for (int attempt = 0; attempt <= retryDelaysMs.Length; attempt++) {
-            if (attempt > 0) {
-                await Task.Delay(retryDelaysMs[attempt - 1], ct).ConfigureAwait(false);
-                if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
-                ct.ThrowIfCancellationRequested();
-            }
-
+        if (state.Fatal) return false;
+        int[] pending = Enumerable.Range(start, end - start).Where(i => !doneMask[i]).ToArray();
+        if (pending.Length == 0) return true;
+        // Retry sparse omissions together. Only a refusal needs isolation, with a shared
+        // budget sufficient to separate a single rejected line by binary subdivision.
+        int budget = 3 + 2 * (int)Math.Ceiling(Math.Log2(pending.Length));
+        var queue = new Queue<(int[] Rows, int Retry)>();
+        queue.Enqueue((pending, 0));
+        int refused = 0;
+        bool saved = false;
+        while (queue.TryDequeue(out var next) && budget-- > 0) {
+            var (rows, retry) = next;
+            int rangeLen = rows.Length;
+            int first = rows[0], ctxStart = first;
+            while (first - ctxStart < contextLines && ctxStart > 0 && doneMask[ctxStart - 1] &&
+                Adjacent(cues[ctxStart - 1].EndMs, cues[ctxStart].StartMs)) ctxStart--;
+            string userJson = BuildSubtitleChunkJson(cues, results, ctxStart, rows, state.Following);
+            if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
+            ct.ThrowIfCancellationRequested();
             long startTick = Environment.TickCount64;
             long lastReportTick = 0;
             bool writingContent = false;
@@ -500,91 +658,80 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
                 onStatus?.Invoke(msg);
             }
 
-            res = await AiClient.SendStreamingAsync(
-                config, systemPrompt, userJson,
-                jsonMode: true,
-                timeoutSeconds: 600,
-                maxTokens: maxTokens,
-                onReasoningDelta: _ => ReportLive(),
-                onContentDelta: delta => {
-                    bool firstContent = !writingContent;
-                    writingContent = true;
-                    parser.Feed(delta, (idx, text) => {
-                        if (idx < start || idx >= end) return;
-                        if (!doneMask[idx]) streamedCount++;
-                        results[idx] = text;
-                        doneMask[idx] = true;
-                        onLinePreview?.Invoke(idx, cues[idx].StartMs, cues[idx].Text, text);
-                        ReportLive(force: true);
-                    });
-                    if (firstContent) ReportLive(force: true);
-                    else ReportLive();
-                },
-                ct: ct).ConfigureAwait(false);
-
-            ct.ThrowIfCancellationRequested();
-            if (res.Ok) break;
-            if (!res.Transient) break;
-        }
-
-        if (res.Ok) {
-            int parsedFinal = ApplySubtitleChunk(res.Text, results, doneMask, cues, start, end, onLinePreview);
-            // Count total completed in [start, end)
-            applied = 0;
-            for (int i = start; i < end; i++) if (doneMask[i]) applied++;
-            if (applied > 0) {
-                state.SavedChunks++;
-                try {
-                    WriteAllTextAtomic(outputPath, BuildSrtText(cues, results));
-                    onPartialSaved?.Invoke(outputPath);
-                } catch (Exception ex) {
-                    ErrorLog.Quiet(ex);
-                    state.LastError = L.P("새 자막 파일을 저장하지 못했어요: ", "Could not save the new subtitle file: ") + ex.Message;
-                }
+            AiResult res;
+            using (state.Enter == null ? null : await state.Enter(ct).ConfigureAwait(false)) {
+                state.OnRequest?.Invoke();
+                ct.ThrowIfCancellationRequested();
+                res = await AiClient.SendStreamingAsync(
+                    config, systemPrompt, userJson,
+                    jsonMode: true,
+                    timeoutSeconds: 600,
+                    maxTokens: maxTokens,
+                    onReasoningDelta: _ => ReportLive(),
+                    onContentDelta: delta => {
+                        bool firstContent = !writingContent;
+                        writingContent = true;
+                        parser.Feed(delta, (idx, text) => {
+                            if (ct.IsCancellationRequested || Array.BinarySearch(rows, idx) < 0) return;
+                            if (doneMask[idx] || string.IsNullOrWhiteSpace(text)) return;
+                            streamedCount++;
+                            results[idx] = text;
+                            doneMask[idx] = true;
+                            onLinePreview?.Invoke(idx, cues[idx].StartMs, cues[idx].Text, text);
+                            ReportLive(force: true);
+                        });
+                        if (firstContent) ReportLive(force: true);
+                        else ReportLive();
+                    },
+                    ct: ct).ConfigureAwait(false);
             }
-            // If all or most lines in this range succeeded, we're done!
-            if (applied >= rangeLen || (parsedFinal > 0 && applied >= (rangeLen * 2) / 3))
-                return true;
-            // If truncated halfway (some lines succeeded, tail missed), retry the remaining tail or split if > 10 lines.
-            if (applied > 0 && rangeLen > 10) {
-                int firstMissing = start;
-                while (firstMissing < end && doneMask[firstMissing]) firstMissing++;
-                if (firstMissing > start && firstMissing < end) {
-                    onStatus?.Invoke(AiConnectTexts.SubSplittingRetry.Format(end - firstMissing));
-                    return await TranslateRangeWithSplitAsync(
-                        cues, results, doneMask, firstMissing, end, contextLines,
-                        config, systemPrompt, maxTokens, baseLabel,
-                        state, outputPath, waitIfPaused, onStatus, onLinePreview, onPartialSaved, ct).ConfigureAwait(false);
-                }
+            ct.ThrowIfCancellationRequested();
+            if (res.Ok) ApplySubtitleChunk(res.Text, results, doneMask, cues, rows, onLinePreview);
+            var missing = rows.Where(i => !doneMask[i]).ToArray();
+            if (missing.Length < rangeLen) {
+                if (!saved) state.SavedChunks++;
+                saved = true;
+                save?.Invoke();
+            }
+            state.Issue = res.Issue;
+            if (res.Fatal || res.Issue is AiServiceIssue.Access or AiServiceIssue.Credit or AiServiceIssue.Model) {
+                state.Fatal = true;
+                state.LastError = res.Error;
+                return false;
+            }
+            if (missing.Length == 0) continue;
+            state.LastError = !res.Ok ? res.Error : L.P("번역 답변에서 일부 줄을 읽지 못했습니다.", "Some lines were missing from the translation.");
+            if (res.RateLimited) {
+                if (RateLimits.WaitBefore(res.RetryAfterSec, ++refused) is not { } wait) { state.Fatal = true; return false; }
+                await WaitOutAsync(wait, config.Provider == AppSettings.AiCustom ? AiConnectTexts.MakeOwnServer.Now : AiClient.ProviderShortName(config.Provider), onStatus, ct).ConfigureAwait(false);
+                queue.Enqueue((missing, retry));
+            } else if (!res.Ok && !res.Transient && missing.Length == rangeLen && rangeLen > 1 &&
+                res.Error != L.P("AI 응답에서 내용을 읽지 못했어요.", "Could not read text from the AI response.")) {
+                int mid = rangeLen / 2;
+                queue.Enqueue((rows[..mid], 0));
+                queue.Enqueue((rows[mid..], 0));
+            } else if (retry < 2 && (rangeLen > 1 || res.Ok || res.Transient)) {
+                if (res.Transient) await Task.Delay(retry == 0 ? 2000 : 5000, ct).ConfigureAwait(false);
+                queue.Enqueue((missing, retry + 1));
             }
         }
-
-        // Failed or truncated with 0 lines applied: split in half and retry if > 10 lines!
-        if (rangeLen > 10) {
-            int mid = start + rangeLen / 2;
-            onStatus?.Invoke(AiConnectTexts.SubSplittingRetry.Format(rangeLen));
-            bool leftOk = await TranslateRangeWithSplitAsync(
-                cues, results, doneMask, start, mid, contextLines,
-                config, systemPrompt, maxTokens, baseLabel,
-                state, outputPath, waitIfPaused, onStatus, onLinePreview, onPartialSaved, ct).ConfigureAwait(false);
-            if (waitIfPaused != null) await waitIfPaused(ct).ConfigureAwait(false);
-            ct.ThrowIfCancellationRequested();
-            bool rightOk = await TranslateRangeWithSplitAsync(
-                cues, results, doneMask, mid, end, contextLines,
-                config, systemPrompt, maxTokens, baseLabel,
-                state, outputPath, waitIfPaused, onStatus, onLinePreview, onPartialSaved, ct).ConfigureAwait(false);
-            return leftOk && rightOk;
-        }
-
-        state.LastError = !res.Ok
-            ? res.Error
-            : L.P("AI 응답 형식을 읽지 못했어요.", "Could not parse the AI response.");
-        return false;
+        return pending.All(i => doneMask[i]);
     }
 
-    static string BuildSubtitleChunkJson(List<SubtitleCue> cues, string[] results, int ctxStart, int start, int end) {
+    /// <summary>Waits while a service takes no more requests, saying how long is left.</summary>
+    public static async Task WaitOutAsync(TimeSpan wait, string service, Action<string>? say, CancellationToken ct) {
+        long until = Environment.TickCount64 + (long)wait.TotalMilliseconds;
+        while (until - Environment.TickCount64 is > 0 and var left) {
+            int sec = (int)Math.Ceiling(left / 1000.0);
+            say?.Invoke(AiConnectTexts.MakeLimitWait.Format(service, sec >= 120 ? L.PF("{0}분", "{0} min", (sec + 59) / 60) : L.PF("{0}초", "{0} s", sec)));
+            await Task.Delay((int)Math.Min(left, 1000), ct).ConfigureAwait(false);
+        }
+    }
+
+    static string BuildSubtitleChunkJson(List<SubtitleCue> cues, string[] results, int ctxStart, int[] rows, string[] following) {
+        int start = rows[0];
         var buffer = new ArrayBufferWriter<byte>(4096);
-        using (var w = new Utf8JsonWriter(buffer)) {
+        using (var w = new Utf8JsonWriter(buffer, new JsonWriterOptions { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping })) {
             w.WriteStartObject();
             if (ctxStart < start) {
                 w.WritePropertyName("context");
@@ -597,9 +744,14 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
                 }
                 w.WriteEndArray();
             }
+            if (following.Length > 0) {
+                w.WriteStartArray("following");
+                foreach (string text in following) w.WriteStringValue(text);
+                w.WriteEndArray();
+            }
             w.WritePropertyName("lines");
             w.WriteStartArray();
-            for (int i = start; i < end; i++) {
+            foreach (int i in rows) {
                 w.WriteStartObject();
                 w.WriteNumber("i", i);
                 w.WriteString("t", cues[i].Text);
@@ -611,7 +763,7 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
         return Encoding.UTF8.GetString(buffer.WrittenSpan);
     }
 
-    static int ApplySubtitleChunk(string raw, string[] results, bool[] doneMask, List<SubtitleCue> cues, int start, int end, Action<int, int, string, string>? onLinePreview) {
+    static int ApplySubtitleChunk(string raw, string[] results, bool[] doneMask, List<SubtitleCue> cues, int[] rows, Action<int, int, string, string>? onLinePreview) {
         int applied = 0;
         try {
             string json = AiClient.UnwrapJson(raw);
@@ -628,15 +780,15 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
             }
             foreach (var item in arr.EnumerateArray()) {
                 if (item.ValueKind != JsonValueKind.Object) continue;
-                if (!item.TryGetProperty("i", out var iEl) || !iEl.TryGetInt32(out int idx)) continue;
-                if (idx < start || idx >= end) continue;
+                if (!item.TryGetProperty("i", out var iEl) || iEl.ValueKind != JsonValueKind.Number || !iEl.TryGetInt32(out int idx)) continue;
+                if (Array.BinarySearch(rows, idx) < 0) continue;
                 if (item.TryGetProperty("t", out var tEl) && tEl.ValueKind == JsonValueKind.String) {
                     string text = (tEl.GetString() ?? "").Replace("\r\n", "\n").Trim();
                     if (text.Length > 0) {
-                        bool wasDone = doneMask[idx];
+                        if (doneMask[idx]) continue;
                         results[idx] = text;
                         doneMask[idx] = true;
-                        if (!wasDone) onLinePreview?.Invoke(idx, cues[idx].StartMs, cues[idx].Text, text);
+                        onLinePreview?.Invoke(idx, cues[idx].StartMs, cues[idx].Text, text);
                         applied++;
                     }
                 }
@@ -672,66 +824,7 @@ Output ONLY the short bullet memo. No preamble or extra commentary.
         string candidate = Path.Combine(dir, stem + suffix + ".srt");
         for (int n = 2; File.Exists(candidate) && n < 1000; n++)
             candidate = Path.Combine(dir, $"{stem}{suffix}-{n}.srt");
+        if (File.Exists(candidate)) throw new IOException(FileTexts.NotThere.Now);
         return candidate;
-    }
-
-    // ----- 3. Lag / stutter one-click diagnosis (zero file names or paths) -----
-
-    static readonly SettingDef[] LagSettings = [
-        AppSettings.LightDrawing, AppSettings.DrawSize, AppSettings.DrawSizePercent, AppSettings.DrawScaler,
-        AppSettings.PlayFps, AppSettings.PlayFpsLeast, AppSettings.PlayCopy, AppSettings.RestOthers,
-        AppSettings.EaseWhenBusy, AppSettings.EaseFloor, AppSettings.SoundAhead, AppSettings.VideoFirst,
-        AppSettings.AheadWhilePaused, AppSettings.MemoryHoldOn, AppSettings.SeekPreviewWidth,
-    ];
-
-    public static LagDiagnoseInfo CollectLagInfo(ViewerStatus? status, DriveKind? driveKind, bool isNetwork = false) {
-        string driveText = isNetwork ? "Network drive" : driveKind switch {
-            Core.DriveKind.Fixed => "Internal / Fixed drive",
-            Core.DriveKind.Removable => "External / Removable USB drive",
-            _ => "",
-        };
-        if (status == null || !status.Motion) {
-            return new LagDiagnoseInfo(0, 0, 0, "", "", false, 0, driveText, "", "");
-        }
-        return new LagDiagnoseInfo(
-            status.PictureWidth, status.PictureHeight, status.VideoFps,
-            status.VideoCodec, status.HwDec, status.VideoHdr,
-            status.DroppedFrames, driveText, status.Stutter, status.StutterHelp);
-    }
-
-    public static async Task<DirectAskResult> DiagnoseLagAsync(LagDiagnoseInfo info, SettingsSnapshot settings, AiConfig config, CancellationToken ct) {
-        string lang = PromptLanguageName();
-        var sb = new StringBuilder(1024);
-        foreach (var def in LagSettings) {
-            string cur = settings.Text(def);
-            string allowed = def switch {
-                ChoiceSetting c => string.Join(",", c.Choices.Select(x => $"{x.Value}({x.Label.Ko})")),
-                ToggleSetting => "1(켬),0(끔)",
-                NumberSetting n => $"{n.Min}..{n.Max}",
-                DecimalSetting d => $"{d.Min}..{d.Max}",
-                _ => "text",
-            };
-            sb.Append(def.Key).Append(" | ").Append(def.Title.Ko).Append(" | now=").Append(cur).Append(" | ").Append(allowed).Append('\n');
-        }
-
-        string systemPrompt = $$"""
-You are a video playback performance specialist for "Album Player" (mpv-based Windows player).
-Analyze the technical video specs and current lag settings, explain the likely cause of stuttering clearly in {{lang}}, and propose concrete setting changes to make playback smoother.
-Reply ONLY with a single valid JSON object:
-{
-  "answer": "Clear, friendly diagnosis and practical explanation in {{lang}}.",
-  "settings": [
-    { "key": "<exact setting key from list>", "value": "<valid stored value>", "reason": "why this helps in {{lang}}" }
-  ]
-}
-Rules:
-- Only use keys from the provided lag settings list.
-- For toggle settings, value MUST be "1" or "0".
-- Only propose settings whose value differs from the current value.
-""";
-        string userPrompt = $"Technical info (no file name or path):\n{info.SummaryText()}\n\nCurrent lag-related settings:\n{sb}";
-        var res = await AiClient.SendAsync(config, systemPrompt, userPrompt, jsonMode: true, timeoutSeconds: 90, ct).ConfigureAwait(false);
-        if (!res.Ok) return new DirectAskResult(false, "", [], "", res.Error);
-        return ParseDirectResponse(res.Text, settings);
     }
 }

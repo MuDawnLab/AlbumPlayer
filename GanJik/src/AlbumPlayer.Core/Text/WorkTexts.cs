@@ -180,7 +180,7 @@ public static class WorkTexts {
         "원본은 Windows 휴지통에서 복원할 수 있어요. 썸네일과 태그는 지우지 않아요. 복원하면 다시 붙어요.",
         "The originals can be restored from the Windows Recycle Bin. Their thumbnails and tags are not deleted. They are back when the originals are.");
     public static readonly LocalText RecycleYes = new("휴지통으로 보내기", "Move to the Recycle Bin");
-    public static readonly LocalText RecycledCorner = new("휴지통으로 보냈어요", "Moved to the Recycle Bin");
+    public static readonly LocalText RecycledCorner = new("Windows 휴지통에서 복원할 수 있어요", "You can restore it from the Windows Recycle Bin");
 
     // ----- emptying one drive's Windows Recycle Bin -----
     public static readonly LocalText EmptyBin = new("이 드라이브의 휴지통 비우기", "Empty this drive's Recycle Bin");

@@ -106,12 +106,17 @@ public sealed partial class ViewerEngine {
 
     /// <summary>Goes to exactly this scene of the video and stands still on it. <paramref name="keeps"/>: the person chose it
     /// from the list of scenes (it is one of those that are kept; see <see cref="CoverPicture"/>).</summary>
-    public void GoToScene(double ms, bool keeps = false) => session.Post(() => {
-        if (!Motion) return;
+    public void GoToScene(double ms, bool keeps = false, string? forVideo = null, Action<bool>? jumped = null) => session.Post(() => {
+        if (!Motion || forVideo != null && (!loaded || coverShown != null || (uint)index >= (uint)items.Count ||
+            !string.Equals(forVideo, madeShown?.Path ?? items[index].Path, StringComparison.Ordinal))) {
+            jumped?.Invoke(false);
+            return;
+        }
         bool played = !paused;
         if (played) TogglePause();
         if (played || Math.Abs(positionMs - ms) > 0.01) SeekTo(ms);
         if (cover is { } made && keeps) made.StopMoves = moves;
+        jumped?.Invoke(true);
     });
 
     /// <summary>The view is opened to make a thumbnail: it begins with the first scene (called before the file is opened).</summary>

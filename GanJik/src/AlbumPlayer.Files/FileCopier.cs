@@ -8,10 +8,13 @@ public sealed class CopyPausedException : Exception;
 
 /// <summary>A file that was being copied when its job was paused: enough to go on from the same byte, and to
 /// know that it is still the same original.</summary>
-public sealed record PartialCopy(string Landing, long Offset, long SourceSize, long SourceModifiedFt, uint SourceSerial, ulong SourceFileId);
+public sealed record PartialCopy(string Landing, long Offset, long SourceSize, long SourceModifiedFt, uint SourceSerial, ulong SourceFileId) {
+    public FileStamp? Written { get; init; }
+}
 
 /// <summary>A finished copy under its hidden temporary name, written through to the disk.</summary>
 public sealed record CopiedFile {
+    public FileStamp Written { get; init; }
     public required string Landing { get; init; }
     /// <summary>What the original looked like while it was open for copying; it is deleted later only if it still looks like this.</summary>
     public required long SourceSize { get; init; }
@@ -147,7 +150,8 @@ public sealed class FileCopier {
     /// Throws <see cref="CopyPausedException"/> when paused (<see cref="Paused"/> then says where it stopped) and
     /// <see cref="OperationCanceledException"/> when cancelled; any failure leaves no temporary file behind.
     /// </summary>
-    public CopiedFile Copy(string source, string targetFolder, string landingName, PartialCopy? partial = null, bool verify = false) {
+    public CopiedFile Copy(string source, string targetFolder, string landingName, PartialCopy? partial = null, bool verify = false,
+            FileStamp? expected = null, Action<FileStamp>? opened = null) {
         IoGuard.AssertOffUi();
         Paused = null;
         if (FileIdentity.Of(source) is not { } before || before.IsFolder) throw new FileNotFoundException(FileTexts.NotThere.Now, source);
@@ -159,6 +163,9 @@ public sealed class FileCopier {
         string? landing = null;
         bool reuse = false;
         if (partial != null) {
+            var existing = FileIdentity.Of(partial.Landing);
+            if (existing is { } current && (partial.Written is not { } previous || !current.Matches(previous)))
+                throw new IOException(FileTexts.CantTellCopy.Now);
             bool usable = false;
             try {
                 usable = partial.SourceSize == length && partial.SourceModifiedFt == stamp
@@ -170,7 +177,8 @@ public sealed class FileCopier {
                     && SameTail(source, partial.Landing, partial.Offset);
             } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
             if (usable) { landing = partial.Landing; offset = partial.Offset; reuse = true; }
-            else DeleteTemp(partial.Landing);
+            else if (existing is { } remove && FileIdentity.DeleteIfSame(partial.Landing, remove.Size, remove.ModifiedFt, remove.VolumeSerial, remove.FileId) != Gone.Deleted)
+                throw new IOException(FileTexts.CantTellCopy.Now);
         }
         landing ??= Path.Combine(targetFolder, landingName);
         Progress?.Invoke(offset);
@@ -179,15 +187,20 @@ public sealed class FileCopier {
             throw new IOException(FileTexts.NoRoom.Format(FileTexts.Bytes(length - offset + Spare - free)));
         bool keep = false;
         FileStamp? landed = null;
+        FileStamp? owner = null;
         try {
             using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 16, FileOptions.SequentialScan))
             using (var output = new FileStream(landing, reuse ? FileMode.Open : FileMode.CreateNew, FileAccess.Write, FileShare.None, 1 << 16, FileOptions.SequentialScan)) {
+                if (FileIdentity.Read(output.SafeFileHandle) is not { } actual ||
+                    reuse && (partial?.Written is not { } saved || !actual.Matches(saved))) throw new IOException(FileTexts.CantTellCopy.Now);
+                owner = actual;
+                if (!reuse) opened?.Invoke(actual);
                 if (!reuse) { try { File.SetAttributes(landing, File.GetAttributes(landing) | FileAttributes.Hidden); } catch (Exception quiet) { ErrorLog.Quiet(quiet); } }
                 // Asked of the file as it is open for reading here: the very one whose bytes are copied.
                 if (FileIdentity.Read(input.SafeFileHandle) is { } open) {
                     // Changed in the instant between the look and the opening: a half-copied file kept from before
                     // is not gone on with.
-                    if (reuse && (open.Size != length || open.ModifiedFt != stamp)) throw new IOException(FileTexts.ChangedWhileCopying.Now);
+                    if (!open.Matches(expected ?? before)) throw new IOException(FileTexts.ChangedWhileCopying.Now);
                     length = open.Size;
                     stamp = open.ModifiedFt;
                     sourceSerial = trusted ? open.VolumeSerial : 0;
@@ -219,7 +232,7 @@ public sealed class FileCopier {
             // Writing through to a slow drive can take seconds; a cancel that came meanwhile still counts.
             if (CancelAsked()) throw new OperationCanceledException();
             var after = FileIdentity.Of(source);
-            if (new FileInfo(landing).Length != length || after is not { } still || still.Size != length || still.ModifiedFt != stamp)
+            if (new FileInfo(landing).Length != length || after is not { } still || !still.Matches(before))
                 throw new IOException(FileTexts.ChangedWhileCopying.Now);
             // A copy that was gone on with after a pause is always read back and compared with the original: what
             // was written before the pause was only checked at its end, and a file can be saved again with the
@@ -246,12 +259,21 @@ public sealed class FileCopier {
                 throw new IOException(FileTexts.CopyDiffers.Now);
             keep = true;
             return new CopiedFile {
-                Landing = landing, SourceSize = length, SourceModifiedFt = stamp, SourceCreatedFt = before.CreatedFt,
+                Landing = landing, Written = there, SourceSize = length, SourceModifiedFt = stamp, SourceCreatedFt = before.CreatedFt,
                 SourceSerial = sourceSerial, SourceFileId = sourceId,
                 CopySerial = copyTrusted ? copy?.VolumeSerial ?? 0 : 0, CopyFileId = copyTrusted ? copy?.FileId ?? 0 : 0,
             };
+        } catch (CopyPausedException) {
+            if (Paused is not { } pause || owner is not { } openedAt || FileIdentity.Of(landing) is not { } current ||
+                openedAt.VolumeSerial != current.VolumeSerial || openedAt.FileId != current.FileId || current.Size != pause.Offset)
+                throw new IOException(FileTexts.CantTellCopy.Now);
+            Paused = pause with { Written = current };
+            throw;
         } finally {
-            if (!keep) DeleteTemp(landing);
+            // CreateNew can fail because another file already has this name. No handle means no ownership.
+            if (!keep && owner is { FileId: not 0 } mine && FileIdentity.Of(landing) is { } file &&
+                mine.VolumeSerial == file.VolumeSerial && mine.FileId == file.FileId)
+                FileIdentity.DeleteIfSame(landing, file.Size, file.ModifiedFt, file.VolumeSerial, file.FileId);
         }
     }
 }

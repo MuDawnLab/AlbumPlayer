@@ -86,6 +86,7 @@ public static class DrawPower {
         if (n == 0 || totalCapacity <= 0) return alloc;
         Span<bool> done = n <= 32 ? stackalloc bool[n] : new bool[n];
 
+        done.Clear();
         double totalWeight = 0;
         for (int i = 0; i < n; i++) {
             if (items[i].Burden <= 0 || items[i].Weight <= 0) done[i] = true;

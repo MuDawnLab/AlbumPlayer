@@ -398,3 +398,71 @@ public class GridLayoutTests {
         Assert.True(measure.WidthOf('가') > measure.WidthOf('a'));
     }
 }
+
+public sealed class StableGridTests {
+    [Fact]
+    public void More_scenes_are_inserted_in_place_without_moving_the_prefix_or_interleaving_files() {
+        var input = new GridInput { Aspects = [1, 1, 1, 1], Families = [1, 2, 3, 4], Columns = 4, CellShape = 1, CellWidth = 100 };
+        var before = GridLayout.Compute(input);
+        var after = before.KeepCells([3, 0, 4, 5], 6, (_, at) => at == 1 ? 3 : 1, new Dictionary<int, int> { [0] = 2 });
+        Assert.Equal(new[] { 3, 0, 1, 2, 4, 5 }, after.Placements.ToArray().Select(p => p.Tile));
+        Assert.Equal(before.BoxOf(0), after.BoxOf(3));
+        Assert.Equal(new Placement(1, 0, 3), after.PlacementOf(1));
+        Assert.Equal(1, after.RowOfTile(1));
+        Assert.Equal(2, after.Beside(1, 1));
+        Assert.Equal(4, after.Beside(2, 1));
+    }
+
+    [Theory]
+    [InlineData(0, 0, 0)]
+    [InlineData(1, 0, 1)]
+    [InlineData(2, 1, 0)]
+    [InlineData(3, 1, 0)]
+    public void Changed_covers_wrap_whole_without_reordering_or_moving_the_prefix(int changed, int row, int column) {
+        var input = new GridInput { Aspects = [1, 1, 1, 1, 1, 1], Families = [1, 2, 3, 4, 5, 6], Columns = 4, CellShape = 1, CellWidth = 100 };
+        var before = GridLayout.Compute(input);
+        int[] map = [1, 2, 3, 4, 5, 0];
+        var after = before.KeepCells(map, 7, (old, _) => old == changed || old == -1 ? 3 : 0);
+        Assert.Equal(new[] { 1, 2, 3, 4, 5, 0, 6 }, after.Placements.ToArray().Select(p => p.Tile));
+        for (int i = 0; i < changed; i++) Assert.Equal(before.BoxOf(i), after.BoxOf(map[i]));
+        Assert.Equal(row, after.RowOfTile(map[changed]));
+        Assert.Equal(new Placement(map[changed], column, 3), after.PlacementOf(map[changed]));
+        Assert.Equal(3, after.PlacementOf(6).Span);
+        foreach (var p in after.Placements) {
+            Assert.InRange(p.Column + p.Span, 1, after.Columns);
+            var box = after.BoxOf(p.Tile);
+            Assert.Equal(p.Tile, after.TileAt(box.Right - 1, box.Top + 1));
+        }
+        var smaller = after.KeepCells([0, 1, 2, 3, 4, 5, 6], 7, (_, i) => i == map[changed] ? 1 : 0);
+        Assert.Equal(1, smaller.PlacementOf(map[changed]).Span);
+        Assert.Equal(3, smaller.PlacementOf(6).Span);
+    }
+
+    [Fact]
+    public void Removal_and_addition_respect_the_width_of_each_cover_in_display_order() {
+        var input = new GridInput { Aspects = [1, 1, 1, 3, 1], Families = [1, 2, 3, 4, 5], Columns = 4, CellShape = 1, CellWidth = 100 };
+        var before = GridLayout.Compute(input);
+        var after = before.KeepCells([0, -1, 1, 2, 3], 5, (old, _) => old == -1 ? 3 : 0);
+        Assert.Equal(new[] { 0, 1, 3, 2, 4 }, after.Placements.ToArray().Select(p => p.Tile));
+        Assert.Equal(3, after.PlacementOf(2).Span);
+        Assert.Equal(3, after.PlacementOf(4).Span);
+        Assert.Equal(2, after.RowOfTile(4));
+    }
+
+    [Fact]
+    public void KeepCells() {
+        var input = new GridInput { Aspects = [1, 1, 1, 1, 1, 1], Families = [1, 2, 3, 4, 5, 6], Columns = 2, CellShape = 1, CellWidth = 100 };
+        var first = GridLayout.Compute(input);
+        var after = first.KeepCells([2, 0, -1, -1, 1, -1], 4);
+        Assert.Equal(first.BoxOf(0), after.BoxOf(2));
+        Assert.Equal(first.BoxOf(2), after.BoxOf(1));
+        Assert.Equal(1, after.TileAt(10, first.RowTop(1) + 5));
+        Assert.Equal(1, after.Vertical(2, 1, 50));
+        Assert.Equal(1, after.RowOfTile(3));
+        Assert.Equal(2, after.Rows);
+        var again = after.KeepCells([-1, 0, 1, 2], 3);
+        Assert.Equal(first.BoxOf(0), again.BoxOf(1));
+        Assert.Equal(first.BoxOf(1), again.BoxOf(0));
+        Assert.Equal(first.BoxOf(2), again.BoxOf(2));
+    }
+}

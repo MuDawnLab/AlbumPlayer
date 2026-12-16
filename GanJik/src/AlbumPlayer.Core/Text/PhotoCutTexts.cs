@@ -2,32 +2,32 @@ namespace AlbumPlayer.Core;
 
 /// <summary>The words for cutting the original of a photo in place.</summary>
 public static class PhotoCutTexts {
-    public static readonly LocalText Button = new("원본을 이 네모로 자르기", "Crop the original to this box");
+    public static readonly LocalText Button = new("원본 자르기", "Crop original");
     public static readonly LocalText ButtonShort = new("원본 자르기", "Crop original");
     public static readonly LocalText Tip = new(
-        "원본 사진을 네모 안만 남기고 그 자리에서 잘라요. 이름은 그대로고, 옛 사진은 휴지통으로 가요. Ctrl+Z로 되돌릴 수 있어요. JPG와 PNG만 돼요.",
-        "Crops the original photo to what is inside the box, where it is. The name stays, and the old photo goes to the Recycle Bin. Ctrl+Z puts it back. JPG and PNG only.");
+        "예전 파일은 휴지통으로 보냅니다. Ctrl+Z로 되돌릴 수 있습니다. 영상은 다시 만드는 데 시간이 걸립니다.",
+        "The old file goes to the Recycle Bin. Press Ctrl+Z to undo. Re-encoding videos takes time.");
 
     // ----- only the box, as a new file (the original stays, or by the setting goes to the Recycle Bin) -----
-    public static readonly LocalText NewFile = new("이 네모만 새 파일로", "Keep only this box as a new file");
+    public static readonly LocalText NewFile = new("복사본으로 저장", "Save a copy");
     public static readonly LocalText NewFileShort = new("새 파일로", "New file");
     public static LocalText NewFileTip(bool toBin) => toBin ? NewFileTipBin : NewFileTipKeep;
     static readonly LocalText NewFileTipKeep = new(
-        "네모 안만 새 사진 파일로 저장해요. 원본은 그대로예요. JPG와 PNG만 돼요.",
+        "선택한 부분만 새 사진 파일로 저장해요. 원본은 그대로예요. JPG와 PNG만 돼요.",
         "Saves what is inside the box as a new photo file. The original stays as it is. JPG and PNG only.");
     static readonly LocalText NewFileTipBin = new(
-        "네모 안만 새 사진 파일로 저장하고, 원본은 휴지통으로 보내요. 새 파일이 원본 자리에 원본 이름으로 가요. Ctrl+Z로 되돌릴 수 있어요. JPG와 PNG만 돼요.",
+        "선택한 부분만 새 사진 파일로 저장하고, 원본은 휴지통으로 보내요. 새 파일이 원본 자리에 원본 이름으로 가요. Ctrl+Z로 되돌릴 수 있어요. JPG와 PNG만 돼요.",
         "Saves what is inside the box as a new photo file and sends the original to the Recycle Bin. The new file takes the original’s place and name. Ctrl+Z puts it back. JPG and PNG only.");
-    public static readonly LocalText NewFileBegun = new("네모 안만 새 파일로 저장하고 있어요", "Saving what is inside the box as a new file");
+    public static readonly LocalText NewFileBegun = new("선택한 부분만 새 파일로 저장하고 있어요", "Saving what is inside the box as a new file");
     public static readonly LocalText NewFileWorking = new("새 파일 만드는 중…", "Making a new file…");
-    public static readonly LocalText NewFileMade = new("이 네모만 새 파일로 저장했어요 · {0}", "Saved only this box as a new file · {0}");
+    public static readonly LocalText NewFileMade = new("복사본으로 저장 저장했어요 · {0}", "Saved only this box as a new file · {0}");
     public static readonly LocalText NewFileFailed = new("새 파일을 만들지 못했어요. 원본은 그대로예요", "The new file couldn’t be made. The original is as it was");
     /// <summary>Said before the tip of either button while the box is the whole photo.</summary>
-    public static readonly LocalText WholeFirst = new("네모가 사진 전체예요. 모서리나 변을 끌어 줄여 주세요", "The box covers the whole photo. Drag a corner or a side to make it smaller");
+    public static readonly LocalText WholeFirst = new("화면 전체를 선택한 상태예요. 모서리나 변을 끌어 줄여 주세요", "The box covers the whole photo. Drag a corner or a side to make it smaller");
 
     // ----- the box's shape and size (a small window from the row under the box) -----
-    public static readonly LocalText SizeTip = new("네모의 비율을 고르거나 가로·세로 픽셀을 숫자로 넣어요", "Choose the box’s shape, or type its width and height in pixels");
-    public static readonly LocalText SizeTitle = new("네모 비율과 크기", "The box’s shape and size");
+    public static readonly LocalText SizeTip = new("영역의 비율을 고르거나 가로·세로 픽셀을 숫자로 넣어요", "Choose the box’s shape, or type its width and height in pixels");
+    public static readonly LocalText SizeTitle = new("비율과 크기", "The box’s shape and size");
     public static readonly LocalText SizeRatio = new("비율", "Shape");
     public static readonly LocalText SizeOriginal = new("원래 비율", "As the photo");
     public static readonly LocalText SizeCell = new("지금 칸 모양", "Cell shape");
@@ -38,7 +38,7 @@ public static class PhotoCutTexts {
     public static readonly LocalText SizeRange = new("넣을 수 있는 크기: 가로 {0}–{1}, 세로 {2}–{3} px", "Can be: width {0}–{1}, height {2}–{3} px");
     public static readonly LocalText SizeKept = new("비율을 고정해 두면 한쪽만 넣어도 다른 쪽이 따라가요", "With a shape kept, the other side follows the one typed");
 
-    public static readonly LocalText NoBox = new("먼저 남길 곳을 네모로 그려 주세요", "First draw a box around what to keep");
+    public static readonly LocalText NoBox = new("먼저 남길 부분을 정해 주세요", "First draw a box around what to keep");
     public static readonly LocalText OnlyPhotos = new("원본 자르기는 사진만 돼요", "Only photos can be cut this way");
     public static readonly LocalText NotThisKind = new("{0} 사진은 아직 원본을 자를 수 없어요. JPG와 PNG만 돼요", "{0} photos can’t be cut yet. JPG and PNG only");
     public static readonly LocalText Moving = new("움직이는 사진은 아직 원본을 자를 수 없어요", "Moving pictures can’t be cut yet");
@@ -46,9 +46,9 @@ public static class PhotoCutTexts {
     public static readonly LocalText UnusualJpeg = new("이 JPG는 저장 방식이 드물어서 화질 그대로 자를 수 없어요", "This JPG is stored in an unusual way and can’t be cut without a loss");
     public static readonly LocalText ManyPictures = new("사진 여러 장이 한 파일에 들어 있어서 자르지 않았어요", "This file holds more than one picture, so it wasn’t cut");
     public static readonly LocalText Slanted = new(
-        "비스듬히 돌린 채 그린 네모로는 자를 수 없어요. 돌린 각도를 0°, 90°, 180°, 270° 가운데 하나로 해 주세요",
+        "비스듬히 돌린 채 그린 사각형으로는 자를 수 없어요. 돌린 각도를 0°, 90°, 180°, 270° 가운데 하나로 해 주세요",
         "A box drawn with the photo turned at a slant can’t be used. Turn it to 0°, 90°, 180° or 270°");
-    public static readonly LocalText Whole = new("네모가 사진 전체라서 자를 곳이 없어요", "The box covers the whole photo, so there is nothing to cut");
+    public static readonly LocalText Whole = new("화면 전체를 선택한 상태라서 자를 곳이 없어요", "The box covers the whole photo, so there is nothing to cut");
     public static readonly LocalText Busy = new("이 사진으로 다른 작업을 하고 있어요. 끝나면 다시 해 주세요", "Something else is being done with this photo. Try again when it’s finished");
     public static readonly LocalText Unreadable = new("사진을 읽지 못해서 자르지 않았어요", "The photo couldn’t be read, so it wasn’t cut");
     public static readonly LocalText ChangedMeanwhile = new("자르는 동안 사진이 바뀌어서 원본을 바꾸지 않았어요", "The photo changed while it was being cut, so the original wasn’t changed");

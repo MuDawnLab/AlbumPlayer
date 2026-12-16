@@ -63,7 +63,7 @@ public static class Startup {
         var state = await library.Opened.ConfigureAwait(false);
         var settings = SettingsSnapshot.Empty;
         if (state != DbOpenState.Failed) {
-            try { settings = await library.LoadSettings().ConfigureAwait(false); }
+            try { settings = FaceSearch.WithStoredLikeness(paths, await library.LoadSettings().ConfigureAwait(false)); }
             catch (Exception problem) { ErrorLog.Quiet(problem); }
         }
         // What the first screen needs and nothing more: the records in memory and the remembered list of the folder

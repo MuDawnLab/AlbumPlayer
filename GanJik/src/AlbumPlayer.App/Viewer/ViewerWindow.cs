@@ -32,14 +32,13 @@ public sealed partial class ViewerWindow : AppWindow {
     readonly UiSignal statusSignal;
     readonly HashSet<PhysicalKey> down = new();
     readonly DispatcherTimer settled = new() { Interval = TimeSpan.FromMilliseconds(700) };
-    readonly DispatcherTimer workChipTick = new() { Interval = TimeSpan.FromSeconds(1) };
     readonly List<ToolWindow> tools = new();
     readonly CoverStrip strip = new();
     // The picture's surroundings are black whatever the colors of the rest of the program.
     readonly DockPanel back = new() { Background = Brushes.Black, LastChildFill = true };
     readonly Panel centerHost = new() { Background = Brushes.Black };
     ViewerEngine? engine;
-    ControlsWindow? controls;
+    ControlsMenu? controls;
     AdjustPanel? adjustPanel;
     AudioSyncPanel? audioSyncPanel;
     SubtitleExplorerWindow? explorer;
@@ -48,7 +47,7 @@ public sealed partial class ViewerWindow : AppWindow {
     string monitorKey = "", speakerInUse = "";
     bool ended, leaving, gone;
 
-    public ViewerEngine? Engine => engine;
+    public ViewerEngine? Engine => gone ? null : engine;
     public ViewerStatus Status => engine?.Status ?? ViewerStatus.Empty;
     public Catalog Catalog => catalog;
     internal VideoArea Video => video;
@@ -108,9 +107,6 @@ public sealed partial class ViewerWindow : AppWindow {
         catalog.ModelChanged += ShowStrip;
         // A folder's list that comes or changes while a video of it is on may have its subtitle.
         catalog.ListingsChanged += FoldersListed;
-        catalog.JobsChanged += UpdateWorkChip;
-        catalog.FileWorkChanged += UpdateWorkChip;
-        workChipTick.Tick += (_, _) => UpdateWorkChip();
         // A subtitle file dropped anywhere on the window is shown with the video.
         AcceptSubtitleDrops(this);
         // A notice meant for this window is said in the corner of the video, never as a card over it.
@@ -119,10 +115,21 @@ public sealed partial class ViewerWindow : AppWindow {
 
         statusSignal = new UiSignal(OnStatus);
         video.Ready += StartPlayer;
-        video.Mouse = e => { if (JustEnded(e.Kind)) return; if (e.Kind == HostMouse.Move) WakeFloat(e.X, e.Y); if (e.Kind is HostMouse.LeftDown or HostMouse.RightUp) { pane.LetGoOfKeys(); light.LetGoOfKeys(); FirstTipWindow.CloseOnOutsideClick(); } engine?.Mouse(e); };
+        video.Mouse = e => {
+            if (MenuClickOnVideo(e.Kind)) return;
+            if (e.Kind is HostMouse.LeftDown or HostMouse.LeftDouble) subtitlePointerDown = true;
+            if (e.Kind is HostMouse.LeftUp or HostMouse.CaptureLost && subtitlePointerDown) {
+                Volatile.Write(ref subtitleReleased, Environment.TickCount64);
+                subtitlePointerDown = false;
+            }
+            if (JustEnded(e.Kind)) return;
+            if (e.Kind == HostMouse.Move) WakeFloat(e.X, e.Y);
+            if (e.Kind is HostMouse.LeftDown or HostMouse.RightUp) { pane.LetGoOfKeys(); light.LetGoOfKeys(); FirstTipWindow.CloseOnOutsideClick(); }
+            engine?.Mouse(e);
+        };
         video.SizeChanged += (_, _) => { engine?.Resized(); AskRoom(); AskPlainRoom(); };
         // (With two videos playing, the one clicked last stays as it is longest.)
-        Activated += (_, _) => { engine?.Clicked(); Tell(); };
+        Activated += (_, _) => { engine?.Clicked(); WatchSubtitles(); Tell(); };
         Deactivated += (_, _) => { down.Clear(); Tell(); };
         ScalingChanged += (_, _) => Tell();
         UiScale.Changed += Tell;
@@ -136,11 +143,15 @@ public sealed partial class ViewerWindow : AppWindow {
         // A press anywhere in the window around the video closes the list of brightness types in the bar; one in the video
         // the player judges itself.
         AddHandler(PointerPressedEvent, (_, _) => { if (engine is { Status.StyleBarOpen: true } player) player.CloseStyleList(); }, Avalonia.Interactivity.RoutingStrategies.Tunnel, handledEventsToo: true);
+        catalog.SubtitleMakingChanged += FindSubtitleWork;
+        catalog.Jobs.Updated += SubtitleUpdated;
         Closed += (_, _) => {
+            catalog.SubtitleMakingChanged -= FindSubtitleWork;
+            catalog.Jobs.Updated -= SubtitleUpdated;
             gone = true;
+            if (catalog.Line.Watching?.Owner == this) catalog.Line.Watch(null);
             DropMoving();
             settled.Stop();
-            workChipTick.Stop();
             floatSleep.Stop();
             floatHost.IsOpen = false;
             floating?.Release();
@@ -150,8 +161,6 @@ public sealed partial class ViewerWindow : AppWindow {
             RuleNumbersNow.Changed -= NumbersChanged;
             catalog.ModelChanged -= ShowStrip;
             catalog.ListingsChanged -= FoldersListed;
-            catalog.JobsChanged -= UpdateWorkChip;
-            catalog.FileWorkChanged -= UpdateWorkChip;
             catalog.Playing.Set(this, false);
             catalog.Playing.SetOpen(this, false);
             Watching.Set(this, false);
@@ -161,7 +170,7 @@ public sealed partial class ViewerWindow : AppWindow {
 
     // ----- covers: making one with /, and the column of this original's covers -----
 
-    // Opened from Windows: a plain player, without the column of thumbnails.
+    // Opened from Windows: start on the original. Saved scenes are still available beside it.
     bool alone;
     internal void StandAlone() { alone = true; album = null; ShowStrip(); }
 
@@ -301,15 +310,22 @@ public sealed partial class ViewerWindow : AppWindow {
     }
 
     // Called on a worker with the scene the / key was pressed on: the cover is made behind, and the corner says how it went.
+    int exportNext = -1;
+    internal bool ExportNext {
+        get => exportNext < 0 ? AppState.Settings.Get(AppSettings.CoverExport) : exportNext == 1;
+        set => Interlocked.Exchange(ref exportNext, value ? 1 : 0);
+    }
+
     void MakeCover(CoverShot shot, ViewerEngine from) {
         var (file, caseExact) = EntryOf(shot.Path);
         catalog.SaveCover(new CoverDraft {
+            Export = Interlocked.Exchange(ref exportNext, -1) switch { 1 => true, 0 => false, _ => null },
             Path = shot.Path, File = file, CaseExact = caseExact, SceneMs = shot.SceneMs, Crop = shot.Crop, Rotation = shot.Turn,
             Adjust = shot.Adjust, Spots = shot.Spots, Frame = shot.Frame, DurationMs = shot.DurationMs,
         }).ContinueWith(task => {
             bool made = task.IsCompletedSuccessfully && task.Result.Made;
             LastCoverForChecks = task.IsCompletedSuccessfully ? task.Result : null;
-            from.CoverResult(made);
+            from.CoverResult(made, shot);
             if (made) Dispatcher.UIThread.Post(() => { if (!gone) _ = ShowInAlbum(shot.Path); });
         }, TaskScheduler.Default);
     }
@@ -361,7 +377,7 @@ public sealed partial class ViewerWindow : AppWindow {
         if (gone) return;
         var status = Status;
         string path = status.Item?.Path ?? "";
-        IReadOnlyList<CoverRecord> covers = alone || pane.IsOn || onlyFor != null || moving != null ? [] : CoversOf(path);
+        IReadOnlyList<CoverRecord> covers = pane.IsOn || onlyFor != null || moving != null ? [] : CoversOf(path);
         if (path != stripFor) {
             stripFor = path;
             // Opened from one of its covers: that cover is the marked one.
@@ -369,7 +385,7 @@ public sealed partial class ViewerWindow : AppWindow {
             markedCover = opened != 0 && covers.Any(c => c.Id == opened) ? opened
                 : status.Item?.StartMs is { } start ? covers.FirstOrDefault(c => c.SceneMs is { } ms && Math.Abs(ms - start) < 0.5)?.Id ?? 0 : 0;
         }
-        if (markedCover != 0 && !pane.IsOn && covers.All(c => c.Id != markedCover)) markedCover = 0;
+        if (markedCover != 0 && !pane.IsOn && moving == null && covers.All(c => c.Id != markedCover)) markedCover = 0;
         // (With no thumbnail: the picture the file's tile shows, once it is known whether the card has room open.)
         var card = covers.Count == 0 ? PlainCardOf(status, path) : null;
         strip.Show(IsFullScreen ? [] : covers, markedCover, status.CoverView, cover => catalog.Paths.CoverFile(cover.Id, cover.Revision),
@@ -551,6 +567,39 @@ public sealed partial class ViewerWindow : AppWindow {
     // is not stopped or opened again by any of them.
 
     bool stripMenuOpen;
+    ContextMenu? stripMenu;
+
+    // The video is a window of its own that the toolkit's menus never hear about, so a click on it would leave an open
+    // right-click menu up (in full screen there was nothing else to click). Here the press closes it; like a click outside
+    // any menu of the program, it does only that: it is not also a play or pause, nor is the rest of that press.
+    // (A second press right after it comes as a double click, which would play or pause: it is taken too.)
+    bool menuPressEaten;
+    long menuClosedOnVideoAt = long.MinValue;
+
+    bool MenuClickOnVideo(HostMouse kind) {
+        if (menuPressEaten) {
+            if (kind is HostMouse.LeftUp or HostMouse.CaptureLost) { menuPressEaten = false; return true; }
+            if (kind is HostMouse.LeftDouble) return true;
+        }
+        if (kind is HostMouse.LeftDouble && menuClosedOnVideoAt != long.MinValue && Environment.TickCount64 - menuClosedOnVideoAt < WindowTools.DoubleClickMs) {
+            menuClosedOnVideoAt = long.MinValue;
+            menuPressEaten = true;
+            return true;
+        }
+        if (kind is not (HostMouse.LeftDown or HostMouse.LeftDouble or HostMouse.MiddleDown)) return false;
+        bool closed = false;
+        if (controls is { IsOpen: true } open) { open.Close(); closed = true; }
+        if (stripMenu is { IsOpen: true } strip) { strip.Close(); closed = true; }
+        if (madeMenu is { IsOpen: true } made) { made.Close(); closed = true; }
+        if (!closed) return false;
+        menuPressEaten = kind != HostMouse.MiddleDown;
+        menuClosedOnVideoAt = Environment.TickCount64;
+        MenuClosedOnVideoForChecks++;
+        return true;
+    }
+
+    /// <summary>For the checks: how many presses on the video closed a menu (and did nothing else).</summary>
+    internal int MenuClosedOnVideoForChecks { get; private set; }
     // A paste of adjustments from the column's menu was the last thing done: Ctrl+Z takes it back (any other key ends that).
     bool pasteArmed;
 
@@ -566,17 +615,20 @@ public sealed partial class ViewerWindow : AppWindow {
         void Tell(Notice notice) { if (!gone) Notices.Show(notice); }
         var entries = new List<MenuEntry> {
             new(CoverTexts.MenuDeleteKeeps.Now, () => {
+                if (catalog.Guard.BlocksCoverBin(cover.Id)) return;
                 LeaveCover(cover);
                 var went = catalog.TrashCovers([cover.Id]);
                 // Three seconds to take it back; after that it is still in the cover bin.
                 if (went.Count > 0) OfferOnStrip(CoverTexts.Deleted.Now, () => catalog.RestoreCovers(went));
             }) { About = CoverTexts.AboutDelete.Now },
-            new(CoverTexts.MenuHide.Now, () => {
+        };
+        if (AppState.Settings.Get(AppSettings.ShowHideThumbnail)) {
+            entries.Add(new MenuEntry(CoverTexts.MenuHide.Now, () => {
                 LeaveCover(cover);
                 catalog.HideCovers([cover.Id], true);
                 OfferOnStrip(CoverTexts.Hidden.Now, () => catalog.HideCovers([cover.Id], false));
-            }) { About = CoverTexts.AboutHide.Now },
-        };
+            }) { About = CoverTexts.AboutHide.Now, Advanced = true });
+        }
         if (catalog.Model.HiddenCoversOf(cover.ItemId) is > 0 and var hidden) {
             var ids = catalog.Model.AllCoversOf(cover.ItemId).Where(c => c.Hidden && c.TrashedUtc == 0).Select(c => c.Id).ToList();
             entries.Add(new MenuEntry(CoverTexts.MenuShowHidden.Format(hidden), () => catalog.HideCovers(ids, false)) { About = CoverTexts.AboutShowHidden.Now });
@@ -593,18 +645,13 @@ public sealed partial class ViewerWindow : AppWindow {
         if (FolderWindow.CanMove(EntryOf(moves).File?.Kind ?? FileKinds.Of(moves), name)) entries.Add(new MenuEntry(CoverTexts.MenuMovingFromCover.Now, () => MovingFromCover(moves, cover)));
         if (covers.Count > 1) entries.Add(Covers.CoverMenu.Order(catalog, cover, index + 1, covers.Count));
         entries.Add(MenuEntry.Divider);
-        var copies = Covers.CoverMenu.CopyLines(catalog, cover, () => _ = Covers.CoverMenu.Copy(catalog, cover, name, false, Tell, () => gone), () => _ = Covers.CoverMenu.Copy(catalog, cover, name, true, Tell, () => gone)).ToList();
-        entries.Add(copies[0]);
-        // (Right under it, for a thumbnail whose few seconds are there.)
-        if (cover.HasClip) entries.Add(new MenuEntry(WorkTexts.CopyClip.Now, () => _ = Covers.CoverMenu.CopyClips(catalog, [(cover, name)], Tell, () => gone)) { About = WorkTexts.AboutCopyClip.Now });
-        entries.Add(copies[1]);
-        // (Right under the copies: the same cut as a file of its own, at the original's quality.)
+        entries.Add(new MenuEntry(AiConnectTexts.Work.Now, () => new Windows.AiWorkWindow(catalog, [moves], false, this, marks: MarkedRanges(moves)).Show(this)));
+        entries.AddRange(Covers.Sharing.Menu(this, catalog, [new Covers.ShareItem(moves, FileKinds.Of(moves), cover)], Tell, () => gone));
         entries.Add(Covers.CoverMenu.SaveFileLine(catalog, cover, Tell, () => gone));
-        entries.Add(new MenuEntry(WorkTexts.ShareWindows.Now, () => _ = Covers.CoverMenu.ShareCover(this, catalog, cover, name, Tell, () => gone)) { About = WorkTexts.AboutShareCover.Now });
         // (In full screen the column rests with the mouse: not while its menu is open.)
         stripMenuOpen = true;
         LastStripMenuForChecks = entries;
-        MenuFrame.Show(at, entries, closed: () => {
+        stripMenu = MenuFrame.Show(at, entries, closed: () => {
             stripMenuOpen = false;
             if (gone) return;
             if (IsFullScreen) { floatSleep.Stop(); floatSleep.Start(); }
@@ -671,7 +718,8 @@ public sealed partial class ViewerWindow : AppWindow {
             // The newest snapshot, read from memory by the worker; a snapshot never changes.
             Settings = () => AppState.Settings,
             FindSubtitle = FindSubtitle,
-            FindSubtitleOnDisk = FolderListing.SubtitleOnDisk,
+            FindSubtitleOnDisk = catalog.FindSubtitleOnDisk,
+            SubtitleOpened = catalog.LinkSubtitle,
             SceneOf = path => CoversOf(path).FirstOrDefault(c => c.SceneMs.HasValue)?.SceneMs,
             LookOf = LookOf,
             OnDisk = (path, work) => catalog.Disk.Run(path, WorkRank.OnScreen, work),
@@ -700,6 +748,11 @@ public sealed partial class ViewerWindow : AppWindow {
             SaveAudioSync = catalog.AudioSync.Set,
         });
         engine = made;
+        made.SubtitleWorkClicked += () => Dispatcher.UIThread.Post(() => {
+            if (gone || subtitleRecord == null) return;
+            Windows.AiQueueWindow.Open(catalog, subtitleRecord.Id);
+            if (!subtitleRecord.Active) ClearSubtitleWork();
+        });
         if (IsActive) made.Clicked();
         if (WindowState == WindowState.Minimized) made.Hidden(true);
         made.StatusChanged += statusSignal.Raise;
@@ -721,9 +774,10 @@ public sealed partial class ViewerWindow : AppWindow {
                 });
             }, TaskScheduler.Default);
         };
-        made.CutAsked += shot => StartCut(shot, AppState.Settings.Get(AppSettings.CutWay) == AppSettings.CutExact, made);
-        made.EditAsked += shot => StartEdit(shot, AppState.Settings.Get(AppSettings.CutWay) == AppSettings.CutExact, made);
-        made.DiscardAsked += shot => StartDiscard(shot, AppState.Settings.Get(AppSettings.CutWay) == AppSettings.CutExact, made);
+        made.CropSaved += (path, box) => catalog.SaveLocalCrop(path, box);
+        made.CutAsked += shot => StartCut(shot, AppSettings.CutHowOf(AppState.Settings.Get(AppSettings.CutWay)), made);
+        made.EditAsked += shot => StartEdit(shot, AppSettings.CutHowOf(AppState.Settings.Get(AppSettings.CutWay)), made);
+        made.DiscardAsked += shot => StartDiscard(shot, AppSettings.CutHowOf(AppState.Settings.Get(AppSettings.CutWay)), made);
         made.PhotoCutAsked += shot => StartPhotoCut(shot, made);
         made.PhotoNewFileAsked += shot => StartPhotoNewFile(shot, made);
         made.UndoCutAsked += path => StartUndoCut(path, made);
@@ -740,9 +794,9 @@ public sealed partial class ViewerWindow : AppWindow {
         if (onlyFor is { } only) made.CoverWanted(only.Start(alone: true));
         made.Start();
         Tell();
-        made.Open(items, Math.Max(0, firstPath.Length > 0 ? items.ToList().FindIndex(i => PathText.Same(i.Path, firstPath)) : first));
+        if (InitialSlideSeconds > 0) made.OpenOther(items, photoSeconds: InitialSlideSeconds, startIndex: first);
+        else made.Open(items, Math.Max(0, firstPath.Length > 0 ? items.ToList().FindIndex(i => PathText.Same(i.Path, firstPath)) : first));
         moving?.AttachLivePlayer(made);
-        UpdateWorkChip();
         // (And once more when the window has settled: it may have come up on another monitor.)
         DispatcherTimer.RunOnce(UseMonitorSpeaker, TimeSpan.FromMilliseconds(600));
     }
@@ -762,14 +816,15 @@ public sealed partial class ViewerWindow : AppWindow {
     }
     // The part cut into a new video file, behind. The view that asked for it counts it in its bar and says in its corner
     // how it went (nothing covers the video); put away or closed meanwhile, a folder window says it, with its buttons.
-    void StartCut(CutShot shot, bool exact, ViewerEngine? counted) {
-        catalog.CutPart(shot.Path, shot.Part, exact, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }).ContinueWith(task => {
+    void StartCut(CutShot shot, CutHow how, ViewerEngine? counted) {
+        bool replaceRequested = ReplaceAtOnce;
+        catalog.CutPart(shot.Path, shot.Part, how, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }, burn: shot.Burn).ContinueWith(task => {
             var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
-            Dispatcher.UIThread.Post(() => CutEnded(shot, outcome, counted));
+            Dispatcher.UIThread.Post(() => CutEnded(shot, outcome, counted, replaceRequested));
         }, TaskScheduler.Default);
     }
 
-    void CutEnded(CutShot shot, CutOutcome outcome, ViewerEngine? counted) {
+    void CutEnded(CutShot shot, CutOutcome outcome, ViewerEngine? counted, bool replaceRequested) {
         bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
         // (Nothing made: the scissors may send the same part again.)
         bool made = outcome.Trouble == CutTrouble.None && outcome.File != null;
@@ -782,10 +837,10 @@ public sealed partial class ViewerWindow : AppWindow {
                 string pulled = shot.Part.StartMs - outcome.StartMs >= 50
                     ? CutTexts.PulledBack.Format(((shot.Part.StartMs - outcome.StartMs) / 1000).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture)) : "";
                 string words = (outcome.Elsewhere ? CutTexts.MadeElsewhere : CutTexts.Made).Format(PathText.NameOf(file), TimeText.Stamp(outcome.StartMs), TimeText.Stamp(outcome.EndMs))
-                    + pulled + (outcome.SubtitlesLeft ? CutTexts.SubtitlesLeft.Now : "");
-                var change = new OriginalChange(Trim: outcome.Trim);
+                    + pulled + (outcome.SubtitlesLeft ? CutTexts.SubtitlesLeft.Now : "") + (outcome.FellBack ? CutTexts.FellBack.Now : "") + (outcome.BurnLeft ? CutTexts.BurnLeft.Now : "");
+                var change = new OriginalChange(Trim: outcome.Trim, Seen: shot.Seen);
                 // (one button on the notice; by the setting, at once.)
-                if (ReplaceAtOnce) { Say(words); StartReplace(shot.Path, file, change, counted); break; }
+                if (replaceRequested && !outcome.BurnLeft) { Say(words); StartReplace(shot.Path, file, change, counted); break; }
                 Say(words, ReplaceTexts.ToBin.Now, () => Dispatcher.UIThread.Post(() => StartReplace(shot.Path, file, change, ours ? counted : null)));
                 if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
                     Seconds = 10, Actions = [new NoticeAction(FolderTexts.View.Now, () => _ = AlbumPlayer.Windows.Feedback.ShowFile(file)),
@@ -813,19 +868,73 @@ public sealed partial class ViewerWindow : AppWindow {
     void CutAgain(CutShot shot) {
         var counted = !gone && engine is { } player ? player : null;
         counted?.CutBegun();
-        StartCut(shot, exact: true, counted);
+        StartCut(shot, CutHow.Exact, counted);
     }
 
     // A new video without the parts taken out, or with only the box kept, behind; said as a part cut is: in the corner of
     // the view that asked, or by a folder window when the view was put away or closed meanwhile.
-    void StartEdit(EditShot shot, bool exact, ViewerEngine? counted) {
-        catalog.EditVideo(shot.Path, shot.Edit, exact, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }).ContinueWith(task => {
+    void StartEdit(EditShot shot, CutHow how, ViewerEngine? counted) {
+        if (shot.Replace == true && shot.Edit.Boxed) {
+            catalog.CropOriginal(shot.Path, shot.Edit, share => { if (!gone) counted?.CutProgress(share); },
+                words => { if (!gone) counted?.MakingWaits(false, words); }).ContinueWith(task => Dispatcher.UIThread.Post(() => {
+                    var result = task.IsCompletedSuccessfully ? task.Result : new DiscardOutcome(CutOutcome.Not(CutTrouble.Failed), false);
+                    if (!result.Replaced || result.Made.File is not { } file) {
+                        EditEnded(shot with { Replace = false }, result.Made, counted);
+                        if (result.Why != null) FolderWindows.Front?.Notices.Show(new Notice(result.Why, null, NoticeKind.Warning));
+                        return;
+                    }
+                    counted?.CutEnded("");
+                    PhotoCutEnded(file, true, PhotoCutTexts.Button.Now + " · " + WorkTexts.CanUndo.Now, counted, undo: true);
+                }), TaskScheduler.Default);
+            return;
+        }
+        if (shot.Edit.OneByOne) { StartSplit(shot, how, counted); return; }
+        bool replaceRequested = shot.Replace ?? ReplaceAtOnce;
+        catalog.EditVideo(shot.Path, shot.Edit, how, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }).ContinueWith(task => {
             var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
-            Dispatcher.UIThread.Post(() => EditEnded(shot, outcome, counted));
+            Dispatcher.UIThread.Post(() => EditEnded(shot, outcome, counted, replaceRequested));
         }, TaskScheduler.Default);
     }
 
-    void EditEnded(EditShot shot, CutOutcome outcome, ViewerEngine? counted) {
+    // [Save one by one]: each picked part a part cut of its own (each waits its turn in the line of makings, as cut parts do), named after
+    // the original with its number; one line when all of them have ended. The original is never touched.
+    void StartSplit(EditShot shot, CutHow how, ViewerEngine? counted) {
+        var parts = shot.Edit.Kept;
+        var shares = new double[parts.Count];
+        var jobs = new List<Task<CutOutcome>>(parts.Count);
+        for (int i = 0; i < parts.Count; i++) {
+            int at = i;
+            jobs.Add(catalog.CutPart(shot.Path, parts[i], how, share => { shares[at] = share; if (!gone) counted?.CutProgress(shares.Average()); },
+                words => { if (!gone) counted?.MakingWaits(false, words); }, ending: EditTexts.SplitSuffix.Now + (i + 1).ToString(System.Globalization.CultureInfo.InvariantCulture), burn: shot.Edit.Burn));
+        }
+        Task.WhenAll(jobs).ContinueWith(_ => {
+            var outcomes = jobs.Select(j => j.IsCompletedSuccessfully ? j.Result : CutOutcome.Not(CutTrouble.Failed)).ToList();
+            Dispatcher.UIThread.Post(() => SplitEnded(outcomes, counted));
+        }, TaskScheduler.Default);
+    }
+
+    void SplitEnded(IReadOnlyList<CutOutcome> outcomes, ViewerEngine? counted) {
+        bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
+        var made = outcomes.Where(o => o.Trouble == CutTrouble.None && o.File != null).ToList();
+        int left = outcomes.Count(o => o.Trouble is not (CutTrouble.None or CutTrouble.Stopped)) + outcomes.Count(o => o.Trouble == CutTrouble.None && o.File == null);
+        string words;
+        if (made.Count == 0) words = left == 0 ? "" : EditTexts.SplitFailed.Now + " · " + Catalog.WordsFor(outcomes.First(o => o.Trouble is not (CutTrouble.None or CutTrouble.Stopped)));
+        else {
+            string folder = PathText.Parent(made[0].File!) is { } parent ? PathText.NameOf(parent) : "";
+            words = EditTexts.SplitMade.Format(made.Count, folder) + (left > 0 ? EditTexts.SplitSomeLeft.Format(left) : "")
+                + (made.Any(o => o.Elsewhere) ? EditTexts.Elsewhere.Now : "") + (made.Any(o => o.SubtitlesLeft) ? CutTexts.SubtitlesLeft.Now : "")
+                + (made.Any(o => o.FellBack) ? CutTexts.FellBack.Now : "") + (made.Any(o => o.BurnLeft) ? CutTexts.BurnLeft.Now : "");
+        }
+        if (ours) counted!.CutEnded(here ? words : "", made: made.Count > 0);
+        if (!here && words.Length > 0) {
+            string? first = made.Count > 0 ? made[0].File : null;
+            FolderWindows.Front?.Notices.Show(new Notice(words, first == null ? null : PathText.Parent(first), made.Count > 0 && left == 0 ? NoticeKind.Done : NoticeKind.Warning) {
+                Seconds = 10, Actions = first == null ? [] : [new NoticeAction(FolderTexts.View.Now, () => _ = AlbumPlayer.Windows.Feedback.ShowFile(first))],
+            });
+        }
+    }
+
+    void EditEnded(EditShot shot, CutOutcome outcome, ViewerEngine? counted, bool replaceRequested = false) {
         bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
         void Say(string words, string action = "", Action? run = null) {
             if (ours) counted!.CutEnded(here ? words : "", here ? action : "", here ? run : null);
@@ -834,8 +943,13 @@ public sealed partial class ViewerWindow : AppWindow {
         switch (outcome.Trouble) {
             case CutTrouble.None when outcome.File is { } file: {
                 string words = Catalog.EditMadeWords(outcome, shot.Edit.Boxed, file, shot.Edit.Kept.Count);
-                var change = new OriginalChange(Trim: outcome.Trim, Box: shot.Edit.Crop, BoxTurn: shot.Edit.Turn);
-                if (ReplaceAtOnce) { Say(words); StartReplace(shot.Path, file, change, counted); break; }
+                var change = new OriginalChange(Trim: outcome.Trim, Box: shot.Edit.Crop, BoxTurn: shot.Edit.Turn, Seen: shot.Edit.Seen);
+                if (shot.Replace == false || outcome.BurnLeft) {
+                    Say(words);
+                    if (!here) card = new Notice(words, PathText.Parent(file), NoticeKind.Done);
+                    break;
+                }
+                if (replaceRequested) { Say(words); StartReplace(shot.Path, file, change, counted); break; }
                 Say(words, ReplaceTexts.ToBin.Now, () => Dispatcher.UIThread.Post(() => StartReplace(shot.Path, file, change, ours ? counted : null)));
                 if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
                     Seconds = 10, Actions = [new NoticeAction(FolderTexts.View.Now, () => _ = AlbumPlayer.Windows.Feedback.ShowFile(file)),
@@ -866,13 +980,13 @@ public sealed partial class ViewerWindow : AppWindow {
     void EditAgain(EditShot shot) {
         var counted = !gone && engine is { } player ? player : null;
         counted?.EditBegun(shot.Edit.Boxed, shot.Edit.Kept.Count);
-        StartEdit(shot, exact: true, counted);
+        StartEdit(shot, CutHow.Exact, counted);
     }
 
     // The original of a photo cut to its box, in place, behind. The view says in its corner how it went, with [Undo] at
     // the end; put away or closed meanwhile, a folder window says it, with the same button.
     void StartPhotoCut(PhotoCutShot shot, ViewerEngine? asking) {
-        catalog.CutOriginal(shot.Path, shot.Box).ContinueWith(task => {
+        catalog.CutOriginal(shot.Path, shot.Box, shot.Seen).ContinueWith(task => {
             var outcome = task.IsCompletedSuccessfully ? task.Result : new PhotoCutOutcome(PhotoCutTexts.Failed.Now);
             string words = outcome.Why ?? PhotoCutTexts.Done.Now + (outcome.Widened > 0 ? PhotoCutTexts.Widened.Format(outcome.Widened) : "");
             Dispatcher.UIThread.Post(() => PhotoCutEnded(shot.Path, outcome.Done, words, asking, undo: outcome.Done));
@@ -883,7 +997,7 @@ public sealed partial class ViewerWindow : AppWindow {
     // put away or closed meanwhile, a folder window says it, with the same button. By the setting the original goes at
     // once.
     void StartPhotoNewFile(PhotoCutShot shot, ViewerEngine? asking) {
-        catalog.CutPhotoToNewFile(shot.Path, shot.Box).ContinueWith(task => {
+        catalog.CutPhotoToNewFile(shot.Path, shot.Box, shot.Seen).ContinueWith(task => {
             var (file, crop, why, widened) = task.IsCompletedSuccessfully ? task.Result : (null, null, PhotoCutTexts.NewFileFailed.Now, 0);
             Dispatcher.UIThread.Post(() => PhotoNewFileEnded(shot, file, crop, why, widened, asking));
         }, TaskScheduler.Default);
@@ -901,17 +1015,8 @@ public sealed partial class ViewerWindow : AppWindow {
             return;
         }
         string made = PhotoCutTexts.NewFileMade.Format(PathText.NameOf(file)) + (widened > 0 ? PhotoCutTexts.Widened.Format(widened) : "");
-        var change = new OriginalChange(Crop: crop);
-        if (ReplaceAtOnce) {
-            if (ours) asking!.PhotoNewFileEnded(here ? made : "");
-            StartReplace(shot.Path, file, change, ours ? asking : null);
-            return;
-        }
-        if (ours) asking!.PhotoNewFileEnded(here ? made : "", here ? ReplaceTexts.ToBin.Now : "", here ? () => Dispatcher.UIThread.Post(() => StartReplace(shot.Path, file, change, ours ? asking : null)) : null);
-        if (!here) FolderWindows.Front?.Notices.Show(new Notice(made, PathText.Parent(file), NoticeKind.Done) {
-            Seconds = 10, Actions = [new NoticeAction(FolderTexts.View.Now, () => _ = AlbumPlayer.Windows.Feedback.ShowFile(file)),
-                new NoticeAction(ReplaceTexts.ToBin.Now, () => StartReplace(shot.Path, file, change, null))],
-        });
+        if (ours) asking!.PhotoNewFileEnded(here ? made : "");
+        if (!here) FolderWindows.Front?.Notices.Show(new Notice(made, PathText.Parent(file), NoticeKind.Done));
     }
 
     void StartUndoCut(string path, ViewerEngine? asking) {
@@ -930,6 +1035,7 @@ public sealed partial class ViewerWindow : AppWindow {
     }
 
     void PhotoCutEnded(string path, bool done, string words, ViewerEngine? asking, bool undo) {
+        undo &= done && (catalog.CanUndoSwap(path) || catalog.CanUndoCut(path));
         bool ours = asking != null && !gone && engine == asking, here = ours && IsVisible && WindowState != WindowState.Minimized;
         // A failure that is not a limit has [Report it] at its end; in the view, [Undo] at the end of its corner line asks it
         // the way Ctrl+Z does.
@@ -954,14 +1060,14 @@ public sealed partial class ViewerWindow : AppWindow {
 
     // [Throw this part away], behind: said as a new video is, in the corner of the view that asked, with [Undo] when it took the original's
     // place; put away or closed meanwhile, a folder window says it, with the same button.
-    void StartDiscard(CutShot shot, bool exact, ViewerEngine? counted) {
-        catalog.DiscardPart(shot.Path, shot.Part, exact, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }).ContinueWith(task => {
+    void StartDiscard(CutShot shot, CutHow how, ViewerEngine? counted) {
+        catalog.DiscardPart(shot.Path, shot.Part, how, share => { if (!gone) counted?.CutProgress(share); }, words => { if (!gone) counted?.MakingWaits(false, words); }, shot.Burn, shot.Seen).ContinueWith(task => {
             var outcome = task.IsCompletedSuccessfully ? task.Result : new DiscardOutcome(CutOutcome.Not(CutTrouble.Failed), false);
-            Dispatcher.UIThread.Post(() => DiscardEnded(shot, exact, outcome, counted));
+            Dispatcher.UIThread.Post(() => DiscardEnded(shot, outcome, counted));
         }, TaskScheduler.Default);
     }
 
-    void DiscardEnded(CutShot shot, bool exact, DiscardOutcome outcome, ViewerEngine? counted) {
+    void DiscardEnded(CutShot shot, DiscardOutcome outcome, ViewerEngine? counted) {
         bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
         var made = outcome.Made;
         bool any = made.Trouble == CutTrouble.None && made.File != null;
@@ -975,9 +1081,10 @@ public sealed partial class ViewerWindow : AppWindow {
                 if (outcome.Replaced) {
                     // (The bar's line ends, then the corner says it with [Undo]; Ctrl+Z does the same.)
                     Say("");
-                    if (ours) counted!.PhotoCutEnded(file, true, here ? words : "", undo: true);
+                    bool canUndo = catalog.CanUndoSwap(file);
+                    if (ours) counted!.PhotoCutEnded(file, true, here ? words : "", undo: canUndo);
                     if (!here) card = new Notice(words, PathText.Parent(file), NoticeKind.Done) {
-                        Seconds = 10, Actions = [new NoticeAction(PhotoCutTexts.Undo.Now, () => StartUndoCut(file, null))],
+                        Seconds = 10, Actions = canUndo ? [new NoticeAction(PhotoCutTexts.Undo.Now, () => StartUndoCut(file, null))] : [],
                     };
                     break;
                 }
@@ -1010,7 +1117,7 @@ public sealed partial class ViewerWindow : AppWindow {
     void DiscardAgain(CutShot shot) {
         var counted = !gone && engine is { } player ? player : null;
         counted?.EditBegun(false);
-        StartDiscard(shot, exact: true, counted);
+        StartDiscard(shot, CutHow.Exact, counted);
     }
 
     // [Original to Recycle Bin] on the notice of a new file made from an original, behind: the corner says how it went,
@@ -1033,6 +1140,7 @@ public sealed partial class ViewerWindow : AppWindow {
     // The subtitle that goes with a video, from the folder list that is in memory (when it has none, the player asks the disk on
     // that drive's worker: FindSubtitleOnDisk).
     string? FindSubtitle(string path) {
+        if (catalog.HasLinkedSubtitle(path)) return null;
         string? folder = PathText.Parent(path);
         if (folder == null) return null;
         string? name = catalog.Listings.Find(folder)?.SubtitleFor(PathText.NameOf(path));
@@ -1098,7 +1206,6 @@ public sealed partial class ViewerWindow : AppWindow {
     void SettingsChanged() {
         if (gone) return;
         UseColors();
-        DropSpare();
         int scale = AppState.Settings.Get(AppSettings.SubtitleScale);
         if (scale != subtitleScaleTold) { subtitleScaleTold = scale; engine?.SubtitleSize(scale); }
         engine?.DrawingChanged();
@@ -1108,13 +1215,20 @@ public sealed partial class ViewerWindow : AppWindow {
     void OnStatus() {
         if (gone || engine == null) return;
         var status = engine.Status;
+        ReadSelection(status);
         catalog.Playing.Set(this, status.Motion && !status.Paused && !status.Failed, status.Item?.Path, status.FourK);
         catalog.Playing.SetOpen(this, status.Motion && !status.Failed);
         TellWatching();
         if (status.Item is { } there && there.Path != aheadFor) { aheadFor = ""; Interlocked.Increment(ref aheadNumber); }
         // The player went on to another file (nothing was left unsaved, or it was asked about).
         if (pane.IsOn && onlyFor == null && status.Cover == null && !PathText.Same(status.Item?.Path ?? "", pane.Request!.Path)) { pane.Off(); ShowStrip(); }
+        if (subtitleWorkPath != SubtitleVideo) {
+            subtitleWorkPath = SubtitleVideo;
+            ClearSubtitleWork();
+            if (catalog.IsMakingSubtitles(subtitleWorkPath)) FindSubtitleWork();
+        }
         ShowTitle(status);
+        if (catalog.Line.Watching?.Owner == this || IsActive) WatchSubtitles();
         StatusChanged?.Invoke(status);
         light.Show(status);
         NoteFile(status);
@@ -1124,8 +1238,8 @@ public sealed partial class ViewerWindow : AppWindow {
             ShowStrip();
         }
         else if (floatAwake) PlaceFloat();
-        if (status.Showing) PrepareControls();
         // (Whether the column at the left has room is asked once the video area has its size.)
+        if (status.Showing) PrepareMenu();
         if (status.Showing && !madeRoomKnown) AskRoom();
         if (status.Showing && !plainRoomKnown && plainCard != null) AskPlainRoom();
         ReadAhead(status);
@@ -1136,7 +1250,7 @@ public sealed partial class ViewerWindow : AppWindow {
 
     void CheckViewerFirstTips(ViewerStatus status) {
         bool partNow = status.VideoOn && status.PartStartMs.HasValue && moving == null && !pane.IsOn;
-        bool photoCropNow = !status.Motion && status.AreaEditing && !pane.IsOn;
+        bool photoCropNow = !status.Motion && status.AreaEditing && !status.DrawingThumbnail && !pane.IsOn;
         bool styleNow = status.StyleBarOpen && moving == null && !pane.IsOn;
         if (partNow && !wasPartOpen)
             Dispatcher.UIThread.Post(() => ShowViewerTip(FirstTipTexts.ViewerCutVideo, rightColumn: false), DispatcherPriority.Background);
@@ -1208,6 +1322,12 @@ public sealed partial class ViewerWindow : AppWindow {
         switch (request.Ask) {
             case ViewerAsk.ShowControls: ShowControls(new PixelPoint(request.X, request.Y)); break;
             case ViewerAsk.ShowAudioSync: ToggleAudioSyncPanel(); break;
+            case ViewerAsk.PartTimes:
+                if (timesWindow != null) timesWindow.Close();
+                timesWindow = new SelectionWindow(this);
+                timesWindow.Closed += (_, _) => timesWindow = null;
+                timesWindow.ShowAt(new PixelPoint(request.X, request.Y), ToolWindow.Anchor.Above);
+                break;
             case ViewerAsk.AreaSize: ShowBoxSize(new PixelPoint(request.X, request.Y)); break;
             case ViewerAsk.PickedParts: ShowPickedParts(new PixelPoint(request.X, request.Y)); break;
             case ViewerAsk.LagFix: ShowLagFix(new PixelPoint(request.X, request.Y)); break;
@@ -1270,22 +1390,12 @@ public sealed partial class ViewerWindow : AppWindow {
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
 
-    // Opens the Windows Share window for what is on screen right now: the thumbnail when viewing a thumbnail, the made
-    // file when viewing one, otherwise the original file.
-    async void ShareCurrent() {
-        try {
-            void Tell(Notice notice) { if (!gone) Notices.Show(notice); }
-            if (Status.MadeView is { } madePath) {
-                await Covers.CoverMenu.ShareFiles(this, [madePath], Tell, () => gone);
-                return;
-            }
-            if (Status.CoverView && CoversOf(stripFor).FirstOrDefault(c => c.Id == markedCover) is { } cover) {
-                await Covers.CoverMenu.ShareCover(this, catalog, cover, PathText.NameOf(stripFor), Tell, () => gone);
-                return;
-            }
-            if (Status.Item is { } item)
-                await Covers.CoverMenu.ShareFiles(this, [item.Path], Tell, () => gone);
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
+    void ShareCurrent() {
+        string? path = Status.MadeView ?? Status.Item?.Path;
+        if (path == null) return;
+        var cover = Status.MadeView == null ? CoversOf(path).FirstOrDefault(c => c.Id == markedCover) ?? CoversOf(path).FirstOrDefault() : null;
+        MenuFrame.Show(this, Covers.Sharing.Menu(this, catalog, [new Covers.ShareItem(path, FileKinds.Of(path), cover)],
+            notice => { if (!gone) Notices.Show(notice); }, () => gone));
     }
 
     /// <summary>This window can take another file (it is not on its way out).</summary>
@@ -1293,18 +1403,16 @@ public sealed partial class ViewerWindow : AppWindow {
 
     /// <summary>Another file was opened in Windows: it shows here, in the window that is up already.</summary>
     internal void TakeOther(ViewerItem item) {
-        StandAlone();
-        GoTo(item);
-        if (WindowState == WindowState.Minimized) WindowState = WindowState.Normal;
-        Activate();
+        GoTo(item, fromOutside: true);
     }
 
     // Another file, with its own folder as the list. Where something of the file that is on is not saved, the person is asked
     // first and may stay: then the list, the folder and what Delete sends away are as they were.
-    void GoTo(ViewerItem item) {
+    void GoTo(ViewerItem item, bool fromOutside = false) {
         IReadOnlyList<ViewerItem> list = [item];
         void Take() {
             if (gone) return;
+            if (fromOutside) StandAlone();
             items = list;
             firstPath = item.Path;
             if (PathText.Parent(item.Path) is { } folder) FollowFolder(folder);
@@ -1334,7 +1442,7 @@ public sealed partial class ViewerWindow : AppWindow {
         var (sort, descending) = FolderWindow.ReadSort();
         var view = new ViewSession(listing.Files.Where(f => FileKinds.IsMedia(f.Kind)).Select((f, i) => new Tile { Folder = listing.Path, File = f, Family = i, CaseExact = listing.CaseSensitive }).ToList())
             .Apply(new ViewQuery { Sort = sort, Descending = descending });
-        var list = view.Tiles.Select(t => new ViewerItem(t.Path, t.Name, t.File.Kind, t.File.Size)).ToList();
+        var list = view.Tiles.Select(t => new ViewerItem(t.Path, t.Name, t.File.Kind, t.File.Size) { Seen = FileFacts.Of(t.File) }).ToList();
         if (list.Count == 0) return;
         items = list;
         engine?.Relist(list);
@@ -1352,7 +1460,8 @@ public sealed partial class ViewerWindow : AppWindow {
         if (moving != null) { SayMovingOn(); return; }
         var status = player.Status;
         // With a file made from this one on in its place, that file is what Delete sends away; the original stays.
-        if (status.MadeView is { } shownMade) { _ = RecycleMade(shownMade); return; }
+        if (status.OpenedFile is not { IsCompletedSuccessfully: true, Result: { } seen }) { player.Say(FileTexts.DifferentFile.Now); return; }
+        if (status.MadeView is { } shownMade) { _ = RecycleMade(shownMade, seen); return; }
         if (status.Item is not { } item || catalog.Files == null) return;
         recycling = true;
         try {
@@ -1369,8 +1478,9 @@ public sealed partial class ViewerWindow : AppWindow {
             // (The player needs a moment to let go of the file it was showing.)
             for (int attempt = 0; attempt < 4; attempt++) {
                 if (attempt > 0 || rest.Count > 0) await Task.Delay(attempt == 0 ? 150 : 400);
-                report = await catalog.RecycleOriginals([item.Path]);
-                if (report == null || report.Recycled.Count > 0 || report.Held > 0) break;
+                report = await catalog.RecycleOriginals([item.Path], new Dictionary<string, FileFacts> { [item.Path] = seen });
+                if (report == null || report.Recycled.Count > 0 || report.Held > 0 ||
+                    report.Failed.Any(error => error.Contains(FileTexts.DifferentFile.Now, StringComparison.Ordinal))) break;
             }
             if (gone) return;
             if (report is { Recycled.Count: > 0 }) {
@@ -1393,6 +1503,16 @@ public sealed partial class ViewerWindow : AppWindow {
 
     // ----- keys -----
 
+    (string Path, ClipRange Part)[] MarkedRanges(string path) {
+        var now = Status;
+        return now.PartStartMs is { } start && now.PartEndMs is { } end && end > start &&
+            PathText.Same(now.MadeView ?? now.Item?.Path ?? "", path) ? [(path, ClipRange.FromMs(start, end))] : [];
+    }
+    internal Windows.AiTaskChatWindow OpenTaskChat(string path) {
+        var window = new Windows.AiTaskChatWindow(catalog, [path], this, MarkedRanges(path));
+        window.Show();
+        return window;
+    }
     protected override void OnKeyDown(KeyEventArgs e) {
         // (A moving picture that is put together here has had the key first: see MovingPane.KeysFirst.)
         if (!e.Handled && (moving != null ? MovingKey(e) : e.Source is not TextBox && HandleKey(e))) e.Handled = true;
@@ -1420,6 +1540,10 @@ public sealed partial class ViewerWindow : AppWindow {
         var code = KeyCodes.From(e.PhysicalKey);
         var mods = KeyCodes.From(e.KeyModifiers);
         if (code == KeyCode.None) return false;
+        if (code == KeyCode.I && mods == KeyMods.Ctrl && Status.Item is { } active && AppState.Settings.ViewerKeys().CommandFor(code, mods) == null) {
+            if (!repeat) OpenTaskChat(Status.MadeView ?? active.Path);
+            return true;
+        }
         // Which key, and which command it called (or none), for a report to the makers. Once for each press.
         void Pressed(string command) { if (!repeat) Report.Key(new KeyChord(code, mods), command); }
         // While the list of brightness types is open, ↑ ↓, Enter, Esc, 1 to 5 and the 4 key are its; another key closes it.
@@ -1464,6 +1588,7 @@ public sealed partial class ViewerWindow : AppWindow {
         if (button && !repeat) Report.Did(ReportTexts.ButtonPressed.Now + " → " + command);
         if (button && !repeat && ViewerEngine.BothWays.Contains(command)) { engine?.ResetOrUndo(command); return; }
         switch (command) {
+            case "findGaps": FindGaps(); break;
             case "reportProblem": if (!repeat) ProblemBox.Open(this, ProblemCase.Any(StateWords())); break;
             case "openAdjust": ShowAdjustPanel(); break;
             case "openAudioSync": ShowAudioSyncPanel(); break;
@@ -1481,8 +1606,8 @@ public sealed partial class ViewerWindow : AppWindow {
             case "copyLook": if (!repeat && engine != null) Covers.CoverMenu.CopyLook(catalog, engine.Status.Adjust, notice => { if (!gone) Notices.Show(notice); }); break;
             case "openSubtitles": ShowSubtitleExplorer(); break;
             case "aiSubtitles": ShowSubtitleExplorer(); explorer?.OpenAiMenuFromViewer(); break;
-            case "aiGenerateSubtitles": StartGenerateSubtitles(); break;
-            case "aiLagDiagnose": OpenLagDiagnose(); break;
+            case "aiGenerateSubtitles": if (!repeat) StartMakeSubtitles(); break;
+            case "aiGenerateSubtitlesChoose": if (!repeat) StartMakeSubtitles(choose: true); break;
             case "lagFix": if (!repeat) OpenLagFix(); break;
             case "photoUpscale": OpenUpscaleTool(); break;
             case "photoErase": OpenEraseTool(); break;
@@ -1491,9 +1616,16 @@ public sealed partial class ViewerWindow : AppWindow {
             case "fullScreen": ToggleFullScreen(); break;
             case "album": OpenAlbum(); break;
             case "fileLocation": ShowInExplorer(); break;
+            case "playlists": OpenPlaylists(); break;
+            case "slides": OpenSlideshow(); break;
+            case "mirror":
+                if (!IsFullScreen) ToggleFullScreen();
+                Dispatcher.UIThread.Post(() => { if (IsActive) WindowTools.ConnectDisplay(); else Say(SlideTexts.TVTip.Now); }, DispatcherPriority.Background);
+                break;
             case "shareWindows": ShareCurrent(); break;
             case "sourceScene": GoToSource(); break;
-            case "coverWindow": case "areaPanel": OpenCover(); break;
+            case "areaPanel": if (Status.Cover != null) OpenCover(); else engine?.Command("edgeNumbers"); break;
+            case "coverWindow": OpenCover(); break;
             case "movingWindow":
                 if (Status is { Motion: true, Item: { } on } now) {
                     var scene = engine?.Scene();
@@ -1524,7 +1656,7 @@ public sealed partial class ViewerWindow : AppWindow {
         if (light.IsOn) open.Add(LightTexts.Title.Now);
         if (adjustPanel is { IsVisible: true }) open.Add(ViewerTexts.AdjustTitle.Now);
         if (audioSyncPanel is { IsVisible: true }) open.Add(ViewerTexts.SoundSyncOpen.Now);
-        if (controls is { IsVisible: true }) open.Add(ViewerTexts.Controls.Now);
+        if (controls is { IsOpen: true }) open.Add(ViewerTexts.Controls.Now);
         if (explorer is { IsVisible: true }) open.Add(ViewerTexts.SubtitleExplorer.Now);
         if (moving != null) open.Add(MovingTexts.Title.Now);
         if (s.AreaEditing) open.Add(ReportTexts.Box.Now);
@@ -1580,9 +1712,7 @@ public sealed partial class ViewerWindow : AppWindow {
         tool.Closed += (_, _) => {
             tools.Remove(tool);
             // (One made ahead and never shown: nothing was in front of the large view.)
-            if (ReferenceEquals(tool, spare)) { spare = null; return; }
             if (!tool.WasShown) return;
-            if (ReferenceEquals(tool, controls)) controls = null;
             if (ReferenceEquals(tool, adjustPanel)) adjustPanel = null;
             if (ReferenceEquals(tool, audioSyncPanel)) audioSyncPanel = null;
             if (!gone && !leaving) { Activate(); Tell(); }
@@ -1591,59 +1721,47 @@ public sealed partial class ViewerWindow : AppWindow {
 
     void ShowControls(PixelPoint at, PixelPoint? pointer = null) {
         controls?.Close();
-        controls = spare ?? new ControlsWindow(this);
-        spare = null;
-        controls.PointerElsewhere = pointer;
-        controls.ShowAt(at, ToolWindow.Anchor.Pointer);
+        var made = MenuNow();
+        controls = made;
+        made.ShowAt(at);
     }
 
-    // The first controls window a run of the program shows costs about 170 ms of first-time work (measured at step
-    // 3; the ones after it about 20 ms). So the first one is made ahead once a file is showing: shown where nobody
-    // sees it and filled a few rows at a time while nothing else is waiting. The first right-click finds it ready.
-    ControlsWindow? spare;
-    static bool controlsMadeOnce;
-    bool preparing;
+    // The right-click menu is made once, ahead (once a file is showing and nothing waits), and put up again each time: making
+    // its hundred lines anew for every right-click held the screen. It is made again only when what it says is different:
+    // another language, other keys, other rows chosen in the settings.
+    ControlsMenu? menuReady;
+    string menuReadyWords = "";
 
-    void PrepareControls() {
-        if (controlsMadeOnce || preparing || gone || leaving || controls != null) return;
-        preparing = true;
-        controlsMadeOnce = true;
-        Dispatcher.UIThread.Post(() => {
-            if (gone || leaving || controls != null) return;
-            var made = new ControlsWindow(this, all: false);
-            spare = made;
-            spareWords = ControlsWords();
-            made.ShowUnseen();
-            void Step() {
-                if (!ReferenceEquals(spare, made) || gone || leaving) return;
-                if (made.BuildSome(1)) Dispatcher.UIThread.Post(Step, DispatcherPriority.Background);
-                else Dispatcher.UIThread.Post(() => { if (ReferenceEquals(spare, made)) made.EndUnseen(); }, DispatcherPriority.Background);
-            }
-            Dispatcher.UIThread.Post(Step, DispatcherPriority.Background);
-        }, DispatcherPriority.Background);
+    ControlsMenu MenuNow() {
+        string words = ControlsWords();
+        if (menuReady != null && words == menuReadyWords) return menuReady;
+        var made = new ControlsMenu(this);
+        made.Closed += () => {
+            if (!ReferenceEquals(controls, made)) return;
+            controls = null;
+            if (!gone && !leaving) Tell();
+        };
+        menuReady = made;
+        menuReadyWords = words;
+        return made;
     }
 
-    // What a spare shows was written in the language and with the settings of the moment it was made. It is made
-    // again only when those words are different now: settings change all the time (every place and size that is
-    // remembered is one), and most of them change nothing the window says.
-    string spareWords = "";
+    bool menuAhead;
+
+    void PrepareMenu() {
+        if (menuAhead || gone || leaving) return;
+        menuAhead = true;
+        Dispatcher.UIThread.Post(() => { if (!gone && !leaving && controls == null && IsVisible) MenuNow().OpenAhead(); }, DispatcherPriority.Background);
+    }
 
     static string ControlsWords() {
         var words = new System.Text.StringBuilder(L.Code);
         foreach (var pair in AppState.Settings.ViewerKeys().Changed) words.Append('|').Append(pair.Key).Append('=').Append(pair.Value.ToStored());
         foreach (var row in ControlsList.Rows(AppState.Settings)) {
             words.Append('|').Append(row.Name?.Now);
-            foreach (var button in row.Buttons) words.Append('/').Append(button.Label(ViewerStatus.Empty)).Append(button.Tip?.Now);
+            foreach (var button in row.Buttons) words.Append('/').Append(button.Command).Append(button.Label(ViewerStatus.Empty));
         }
         return words.ToString();
-    }
-
-    void DropSpare() {
-        if (spare is not { } old || ControlsWords() == spareWords) return;
-        spare = null;
-        controlsMadeOnce = false;
-        preparing = false;
-        old.Close();
     }
 
     // A photo's [Shape and size] under its box: above the button. A second click on it puts it away (the click first
@@ -1719,107 +1837,196 @@ public sealed partial class ViewerWindow : AppWindow {
         explorer.Show(this);
     }
 
-    internal void StartGenerateSubtitles(
-        Action<string>? onExplorerProgress = null,
-        Action<Background.SubtitleGenOutcome>? onExplorerDone = null,
-        Window? dialogOwner = null,
-        Action? onStarted = null) {
-        _ = StartGenerateSubtitlesAsync(onExplorerProgress, onExplorerDone, dialogOwner, onStarted);
+    /// <summary>The video on screen: the one whose subtitles are made.</summary>
+    internal string? SubtitleVideo => Status is { Motion: true, Item: { } item } ? Status.MadeView ?? item.Path : null;
+
+    volatile bool subtitlePointerDown;
+    long subtitleReleased;
+    bool SubtitleDragging() => subtitlePointerDown || Environment.TickCount64 - Volatile.Read(ref subtitleReleased) < 150;
+
+    string? subtitleWorkPath;
+    AiRecord? subtitleRecord;
+    long subtitleJob;
+    void ClearSubtitleWork() {
+        subtitleRecord = null;
+        Interlocked.Exchange(ref subtitleJob, 0);
+        engine?.SubtitleWork("", "", "");
+    }
+    void FindSubtitleWork() {
+        // Capture the active job before posting. A short job can finish before the window handles the notification.
+        string? path = Volatile.Read(ref subtitleWorkPath);
+        if (path == null) return;
+        var row = catalog.AiHistory.Snapshot().Where(r => r.Active && PathText.Same(r.Source, path) &&
+            r.Operation is AiOperation.Listen or AiOperation.Translate or AiOperation.HearEnglish or AiOperation.Both).MaxBy(r => r.Started);
+        if (row == null) return;
+        Dispatcher.UIThread.Post(() => {
+            if (gone || path != SubtitleVideo || row.Job < subtitleJob) return;
+            subtitleRecord = row;
+            Interlocked.Exchange(ref subtitleJob, row.Job);
+            UpdateSubtitleWork(row.Job);
+        });
+    }
+    void SubtitleUpdated(long id) {
+        if (id == Interlocked.Read(ref subtitleJob)) Dispatcher.UIThread.Post(() => UpdateSubtitleWork(id));
+    }
+    void UpdateSubtitleWork(long id) {
+        if (gone || id != subtitleJob || subtitleRecord == null || catalog.Jobs.Find(id) is not { } job) return;
+        var row = subtitleRecord = catalog.AiHistory.Snapshot().FirstOrDefault(r => r.Job == id) ?? subtitleRecord;
+        string detail = job.Error.Length > 0 ? job.Error : job.Detail;
+        bool checking = detail.Contains(L.P("전체 문맥", "Checking context"));
+        bool translating = detail.Contains("번역") || detail.Contains("translat", StringComparison.OrdinalIgnoreCase) ||
+            row.Operation == AiOperation.Translate || row.Subtitles is { OriginalComplete: true, Target: not null };
+        bool waiting = detail.Contains("뒤 이어서") || detail.Contains("going on in");
+        string stage = job.Phase switch {
+            JobPhase.Done => L.P("자막 끝남", "Subtitles done"),
+            JobPhase.Cancelled => L.P("자막 멈춤", "Subtitles stopped"),
+            JobPhase.Failed => translating ? L.P("번역 멈춤", "Translation stopped") : L.P("인식 멈춤", "Speech stopped"),
+            JobPhase.Waiting => L.P("자막 대기", "Subtitles queued"),
+            _ when waiting => L.P("자동 재시도 대기", "Retry pending"),
+            _ when checking => L.P("교정 중", "Reviewing"),
+            _ when translating => L.P("번역 중", "Translating"),
+            _ => L.P("듣는 중", "Listening")
+        };
+        string extra = row.Issue switch {
+            AiServiceIssue.Access => L.P("키 확인", "Check key"),
+            AiServiceIssue.Credit => L.P("잔액 부족", "Low credit"),
+            AiServiceIssue.Model => L.P("모델 확인", "Check model"),
+            AiServiceIssue.Limit => L.P("요청이 많음", "Rate limit"),
+            _ when job.Phase == JobPhase.Failed && (detail.Contains("오래") || detail.Contains("timed out")) => L.P("시간 초과", "Timed out"),
+            _ when job.Phase == JobPhase.Failed && (detail.Contains("연결") || detail.Contains("network")) => L.P("연결 확인", "Check connection"),
+            _ when job.Phase == JobPhase.Failed => L.P("사유 보기", "See details"),
+            _ => ""
+        };
+        if (job.IsOpen && !checking && detail.Length >= 8 && TimeSpan.TryParseExact(detail[..8], @"hh\:mm\:ss",
+            System.Globalization.CultureInfo.InvariantCulture, out var time)) {
+            extra = detail[..8];
+            double at = Status.PositionMs / 1000;
+            if (at >= time.TotalSeconds && at < time.TotalSeconds + AppState.Settings.Get(AppSettings.SubOpeningSeconds))
+                stage = L.P("현재 장면 ", "Scene · ") + stage;
+        } else if (job.IsOpen && row.Subtitles is { } sub)
+            extra = L.PF("{0}줄", "{0} lines", translating ? sub.Translated : sub.Lines);
+        string full = stage + (extra.Length == 0 ? "" : " · " + extra);
+        var tip = full + " · " + (detail.Length > 0 ? detail + " · " : "") + L.P("눌러서 진행·결과 보기", "Click for progress and results");
+        engine?.SubtitleWork(full, job.IsOpen && extra.Length > 0 ? full.Replace(L.P("현재 장면 ", "Scene · "), "") : full, tip.Replace('\n', ' ').Replace('\r', ' '));
     }
 
-    async Task StartGenerateSubtitlesAsync(
-        Action<string>? onExplorerProgress,
-        Action<Background.SubtitleGenOutcome>? onExplorerDone,
-        Window? dialogOwner,
-        Action? onStarted) {
-        controls?.Close();
-        if (Status is not { Motion: true, Item: { } item }) return;
-        string videoPath = Status.MadeView ?? item.Path;
-        var owner = dialogOwner ?? this;
-        if (!SttClient.IsAnyReady(AppState.Settings, AppState.Paths)) {
-            Say(AiConnectTexts.SttNeedKey.Now);
-            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
-            return;
-        }
-
-        var (req, openSettings) = await SubtitleGenDialog.Ask(owner, videoPath);
+    void WatchSubtitles() {
         if (gone) return;
-        if (openSettings) {
-            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
-            return;
-        }
-        if (req == null) return;
+        string? path = SubtitleVideo;
+        var current = catalog.Line.Watching;
+        if (current?.Owner == this && current.Path == path) return;
+        catalog.Line.Watch(new(this, path, () => path == null ? null : SubtitlePosition(path), SubtitleDragging));
+    }
 
-        var sttConfig = SttClient.CurrentConfig(AppState.Settings, AppState.Paths, req.Provider, req.Model, req.Language);
-        if (!sttConfig.IsReady) {
-            Say(AiConnectTexts.SttNeedKey.Now);
-            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
-            return;
-        }
+    internal double? SubtitlePosition(string path) => !gone && engine?.Status is { Motion: true } now
+        && PathText.Same(now.MadeView ?? now.Item?.Path ?? "", path) ? now.PositionMs / 1000.0 : null;
+    internal double SubtitleSpeed => engine?.Status.Speed ?? 1;
 
-        onStarted?.Invoke();
-        Say(AiConnectTexts.SttExtracting.Now);
-        _ = catalog.GenerateSubtitles(
-            videoPath,
-            onProgress: msg => Dispatcher.UIThread.Post(() => {
-                if (gone) return;
-                Say(msg);
-                onExplorerProgress?.Invoke(msg);
-            }),
-            onPartialSaved: srtPath => Dispatcher.UIThread.Post(() => {
-                if (gone) return;
-                string currentPath = Status.MadeView ?? Status.Item?.Path ?? "";
-                if (PathText.Same(currentPath, videoPath)) {
-                    engine?.OpenSubtitle(srtPath);
-                }
-            }),
-            configOverride: sttConfig).ContinueWith(t => Dispatcher.UIThread.Post(() => {
-            if (gone) return;
-            var outcome = t.IsCompletedSuccessfully
-                ? t.Result
-                : new Background.SubtitleGenOutcome(false, null, L.P("자막 만들기 중 오류가 났어요.", "Subtitle generation failed."));
-            onExplorerDone?.Invoke(outcome);
-            if (outcome.Ok && outcome.SrtPath != null) {
-                string currentPath = Status.MadeView ?? Status.Item?.Path ?? "";
-                if (PathText.Same(currentPath, videoPath)) {
-                    engine?.OpenSubtitle(outcome.SrtPath);
-                }
-                Say(AiConnectTexts.SttDone.Format(PathText.NameOf(outcome.SrtPath)));
-                if (req.AutoTranslate is { } autoMode && AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
-                    // The new subtitle file is read on a worker, then handed on to be translated.
-                    string srtPath = outcome.SrtPath;
-                    _ = Task.Run(() => SubtitleFile.Parse(srtPath, System.IO.File.ReadAllBytes(srtPath), System.IO.File.GetLastWriteTimeUtc(srtPath).Ticks))
-                        .ContinueWith(read => Dispatcher.UIThread.Post(() => {
-                            if (read.Exception is { } problem) ErrorLog.Quiet(problem.GetBaseException());
-                            if (gone || !read.IsCompletedSuccessfully) return;
-                            if (read.Result is { } generatedSub) StartTranslateSubtitles(generatedSub, autoMode);
-                        }), TaskScheduler.Default);
-                }
-            } else if (outcome.SrtPath != null) {
-                string currentPath = Status.MadeView ?? Status.Item?.Path ?? "";
-                if (PathText.Same(currentPath, videoPath)) {
-                    engine?.OpenSubtitle(outcome.SrtPath);
-                }
-                if (!string.IsNullOrWhiteSpace(outcome.Error)) Corner(outcome.Error, stays: false, seconds: 7);
-            } else if (!outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error)) {
-                Corner(AiConnectTexts.SttFailed.Format(outcome.Error), stays: false, seconds: 7);
+    internal delegate void GeneratedDisplay(string file, SubtitleFile? preview = null, IReadOnlyList<SrtEntry>? corrected = null);
+    internal GeneratedDisplay BatchSubtitleDisplay(string path, Func<bool>? cancelled = null) {
+        var display = engine?.BeginSubtitleDisplay(path, Status.Subtitle?.Path);
+        int revision = 0;
+        return (file, preview, corrected) => Dispatcher.UIThread.Post(() => {
+            bool CanShow() => cancelled?.Invoke() != true && !gone && SubtitleVideo is { } on && PathText.Same(on, path) &&
+                Status.Subtitle is not { Dirty: true } && explorer is not { Editing: true };
+            bool Reading(SrtEntry row) {
+                double at = Status.PositionMs - Status.SubtitleDelay * 1000;
+                return row.StartMs <= at && at < row.EndMs;
             }
-            UpdateWorkChip();
-        }), TaskScheduler.Default);
+            if (display == null || !CanShow()) return;
+            int current = ++revision;
+            if (corrected?.FirstOrDefault(Reading) is { } active) {
+                DispatcherTimer.Run(() => {
+                    if (revision != current || !CanShow()) return false;
+                    if (Reading(active)) return true;
+                    engine?.OpenGeneratedSubtitle(display, file);
+                    return false;
+                }, TimeSpan.FromMilliseconds(100));
+            } else if (preview == null) engine?.OpenGeneratedSubtitle(display, file);
+            else engine?.PreviewSubtitle(display, preview);
+        });
+    }
+
+    internal void StartMakeSubtitles(bool choose = false, Window? owner = null, Action<string>? said = null, Action<SubtitleMakeOutcome>? ended = null) =>
+        _ = StartMakeSubtitlesAsync(choose, owner ?? this, said, ended);
+
+    async Task StartMakeSubtitlesAsync(bool choose, Window owner, Action<string>? said, Action<SubtitleMakeOutcome>? ended) {
+        var timing = new SubtitleTiming();
+        controls?.Close();
+        if (SubtitleVideo is not { } videoPath || AppState.Paths is not { } paths) return;
+        void Tell(string words) { if (gone) return; if (said != null) said(words); else Say(words); }
+        void NeedKey() {
+            Tell(AiConnectTexts.SttNeedKey.Now);
+            Windows.OptionsWindow.Open(owner, "ai.stt", AppSettings.SttProvider.Key);
+        }
+        if (catalog.IsMakingSubtitles(videoPath)) { Tell(AiConnectTexts.MakeAlready.Now); return; }
+        var plan = SubtitleMakePlan.FromSettings(videoPath, AppState.Settings, paths);
+        if (choose) {
+            var (chosen, settings) = await SubtitleGenDialog.Ask(owner, plan);
+            if (settings is { } place) { Windows.OptionsWindow.Open(owner, place.Section, place.Setting); return; }
+            if (chosen == null) return;
+            plan = chosen;
+        }
+        plan = plan with { DurationSeconds = Status.DurationMs > 0 ? Status.DurationMs / 1000.0 : null };
+        WatchSubtitles();
+        CancellationToken displayStop = default;
+        var show = BatchSubtitleDisplay(videoPath, () => displayStop.IsCancellationRequested);
+        if (!choose && (Status.Subtitle != null || !plan.Stt.IsReady)) {
+            var shown = explorer is { Editing: true } ? null : Status.Subtitle;
+            double? seconds = plan.DurationSeconds;
+            var finished = await Task.Run(() => SubtitleMaking.Finished(plan, catalog.SubtitlesMade, catalog.FfprobePath, default));
+            if (gone || SubtitleVideo is not { } current || !PathText.Same(current, videoPath)) return;
+            if (finished != null) {
+                show(finished.Path!);
+                Say(finished.Note);
+                ended?.Invoke(finished);
+                return;
+            }
+            if (shown != null && ReferenceEquals(shown, Status.Subtitle))
+                plan = await Task.Run(() => SubtitleMaking.WithShown(plan, shown, catalog.SubtitlesMade, seconds));
+            plan = plan with { ReuseFinished = false };
+        }
+        if (plan.FromOriginal == null && !plan.Stt.IsReady && (!plan.Reuse || await Task.Run(() =>
+            SubtitleMaking.Reusable(videoPath, null, catalog.SubtitlesMade)?.Mark.Whole) != true)) { NeedKey(); return; }
+        if (gone || SubtitleVideo is not { } still || !PathText.Same(still, videoPath)) return;
+
+        said?.Invoke(plan.FromOriginal != null ? L.PF("화면에 있는 자막을 번역합니다. 영상의 말을 새로 들으려면 [{0}]를 누르세요.",
+            "Translating the subtitles on screen. To transcribe the audio again, select [{0}].", AiConnectTexts.SttChooseButton.Now)
+            : plan.Translate == null && !choose && SubtitleMakePlan.AfterMake(AppState.Settings) != null ? AiConnectTexts.MakeNoTranslateAi.Now
+            : plan.Translate != null && !choose && AiClient.SubtitleUsesGeneral(AppState.Settings, paths) ? AiClient.SubtitleAiLine(AppState.Settings, paths)
+            : AiConnectTexts.MakeStarted.Now);
+        var outcome = await catalog.MakeSubtitles(plan with {
+            Timing = timing, Position = () => SubtitlePosition(videoPath), DisplayStop = token => displayStop = token,
+            Speed = () => Status.Paused ? 0 : SubtitleSpeed,
+            OnProgress = words => Dispatcher.UIThread.Post(() => { if (!gone) said?.Invoke(words); }),
+            OnShow = file => show(file, null),
+            OnCorrection = (file, edits) => show(file, null, edits),
+            Preview = file => show(file.Path, file),
+        });
+        if (gone) return;
+        if (!outcome.Ok && !outcome.Cancelled && outcome.Path != null) show(outcome.Path, null);
+        if (!outcome.Ok && !outcome.Cancelled && SubtitleVideo is { } playing && PathText.Same(playing, videoPath)) said?.Invoke(outcome.Error);
+        if (outcome.Ok && outcome.Note.Length > 0 && SubtitleVideo is { } on && PathText.Same(on, videoPath)) said?.Invoke(outcome.Note);
+        ended?.Invoke(outcome);
     }
 
     internal bool StartTranslateSubtitles(SubtitleFile file, SubtitleAiMode mode, Action<string>? onExplorerProgress = null, Action<Background.SubtitleTranslateOutcome>? onExplorerDone = null) {
         controls?.Close();
         if (!AiClient.IsSubtitleReady(AppState.Settings, AppState.Paths)) {
             Say(AiConnectTexts.SubNeedAi.Now);
-            Windows.OptionsWindow.Open(this, "ai.chat", AppSettings.SubAiProvider.Key);
+            Windows.OptionsWindow.Open(this, "ai.subtitle", AppSettings.SubAiProvider.Key);
             return false;
         }
         if (catalog.IsTranslatingSubtitle(file.Path)) {
             Say(AiConnectTexts.SubAlreadyTranslating.Now);
             return false;
         }
+        // No translation AI chosen: the general AI translates, and one line says so.
+        if (AiClient.SubtitleUsesGeneral(AppState.Settings, AppState.Paths)) Say(AiClient.SubtitleAiLine(AppState.Settings, AppState.Paths));
         string targetSubPath = file.Path;
+        string? videoAtStart = SubtitleVideo;
+        bool CanRefresh() => videoAtStart != null && SubtitleVideo is { } on && PathText.Same(on, videoAtStart)
+            && Status.Subtitle is { Dirty: false } && explorer is not { Editing: true };
         string? activeTranslatedPath = null;
         Say(AiConnectTexts.SubQueued.Now);
         _ = catalog.TranslateSubtitles(
@@ -1831,7 +2038,7 @@ public sealed partial class ViewerWindow : AppWindow {
             onPartialSaved: partialPath => Dispatcher.UIThread.Post(() => {
                 if (gone) return;
                 activeTranslatedPath = partialPath;
-                if (Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath) || PathText.Same(Status.Subtitle.Path, partialPath))) {
+                if (CanRefresh() && Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath) || PathText.Same(Status.Subtitle.Path, partialPath))) {
                     engine?.OpenSubtitle(partialPath);
                 }
             })).ContinueWith(t => Dispatcher.UIThread.Post(() => {
@@ -1841,63 +2048,18 @@ public sealed partial class ViewerWindow : AppWindow {
                 : new Background.SubtitleTranslateOutcome(false, null, L.P("자막 처리 중 오류가 났어요.", "Subtitle processing failed."));
             onExplorerDone?.Invoke(outcome);
             if (outcome.Ok && !string.IsNullOrEmpty(outcome.NewPath)) {
-                if (Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath)
+                if (CanRefresh() && Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath)
                     || (activeTranslatedPath != null && PathText.Same(Status.Subtitle.Path, activeTranslatedPath)))) {
                     engine?.OpenSubtitle(outcome.NewPath);
                 }
-                string fileName = PathText.NameOf(outcome.NewPath);
-                if (outcome.KeptOriginalChunks > 0) {
-                    Corner(AiConnectTexts.SubDonePartial.Format(fileName, outcome.KeptOriginalChunks), stays: false, seconds: 7);
-                } else {
-                    Say(AiConnectTexts.SubDone.Format(fileName));
-                }
             } else if (!string.IsNullOrEmpty(outcome.NewPath)) {
-                if (Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath)
+                if (CanRefresh() && Status.Subtitle != null && (PathText.Same(Status.Subtitle.Path, targetSubPath)
                     || PathText.Same(Status.Subtitle.Path, outcome.NewPath))) {
                     engine?.OpenSubtitle(outcome.NewPath);
                 }
-                if (!string.IsNullOrWhiteSpace(outcome.Error)) Corner(outcome.Error, stays: false, seconds: 7);
-            } else if (!outcome.Cancelled && !string.IsNullOrWhiteSpace(outcome.Error)) {
-                Corner(outcome.Error, stays: false, seconds: 7);
             }
-            UpdateWorkChip();
         }), TaskScheduler.Default);
         return true;
-    }
-
-    // Non-intrusive top-right progress chip showing only actively running work (click opens QueueWindow).
-    // Queued/waiting/paused/cooling items (including background play-copies/clips that rest during video playback) and past failures are never pinned over playback.
-    void UpdateWorkChip() {
-        if (gone || engine == null) return;
-        var entries = catalog.Line.Snapshot();
-        var runningTransfers = catalog.Files?.Batches.Where(b => b.State == AlbumPlayer.Files.BatchState.Running && !b.Cooling).ToList();
-        int runningTransferCount = runningTransfers?.Count ?? 0;
-
-        var active = !catalog.Line.HeldAll ? entries.FirstOrDefault(e => e.ActivelyRunning) : null;
-
-        if (active == null && runningTransferCount == 0) {
-            workChipTick.Stop();
-            engine.SetWorkChip("", false, false);
-            return;
-        }
-        if (!workChipTick.IsEnabled) workChipTick.Start();
-
-        if (active != null) {
-            var job = catalog.Jobs.Find(active.Id);
-            string label = !string.IsNullOrWhiteSpace(job?.Doing) ? job!.Doing : MakeTexts.Making.Now;
-            string pct = job is { Progress: >= 0 } ? " " + ((int)Math.Floor(job.Progress * 100)).ToString(CultureInfo.InvariantCulture) + "%" : "";
-            int waiting = entries.Count(e => e.Id != active.Id && e.Asked) + runningTransferCount;
-            string suffix = waiting > 0 ? $" ({MakeTexts.ChipWaiting.Format(waiting)})" : "";
-            engine.SetWorkChip(label + pct + suffix, false);
-            return;
-        }
-
-        // Only actively running file transfers.
-        long totalBytes = runningTransfers!.Sum(b => b.TotalBytes), doneBytes = runningTransfers!.Sum(b => b.DoneBytes);
-        string tPct = totalBytes > 0 ? " " + ((int)Math.Floor(100.0 * doneBytes / totalBytes)).ToString(CultureInfo.InvariantCulture) + "%" : "";
-        int queuedTransfers = (catalog.Files?.Batches.Count(b => b.State == AlbumPlayer.Files.BatchState.Waiting) ?? 0) + Math.Max(0, runningTransferCount - 1);
-        string tWait = queuedTransfers > 0 ? $" ({MakeTexts.ChipWaiting.Format(queuedTransfers)})" : "";
-        engine.SetWorkChip(FolderTexts.QueueWord.Now + tPct + tWait, false);
     }
 
     void ShowAudioSyncPanel() {
@@ -1958,21 +2120,6 @@ public sealed partial class ViewerWindow : AppWindow {
         if (card != null) FolderWindows.Front?.Notices.Show(card);
     }
 
-    internal void OpenLagDiagnose() {
-        controls?.Close();
-        var status = Status;
-        string path = status.Item?.Path ?? "";
-        bool isNetwork = path.StartsWith(@"\\", StringComparison.Ordinal);
-        DriveKind? driveKind = null;
-        if (!isNetwork && path.Length >= 2 && path[1] == ':') {
-            string letter = path[..1];
-            var vol = catalog.Model.Volumes.PluggedIn.Select(p => p.Drive).Concat(catalog.Model.Volumes.Unknown)
-                .FirstOrDefault(v => string.Equals(v.Letter, letter, StringComparison.OrdinalIgnoreCase));
-            if (vol != null) driveKind = vol.Kind;
-        }
-        LagDiagnoseWindow.Open(this, AiAssistant.CollectLagInfo(status, driveKind, isNetwork));
-    }
-
     internal void OpenSharpFrameTool(SharpFrameMode initialMode = SharpFrameMode.FindSharpest) {
         controls?.Close();
         var status = Status;
@@ -1986,7 +2133,10 @@ public sealed partial class ViewerWindow : AppWindow {
             catalog,
             path,
             status.PositionMs,
-            ms => { if (!gone) engine?.GoToScene(ms); },
+            (ms, done) => {
+                if (gone || engine == null) { done(false); return; }
+                engine.GoToScene(ms, forVideo: path, jumped: done);
+            },
             msg => { if (!gone) engine?.Say(msg); },
             initialMode);
         win.Show(this);
@@ -2023,6 +2173,7 @@ public sealed partial class ViewerWindow : AppWindow {
     }
 
     void StartVideoUpscale(VideoUpscaleJobRequest req, ViewerEngine? counted) {
+        bool replaceRequested = ReplaceAtOnce;
         counted?.Say(VideoUpscaleTexts.QueuedNotice.Now);
         counted?.CutBegun();
         catalog.UpscaleVideo(
@@ -2031,11 +2182,11 @@ public sealed partial class ViewerWindow : AppWindow {
             words => { if (!gone) counted?.MakingWaits(false, words); })
             .ContinueWith(task => {
                 var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
-                Dispatcher.UIThread.Post(() => VideoUpscaleEnded(req, outcome, counted));
+                Dispatcher.UIThread.Post(() => VideoUpscaleEnded(req, outcome, counted, replaceRequested));
             }, TaskScheduler.Default);
     }
 
-    void VideoUpscaleEnded(VideoUpscaleJobRequest req, CutOutcome outcome, ViewerEngine? counted) {
+    void VideoUpscaleEnded(VideoUpscaleJobRequest req, CutOutcome outcome, ViewerEngine? counted, bool replaceRequested) {
         bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
         void Say(string words, string action = "", Action? run = null) {
             if (ours) counted!.CutEnded(here ? words : "", here ? action : "", here ? run : null);
@@ -2045,10 +2196,13 @@ public sealed partial class ViewerWindow : AppWindow {
             case CutTrouble.None when outcome.File is { } file: {
                 string words = VideoUpscaleTexts.MadeNotice.Format(PathText.NameOf(file), TimeText.Length(outcome.LengthMs));
                 bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
-                var change = hasRange
-                    ? new OriginalChange(Trim: outcome.Trim)
-                    : new OriginalChange(PhotoEdit: true);
-                if (ReplaceAtOnce) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
+                if (hasRange) {
+                    Say(words);
+                    if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done);
+                    break;
+                }
+                var change = new OriginalChange(PhotoEdit: true);
+                if (replaceRequested) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
                 Say(words, PhotoAiTexts.ReplaceOriginal.Now, () => Dispatcher.UIThread.Post(() => StartReplace(req.SourcePath, file, change, ours ? counted : null)));
                 if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
                     Seconds = 10,
@@ -2103,6 +2257,7 @@ public sealed partial class ViewerWindow : AppWindow {
     }
 
     void StartVideoErase(VideoEraseJobRequest req, ViewerEngine? counted) {
+        bool replaceRequested = ReplaceAtOnce;
         counted?.Say(VideoAiTexts.QueuedNotice.Now);
         counted?.CutBegun();
         catalog.EraseVideo(
@@ -2111,11 +2266,11 @@ public sealed partial class ViewerWindow : AppWindow {
             words => { if (!gone) counted?.MakingWaits(false, words); })
             .ContinueWith(task => {
                 var outcome = task.IsCompletedSuccessfully ? task.Result : CutOutcome.Not(CutTrouble.Failed);
-                Dispatcher.UIThread.Post(() => VideoEraseEnded(req, outcome, counted));
+                Dispatcher.UIThread.Post(() => VideoEraseEnded(req, outcome, counted, replaceRequested));
             }, TaskScheduler.Default);
     }
 
-    void VideoEraseEnded(VideoEraseJobRequest req, CutOutcome outcome, ViewerEngine? counted) {
+    void VideoEraseEnded(VideoEraseJobRequest req, CutOutcome outcome, ViewerEngine? counted, bool replaceRequested) {
         bool ours = counted != null && !gone && engine == counted, here = ours && IsVisible && WindowState != WindowState.Minimized;
         void Say(string words, string action = "", Action? run = null) {
             if (ours) counted!.CutEnded(here ? words : "", here ? action : "", here ? run : null);
@@ -2125,10 +2280,13 @@ public sealed partial class ViewerWindow : AppWindow {
             case CutTrouble.None when outcome.File is { } file: {
                 string words = VideoAiTexts.MadeNotice.Format(PathText.NameOf(file), TimeText.Length(outcome.LengthMs));
                 bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
-                var change = hasRange
-                    ? new OriginalChange(Trim: outcome.Trim)
-                    : new OriginalChange(PhotoEdit: true);
-                if (ReplaceAtOnce) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
+                if (hasRange) {
+                    Say(words);
+                    if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done);
+                    break;
+                }
+                var change = new OriginalChange(PhotoEdit: true);
+                if (replaceRequested) { Say(words); StartReplace(req.SourcePath, file, change, counted); break; }
                 Say(words, PhotoAiTexts.ReplaceOriginal.Now, () => Dispatcher.UIThread.Post(() => StartReplace(req.SourcePath, file, change, ours ? counted : null)));
                 if (!here) card = new Notice(words, PathText.Parent(file), outcome.Elsewhere ? NoticeKind.Warning : NoticeKind.Done) {
                     Seconds = 10,
@@ -2255,6 +2413,11 @@ public sealed partial class ViewerWindow : AppWindow {
     }
 
     protected override void OnClosing(WindowClosingEventArgs e) {
+        if (!ended && !leaving && explorer is { PendingLine: true } editing) {
+            e.Cancel = true;
+            editing.FocusLine();
+            return;
+        }
         if (onlyMoving) {
             bool inFront = IsActive;
             base.OnClosing(e);
@@ -2292,6 +2455,8 @@ public sealed partial class ViewerWindow : AppWindow {
             })));
             return;
         }
+        // The last window while work goes on: kept in the tray, stopped, or asked about first.
+        if (!leaving && !ended && AlbumPlayer.App.Shell.LastWindowGuard.Holds(this, e)) return;
         if (engine != null && !ended) {
             e.Cancel = true;
             if (leaving) return;
@@ -2303,8 +2468,11 @@ public sealed partial class ViewerWindow : AppWindow {
             SaveSound();
             pane.Off();
             DropMoving();
-            foreach (var tool in tools.ToArray()) tool.Close();
-            explorer?.Close();
+            foreach (var tool in tools.ToArray()) {
+                if (!tool.ShowInTaskbar || !tool.WasShown) tool.Close();
+                else if (tool.Content is Control body) body.IsEnabled = false;
+            }
+            if (explorer is { IsVisible: false }) explorer.Show();
             floatHost.IsOpen = false;
             floatMadeHost.IsOpen = false;
             Hide();
@@ -2321,9 +2489,12 @@ public sealed partial class ViewerWindow : AppWindow {
     internal static bool StartMutedForChecks { get; set; }
     /// <summary>For the checks, to measure against: as it was before, a large view opened early goes without the fonts.</summary>
     internal static bool LateFontsForChecks { get; set; }
-    internal ControlsWindow? ControlsForChecks => controls;
-    internal ControlsWindow? SpareForChecks => spare;
+    internal ControlsMenu? ControlsForChecks => controls;
+    /// <summary>For the checks: the right-click menu has been made and put up ahead (and closed again).</summary>
+    internal bool ControlsReadyForChecks => menuReady is { AheadForChecks: false } && menuAhead;
     internal SaveAskWindow? SaveAskForChecks => saveAsk;
+    internal PickedPartsWindow? PickedPartsForChecks => pickedPartsWindow;
+    internal void ShowPickedPartsForChecks(PixelPoint at) => ShowPickedParts(at);
     internal AdjustPanel? AdjustForChecks => adjustPanel;
     internal SubtitleExplorerWindow? ExplorerForChecks => explorer;
     internal void OpenControlsForChecks(PixelPoint at) => ShowControls(at);
@@ -2374,11 +2545,14 @@ public static class ViewerWindows {
     public static event Action? AllClosed;
 
     /// <summary>Opens a large view on one of these files, from a folder window.</summary>
-    public static ViewerWindow? Open(Catalog catalog, IReadOnlyList<ViewerItem> items, int index, Window? from) {
+    public static ViewerWindow? Open(Catalog catalog, IReadOnlyList<ViewerItem> items, int index, Window? from) =>
+        Open(catalog, items, index, from, 0);
+
+    internal static ViewerWindow? Open(Catalog catalog, IReadOnlyList<ViewerItem> items, int index, Window? from, double photoSeconds) {
         IoGuard.AssertOnUi();
         if (items.Count == 0) return null;
         using var doing = LagWatch.Doing("large view: opening");
-        var window = new ViewerWindow(catalog, items, index);
+        var window = new ViewerWindow(catalog, items, index) { InitialSlideSeconds = photoSeconds };
         if (from is AlbumPlayer.App.Windows.FolderWindow album) window.FromAlbum(album.PageNow);
         Place(window, from);
         open.Add(window);

@@ -22,13 +22,6 @@ public sealed partial class OptionsWindow {
     static bool Moved(ChoiceSetting def) => AppState.Settings.Get(def) != def.Default;
     static bool Moved(NumberSetting def) => Math.Abs(AppState.Settings.Get(def) - def.Default) > 0.0001;
 
-    Control FourKFold(Setting setting, Page on) {
-        var diagnose = new Button { Classes = { "plain" }, HorizontalAlignment = HorizontalAlignment.Left }.Label(AiConnectTexts.LagButton);
-        ToolTip.SetTip(diagnose, TextRules.KeepWords(AiConnectTexts.LagTip.Now));
-        diagnose.Click += (_, _) => LagDiagnoseWindow.Open(this, AiAssistant.CollectLagInfo(null, null));
-        return new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Margin = new Thickness(0, 12, 0, 0), Children = { diagnose } };
-    }
-
     /// <summary>Going to one of the cards under the fold (from the settings search): the fold opens first.</summary>
     void OpenFourKFor(string settingId) {
         if (fourKOpen || !LightOn || !FourKFoldIds.Contains(settingId)) return;
@@ -131,11 +124,13 @@ public sealed partial class OptionsWindow {
     }
 
     Setting LagAutoHintSetting() {
-        var lagHint = OnOff(AppSettings.LagAutoHint, T("버벅일 때 [렉 줄이기] 작은 창을 띄울까요?", "Show a small [Reduce lag] window when a video stutters?"),
-            T("영상이 버벅이면 화면 오른쪽 아래, 재생바 바로 위에 작은 창이 떠요. [렉 줄이기]를 누르면 설정을 한 번에 맞출 수 있고, X를 누르면 그 영상에서는 다시 뜨지 않아요.",
-                "When a video stutters, a small window comes up at the bottom right, just above the playback bar. Press [Reduce lag] to set things up in one go, or X and it won't come up again for that video."),
-            T("버벅여도 작은 창을 띄우지 않아요. 영상을 오른쪽 클릭하면 [렉 줄이기]가 늘 있어요.", "No small window, even when it stutters. [Reduce lag] is always there when you right-click the video."));
-        lagHint.Gist = T("영상을 열거나 옮길 때 잠깐 놓치는 장면이나 사진에서는 뜨지 않아요.", "It doesn't come up for scenes missed for a moment while a video opens or jumps, nor for photos.");
+        var lagHint = OnOff(AppSettings.LagAutoHint, AppSettings.LagAutoHint.Title.Now,
+            new Choice(Texts.On.Now), new Choice(Texts.Off.Now), offFirst: true);
+        lagHint.Lines = [T("켜면 앱이 재생 중 끊김을 감지했을 때 오른쪽 아래에 알림이 떠요. X를 누르면 그 영상에서는 다시 뜨지 않아요.",
+            "Show a notice in the lower right when the player detects stuttering. Select X to dismiss it for this video."),
+            T("꺼도 영상을 오른쪽 클릭하면 [[더 보기]] › [[재생 문제 및 의견 보내기]] 안의 [[렉 줄이기]]를 쓸 수 있어요. 자동으로 재생 화질을 조절하는 설정은 그대로예요.",
+            "You can still right-click a video and choose [[Reduce lag]] under [[More]] › [[Playback help and feedback]]. This does not change automatic playback quality adjustments.")];
+        lagHint.ExtraSearch = ["렉 알림", "버벅임 알림", "lag notification"];
         return lagHint;
     }
 }

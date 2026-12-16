@@ -82,7 +82,10 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
         var actions = new DockPanel();
         DockPanel.SetDock(start, Dock.Left);
         DockPanel.SetDock(stop, Dock.Left);
-        actions.Children.AddRange([start, stop, status]);
+        var sort = new Button { Classes = { "plain" }, Content = L.P("다시 정렬", "Sort again"), Margin = new Thickness(0, 0, 6, 4) };
+        sort.Click += (_, _) => Regroup();
+        DockPanel.SetDock(sort, Dock.Left);
+        actions.Children.AddRange([start, stop, sort, status]);
 
         missingFind = new Button { Classes = { "plain" }, Margin = new Thickness(0, 0, 8, 0) }.Label(FaceTexts.MissingFind);
         missingFind.Click += (_, _) => search.StartMissing();
@@ -132,13 +135,12 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
         reset.Click += (_, _) => Reset();
         regroupSoon.Tick += (_, _) => {
             regroupSoon.Stop();
-            search.SaveLikeness(likeness.Value);
             AppState.Change(AppSettings.MathFaceLikeness, likeness.Value);
             Regroup();
         };
         groupingSoon.Tick += (_, _) => { groupingSoon.Stop(); groupingText.IsVisible = true; };
         search.Changed += ShowStatus;
-        search.FacesChanged += Regroup;
+        search.FacesChanged += RefreshFaces;
         search.FoundSome += GroupWhatCame;
         pictures.Arrived += Redraw;
         scroller.ScrollChanged += (_, _) => names.Hide();
@@ -162,7 +164,7 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
             groupingSoon.Stop();
             grouping?.Cancel();
             search.Changed -= ShowStatus;
-            search.FacesChanged -= Regroup;
+            search.FacesChanged -= RefreshFaces;
             search.FoundSome -= GroupWhatCame;
             search.Close();
             pictures.Dispose();
@@ -177,9 +179,7 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
 
     async void Begin() {
         pictures.Scaling = RenderScaling * UiScale.Current;
-        double saved = AppState.Settings.IsChanged(AppSettings.MathFaceLikeness)
-            ? MathParams.Current.FaceLikeness
-            : await search.LoadLikeness();
+        double saved = MathParams.Current.FaceLikeness;
         if (gone) return;
         setting = true;
         likeness.Value = Math.Clamp(saved, 0.15, 0.85);
@@ -318,6 +318,7 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
         lastMs = clock.Elapsed.TotalMilliseconds;
         groupedCount = faces.Count;
         var earlier = groups.Where(g => g.Name != null).ToDictionary(g => g.Name!, StringComparer.OrdinalIgnoreCase);
+        held.Clear();
         (groups, singles) = now;
         // (A person whose faces were opened up stays so.)
         foreach (var group in groups)
@@ -331,25 +332,32 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
     // Pictures are being looked at and there are many more faces than when they were grouped last: they are grouped again,
     // unless the person is at something in the list.
     void GroupWhatCame() {
-        if (gone || grouping != null || chosen.Count > 0 || typing.Any(b => b.TryGetTarget(out var box) && (box.IsFocused || box.Text is { Length: > 0 }))) return;
+        if (gone || held.Count > 0 || grouping != null || chosen.Count > 0 || typing.Any(b => b.TryGetTarget(out var box) && (box.IsFocused || box.Text is { Length: > 0 }))) return;
         if (search.FaceCount >= Math.Max(30, groupedCount + Math.Max(50, groupedCount / 2))) Regroup();
     }
 
-    // Grouping very many faces takes a moment: what the person just said shows at once, and the grouping follows.
-    void AtOnce(IReadOnlyCollection<FaceInfo> faces, string? person) {
-        if (lastMs < 400) return;
-        var set = faces as HashSet<FaceInfo> ?? faces.ToHashSet();
-        foreach (var g in groups) { g.Faces.RemoveAll(set.Contains); g.New.RemoveAll(set.Contains); }
-        singles.RemoveAll(set.Contains);
-        if (person == null) singles.AddRange(faces);
-        else {
-            var group = groups.FirstOrDefault(g => string.Equals(g.Name, person, StringComparison.OrdinalIgnoreCase));
-            if (group == null) groups.Insert(groups.Count(g => g.Name != null), group = new Group { Name = person });
-            group.Faces.AddRange(faces);
+    readonly HashSet<FaceInfo> held = new();
+
+    void RefreshFaces() {
+        if (held.Count == 0 || search.FaceCount == 0) Regroup();
+        else ShowStatus();
+    }
+
+    void AtOnce(IReadOnlyCollection<FaceInfo> faces) {
+        grouping?.Cancel();
+        grouping = null;
+        groupingSoon.Stop();
+        groupingText.IsVisible = false;
+        // Keep the slots in the groups, including cards recreated after scrolling.
+        // Regrouping builds fresh groups from the updated records.
+        held.UnionWith(faces);
+        chosen.ExceptWith(faces);
+        for (int i = labels.Count - 1; i >= 0; i--) {
+            if (labels[i].Label.TryGetTarget(out var label)) UpdateCount(label, labels[i].Faces);
+            else labels.RemoveAt(i);
         }
-        groups.RemoveAll(g => g.Faces.Count == 0 && g.New.Count == 0);
-        chosen.Clear();
-        Cards();
+        foreach (var reference in grids)
+            if (reference.TryGetTarget(out var grid)) grid.AfterRemoval();
     }
 
     // ----- cards -----
@@ -360,6 +368,7 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
     void Cards() {
         if (gone) return;
         grids.Clear();
+        labels.Clear();
         typing.Clear();
         names.Hide();
         var cards = new List<FaceCard>();
@@ -384,12 +393,28 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
 
     static Border CardFrame(StackPanel body) => new() { Classes = { "card" }, CornerRadius = new CornerRadius(9), Padding = new Thickness(PadX, PadY), Margin = new Thickness(0, 0, 0, Below), Child = body };
 
-    static TextBlock Header(string title, string detail) {
+    readonly List<(WeakReference<AvaloniaObject> Label, IReadOnlyList<FaceInfo> Faces)> labels = new();
+    void CountLabel(AvaloniaObject label, IReadOnlyList<FaceInfo> faces) {
+        labels.Add((new(label), faces));
+        UpdateCount(label, faces);
+    }
+
+    void UpdateCount(AvaloniaObject label, IReadOnlyList<FaceInfo> faces) {
+        int count = held.Count == 0 ? faces.Count : faces.Count(f => !held.Contains(f));
+        switch (label) {
+            case Avalonia.Controls.Documents.Run run: run.Text = "  ·  " + FaceTexts.Faces.Format(count); break;
+            case TextBlock alike: alike.Text = FaceTexts.Alike.Format(count); break;
+            case Button once: once.Content = FaceTexts.Once.Format(count); break;
+        }
+    }
+
+    TextBlock Header(string title, IReadOnlyList<FaceInfo> faces) {
         var text = new TextBlock { FontSize = 15, Height = 22, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 0, 0, 8) };
         text.Inlines = [new Avalonia.Controls.Documents.Run(title) { FontWeight = FontWeight.SemiBold }];
-        var rest = new Avalonia.Controls.Documents.Run("  ·  " + detail);
+        var rest = new Avalonia.Controls.Documents.Run();
         rest[!Avalonia.Controls.Documents.TextElement.ForegroundProperty] = text.GetResourceObservable("Subtle").ToBinding();
         text.Inlines.Add(rest);
+        CountLabel(rest, faces);
         return text;
     }
 
@@ -422,11 +447,13 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
                 var body = new StackPanel();
                 Control card = CardFrame(body);
                 if (group.Name is { } name) {
-                    body.Children.Add(Header(name, FaceTexts.Faces.Format(group.Faces.Count)));
+                    body.Children.Add(Header(name, group.Faces));
                     body.Children.Add(Grid(group.Faces, group.ShownFaces, n => group.ShownFaces = n));
                     var buttons = new WrapPanel { Margin = new Thickness(0, 8, 0, 0) };
                     if (group.New.Count > 0) {
-                        body.Children.Add(new TextBlock { FontSize = 13, Classes = { "subtle" }, Margin = new Thickness(0, 10, 0, 6), Text = FaceTexts.Alike.Format(group.New.Count) });
+                        var alike = new TextBlock { FontSize = 13, Classes = { "subtle" }, Margin = new Thickness(0, 10, 0, 6) };
+                        CountLabel(alike, group.New);
+                        body.Children.Add(alike);
                         body.Children.Add(Grid(group.New, group.ShownNew, n => group.ShownNew = n));
                         var yes = new Button { Classes = { "plain", "chosen" }, Margin = new Thickness(0, 0, 6, 4), Content = FaceTexts.Yes.Format(name) };
                         ToolTip.SetTip(yes, FaceTexts.YesTip.Now);
@@ -437,13 +464,13 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
                     no.Click += (_, _) => {
                         var some = Chosen(group.Faces.Concat(group.New));
                         if (some.Count == 0) { Hint(); return; }
-                        AtOnce(some, null);
+                        AtOnce(some);
                         _ = search.NotThisPerson(some, name);
                     };
                     buttons.Children.Add(no);
                     body.Children.Add(buttons);
                 } else {
-                    body.Children.Add(Header(FaceTexts.Person.Format(number), FaceTexts.Faces.Format(group.Faces.Count)));
+                    body.Children.Add(Header(FaceTexts.Person.Format(number), group.Faces));
                     body.Children.Add(Grid(group.Faces, group.ShownFaces, n => group.ShownFaces = n));
                     body.Children.Add(NameRow(group.Faces, true, out box));
                 }
@@ -460,7 +487,8 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
             Keep = () => box is { Text.Length: > 0 },
             Make = () => {
                 var body = new StackPanel();
-                var unfold = new Button { Classes = { "plain" }, HorizontalAlignment = HorizontalAlignment.Left, Content = FaceTexts.Once.Format(singles.Count) };
+                var unfold = new Button { Classes = { "plain" }, HorizontalAlignment = HorizontalAlignment.Left };
+                CountLabel(unfold, singles);
                 var inside = new StackPanel { Margin = new Thickness(0, 8, 0, 0), IsVisible = singlesOpen };
                 void Build() {
                     if (inside.Children.Count > 0) return;
@@ -501,7 +529,7 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
             apart.Click += (_, _) => {
                 var some = Chosen(faces);
                 if (some.Count == 0) { Hint(); return; }
-                AtOnce(some, null);
+                AtOnce(some);
                 _ = search.TakeOut(some);
             };
             row.Children.Add(apart);
@@ -510,7 +538,9 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
     }
 
     void SayWho(List<FaceInfo> faces, string name) {
-        AtOnce(faces, name);
+        faces.RemoveAll(held.Contains);
+        if (faces.Count == 0) return;
+        AtOnce(faces);
         _ = search.Name(faces, name);
     }
 
@@ -520,8 +550,9 @@ public sealed class FaceWindow : AppWindow, FaceGrid.IOwner {
     // ----- the faces' own -----
 
     FacePictures FaceGrid.IOwner.Pictures => pictures;
+    bool FaceGrid.IOwner.IsExcluded(FaceInfo face) => held.Contains(face);
     bool FaceGrid.IOwner.IsChosen(FaceInfo face) => chosen.Contains(face);
-    void FaceGrid.IOwner.Toggle(FaceInfo face) { if (!chosen.Remove(face)) chosen.Add(face); }
+    void FaceGrid.IOwner.Toggle(FaceInfo face) { if (held.Contains(face)) return; if (!chosen.Remove(face)) chosen.Add(face); }
 
     void FaceGrid.IOwner.Open(FaceInfo face) {
         var p = face.Picture;

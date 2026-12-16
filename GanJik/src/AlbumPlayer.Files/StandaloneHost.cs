@@ -25,6 +25,7 @@ public sealed class StandaloneHost : IFileWorkHost {
     public string? DataRoot { get; }
     /// <summary>Takes the place of the real Recycle Bin when set (a folder that plays it).</summary>
     public Action<string>? RecycleWith { get; set; }
+    public Func<string, string>? RecycleTo { get; set; }
 
     public IReadOnlyList<RecordsChange> Changes { get { lock (gate) return changes.ToList(); } }
     public IReadOnlyCollection<string> ChangedFolders { get { lock (gate) return changedFolders.ToList(); } }
@@ -62,11 +63,15 @@ public sealed class StandaloneHost : IFileWorkHost {
         return table.TryStore(fullPath, out place) ? place : null;
     }
 
-    public void Recycle(string path) {
-        if (RecycleWith != null) { RecycleWith(path); return; }
+    public void Recycle(string path) => SendToBin(path, null);
+    public string RecycleChecked(string path, FileStamp expected) => SendToBin(path, expected);
+    string SendToBin(string path, FileStamp? expected) {
+        if (RecycleTo != null) return RecycleTo(path);
+        if (RecycleWith != null) { RecycleWith(path); return ""; }
         // Windows wants its shell work on a thread of the single-threaded kind.
-        string where = StaWorker.Run(() => ShellCalls.Recycle(path)).GetAwaiter().GetResult();
+        string where = StaWorker.Run(() => ShellCalls.Recycle(path, expected: expected)).GetAwaiter().GetResult();
         lock (gate) recycled.Add(where);
+        return where;
     }
 
     public void RecordsChanged(RecordsChange change) { lock (gate) changes.Add(change); }

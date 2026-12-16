@@ -5,7 +5,7 @@ using SkiaSharp;
 namespace AlbumPlayer.Media;
 
 /// <summary>What reading one picture for "similar photos" gave.</summary>
-public readonly record struct SimilarRead(int Width, int Height, ulong Hash, bool HasHash, bool Flat, bool Moving, bool Failed);
+public readonly record struct SimilarRead(int Width, int Height, ulong Hash, bool HasHash, bool Flat, bool Moving, bool Failed, double? BrightnessSpread = null);
 
 /// <summary>
 /// Reads a picture small (about 128 pixels on its long side, upright) and works out its fingerprint. Runs in the
@@ -54,8 +54,8 @@ public static class SimilarReader {
         if (width <= 0 || height <= 0) { width = upright.Width; height = upright.Height; }
         var pixels = upright.GetPixelSpan();
         var gray = SimilarFiles.Gray(pixels, upright.Width, upright.Height, upright.RowBytes);
-        ulong hash = SimilarFiles.Fingerprint(gray, out bool flat);
-        return new SimilarRead(width, height, hash, true, flat, false, false);
+        ulong hash = SimilarFiles.Fingerprint(gray, out bool flat, out double spread);
+        return new SimilarRead(width, height, hash, true, flat, false, false, spread);
     }
 
     // ----- the helper's lines -----
@@ -66,7 +66,7 @@ public static class SimilarReader {
         var inv = CultureInfo.InvariantCulture;
         string hash = read.HasHash ? read.Hash.ToString("x16", inv) : read.Moving ? "-" : "x";
         return "pic " + index.ToString(inv) + " " + read.Width.ToString(inv) + " " + read.Height.ToString(inv) + " " + hash + " " +
-            (read.Flat ? "f" : "") + (read.Moving ? "m" : "") + "_";
+            (read.Flat ? "f" : "") + (read.Moving ? "m" : "") + (read.BrightnessSpread is { } sd ? ":" + sd.ToString("R", inv) : "") + "_";
     }
 
     /// <summary>A line the helper wrote, read back; null when it is not a whole picture line.</summary>
@@ -79,8 +79,15 @@ public static class SimilarReader {
         int.TryParse(p[3], NumberStyles.Integer, inv, out int h);
         ulong hash = 0;
         bool ok = p[4].Length == 16 && ulong.TryParse(p[4], NumberStyles.HexNumber, inv, out hash);
-        string flags = p[5];
-        return (index, new SimilarRead(w, h, hash, ok, flags.Contains('f'), flags.Contains('m'), !ok && p[4] == "x"));
+        string flags = p[5][..^1];
+        double? spread = null;
+        int separator = flags.IndexOf(':');
+        if (separator >= 0) {
+            if (!double.TryParse(flags.AsSpan(separator + 1), NumberStyles.Float, inv, out double sd) || !double.IsFinite(sd) || sd is < 0 or > 255) return null;
+            spread = sd;
+            flags = flags[..separator];
+        }
+        return (index, new SimilarRead(w, h, hash, ok, flags.Contains('f'), flags.Contains('m'), !ok && p[4] == "x", spread));
     }
 
     /// <summary>

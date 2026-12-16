@@ -34,6 +34,7 @@ public sealed partial class OptionsWindow {
 
     Control PhotoAiEditSectionCard(Page on) {
         var root = new StackPanel { Spacing = 10, Tag = AppSettings.ImgEditProvider.Key };
+        root.Children.Add(AiHelp.Guide(() => AiHelp.Topic.Edit));
         GpuAdviceInfo gpuInfo = new(GpuTier.Unknown, "");
 
         // ── 1. Readiness Summary Card (1-line status bar at the very top) ──

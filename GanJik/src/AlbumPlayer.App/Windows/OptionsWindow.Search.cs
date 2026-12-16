@@ -28,7 +28,9 @@ public sealed partial class OptionsWindow {
     /// <summary>A viewer key's row of [Change shortcuts], found.</summary>
     sealed record KeyFound(CommandDef Command);
 
-    readonly TextBox find = new() { Classes = { "plain" }, FontSize = 13, MinHeight = 30, Margin = new Thickness(12, 12, 12, 0) };
+    readonly TextBox find = new() { Classes = { "plain" }, FontSize = 13.5, MinHeight = 36, Margin = new Thickness(12, 12, 12, 0) };
+    static readonly LocalText SearchBack = new("‹  검색 결과로", "‹  Back to search results");
+    (string Query, double Offset, string? From, double FromOffset)? returnSearch;
     TextPresenter? findPresenter;
     readonly DispatcherTimer findTimer = new() { Interval = TimeSpan.FromMilliseconds(90) };
     // The letters looked for last, and what shows them (null: no search shows).
@@ -123,9 +125,32 @@ public sealed partial class OptionsWindow {
             marking = f;
             try { make(); } finally { marking = null; }
         });
+        on.Cards.Children.Add(Words(T("검색 결과", "Search results"), 20, bold: true));
         Section? group = null;
         for (int i = 0; i < found.Count; i++) {
             var (section, item) = found[i];
+            if (item is Setting match) {
+                group = null;
+                Make(() => {
+                    var card = DrawSetting(match, on);
+                    var link = Press(DisplayPath(section) + "  ›", () => {
+                        var saved = (FindWords(), scroller.Offset.Y, findFromId, findOffset);
+                        Go(section.Id, match.Id);
+                        returnSearch = saved;
+                        ((Button)backBar.Child!).Content = SearchBack.Now;
+                        backBar.IsVisible = true;
+                        if (FindCard(page.Cards, match.Id) is { } target) ScrollToCard(target);
+                    });
+                    link.Classes.Remove("plain");
+                    link.Classes.Add("flat");
+                    link.HorizontalAlignment = Avalonia.Layout.HorizontalAlignment.Left;
+                    link.Padding = new Thickness(0, 3, 4, 6);
+                    link.FontSize = 13;
+                    ((StackPanel)card.Child!).Children.Insert(0, link);
+                    on.Cards.Children.Add(card);
+                });
+                continue;
+            }
             if (!ReferenceEquals(section, group)) {
                 group = section;
                 bool first = i == 0;
@@ -140,7 +165,7 @@ public sealed partial class OptionsWindow {
                 continue;
             }
             Make(() => on.Cards.Children.Add(item switch {
-                Card card => Draw(card),
+                Card card => Draw(card, on),
                 Part part => part.Make(on),
                 _ => DrawSetting((Setting)item, on),
             }));
@@ -164,7 +189,7 @@ public sealed partial class OptionsWindow {
     static TextBlock ChapterLine(string name, bool first) {
         var line = Words("", 13, subtle: true, bold: true);
         Put(line, TextRules.KeepWords(name), marking);
-        line.Margin = new Thickness(2, first ? 0 : 10, 0, 8);
+        line.Margin = new Thickness(2, first ? 8 : 10, 0, 8);
         return line;
     }
 
@@ -176,7 +201,7 @@ public sealed partial class OptionsWindow {
         foreach (var section in LeafSections()) {
             if (section.Id is "all" or "news") continue;
             var mine = new List<object>();
-            bool sectionMatches = f.In(DisplayPath(section));
+            bool sectionMatches = f.In(DisplayPath(section)) || f.In(TreeLabel(section));
             void Take(object item) { if (!mine.Contains(item)) mine.Add(item); }
             void TakeSetting(Setting setting, bool forceMatch) {
                 if (!forceMatch && !Has(WordsOf(setting))) return;
@@ -197,13 +222,14 @@ public sealed partial class OptionsWindow {
             Scan(section.Items, sectionMatches);
             if (section.Id == "advanced") {
                 var intro = KeysIntro();
-                if (Has(WordsOf(intro))) Take(intro);
+                if (sectionMatches || Has(WordsOf(intro))) Take(intro);
                 foreach (var command in Commands.Viewer)
-                    if (SkipSlots.Exists(command, AppState.Settings) && Has(KeyWords(command, map))) Take(new KeyFound(command));
+                    if (SkipSlots.Exists(command, AppState.Settings) && (sectionMatches || Has(KeyWords(command, map)))) Take(new KeyFound(command));
             }
             foreach (object item in mine) found.Add((section, item));
         }
-        return found;
+        // Place directly matching controls above explanations mentioning them.
+        return found.OrderByDescending(pair => pair.Item2 is Setting s && (s.Shown == null || s.Shown()) && f.In(s.Title)).ToList();
     }
 
     static IEnumerable<string> WordsOf(Card card) =>
@@ -250,7 +276,7 @@ public sealed partial class OptionsWindow {
     Border KeysFound(List<CommandDef> keys, Page on) {
         var box = Box(true);
         box.Tag = KeysCard;
-        var rows = new StackPanel { Children = { SetHere(), Heading(T("뷰어창 키", "Viewer keys")) } };
+        var rows = new StackPanel { Children = { Heading(T("뷰어창 키", "Viewer keys")) } };
         for (int i = 0; i < keys.Count; i++) rows.Children.Add(KeyRow(keys[i], on, last: i == keys.Count - 1));
         rows.Children.Add(SavedLine(KeysCard, on));
         box.Child = rows;

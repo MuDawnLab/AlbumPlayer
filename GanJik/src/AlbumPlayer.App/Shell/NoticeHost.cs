@@ -12,13 +12,8 @@ using AlbumPlayer.Core;
 namespace AlbumPlayer.App.Shell;
 
 /// <summary>
-/// The notice cards of a window: rounded, softly shadowed, with an icon, a bold line, an optional explanation and optional
-/// buttons, in the bottom right corner. A new card comes over the ones that are up, in the same corner, and each goes by its own
-/// clock, as in the old app (UpscaleToast): 2 s without a button, up to 6 s with one; the clock waits while the mouse is on the
-/// card. A card with a button does not go while a passing card without one is over it: its clock waits until it can be seen.
-/// A "working on it" card goes out of sight like the others and its work goes on. A card opens something only through its buttons.
-/// Every card has a ✕ in its top right corner, as in the old app: it closes the card and touches nothing else (the
-/// work a "working on it" card speaks of goes on).
+/// Only the newest notice is shown. Paused actions are available again when the front notice closes.
+/// The user can dismiss a notice without stopping the work it describes.
 /// While a large view is up, notices are said there as one see-through line instead (<see cref="Redirect"/>). The cards are part
 /// of their window: they cover no large view and take no keys.
 /// </summary>
@@ -73,8 +68,11 @@ public sealed class NoticeHost : Panel {
             return id;
         }
         var card = last = new NoticeCard(this, notice, id);
-        // No wider card of before shows beside it.
-        foreach (var under in cards) card.MinWidth = Math.Max(card.MinWidth, Math.Min(card.MaxWidth, under.Bounds.Width));
+        // Keep earlier actions reachable without showing fragments under the new card.
+        foreach (var previous in Children.OfType<NoticeCard>()) {
+            previous.IsVisible = false;
+            previous.Pointed = false;
+        }
         cards.Add(card);
         Children.Add(card);
         Layouts.Renew(card);
@@ -119,9 +117,8 @@ public sealed class NoticeHost : Panel {
         if (asking && !now) foreach (var card in cards) { card.Stop(); card.SecondsLeft = card.SecondsWhole; }
         asking = now;
         for (int i = 0; i < cards.Count; i++) {
-            bool passing = false;
-            for (int over = i + 1; over < cards.Count; over++) passing |= cards[over].Notice.Actions.Count == 0;
-            bool waits = asking || cards[i].SecondsWhole <= 0 || cards[i].Pointed || cards[i].Notice.Actions.Count > 0 && passing;
+            bool waits = asking || cards[i].SecondsWhole <= 0 || cards[i].Pointed ||
+                cards[i].Notice.Actions.Count > 0 && i != cards.Count - 1;
             if (waits) cards[i].Stop(); else cards[i].GoOn();
         }
     }
@@ -130,6 +127,10 @@ public sealed class NoticeHost : Panel {
     public void Close(long id) {
         if (cards.Find(c => c.Id == id) is not { } card) return;
         cards.Remove(card);
+        if (cards.Count > 0) {
+            card.IsVisible = false;
+            cards[^1].IsVisible = true;
+        }
         card.Leave();
         Showing = cards.Count > 0 ? cards[^1].Notice : null;
         Clocks();

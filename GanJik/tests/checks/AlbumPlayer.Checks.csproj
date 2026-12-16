@@ -17,6 +17,12 @@
     <ValidateExecutableReferencesMatchSelfContained>false</ValidateExecutableReferencesMatchSelfContained>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The separate picture reader resolves the decoder beside its own executable. -->
+    <None Include="..\..\.ffmpeg\bin\ffmpeg.exe;..\..\.ffmpeg\bin\ffprobe.exe;..\..\.ffmpeg\bin\*.dll"
+          Link="tools\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\.ffmpeg\bin\ffmpeg.exe') And Exists('..\..\.ffmpeg\bin\ffprobe.exe')" />
+    <None Include="..\..\.jpeg\turbojpeg.dll" Link="turbojpeg.dll" CopyToOutputDirectory="PreserveNewest"
+          Condition="Exists('..\..\.jpeg\turbojpeg.dll')" />
     <ProjectReference Include="..\..\src\AlbumPlayer.App\AlbumPlayer.App.csproj" />
     <PackageReference Include="Avalonia" />
     <PackageReference Include="SkiaSharp" />

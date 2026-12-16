@@ -8,7 +8,7 @@ public static class ViewerTexts {
     public static readonly LocalText AlbumButton = new("앨범", "Album");
     public static readonly LocalText AlbumOpen = new("앨범 열기", "Open the album");
     public static readonly LocalText TipAlbum = new("이 파일이 있는 폴더를 앨범으로 열어요", "Opens this file's folder as an album");
-    public static readonly LocalText AreaDone = new("✓ 다 그렸어요", "✓ Done drawing");
+    public static readonly LocalText AreaDone = new("✓ 선택 완료", "✓ Done drawing");
     public static readonly LocalText AreaFree = new("자유", "Free");
     public static readonly LocalText AreaFreeTip = new("비율을 고정하지 않고 아무 모양으로나 그려요", "Draws any shape, without keeping one");
     public static readonly LocalText AreaMoreTip = new("썸네일 만들기를 열어요", "Opens the thumbnail settings");
@@ -17,15 +17,11 @@ public static class ViewerTexts {
     public static readonly LocalText TipVolume = new("볼륨 (↑ ↓)", "Volume (↑ ↓)");
     public static readonly LocalText TipPrevious = new("이전 파일", "Previous file");
     public static readonly LocalText TipNext = new("다음 파일", "Next file");
-    public static readonly LocalText TipControls = new("조작 창 (오른쪽 클릭)", "Controls (right-click)");
-    public static readonly LocalText TipWorkChip = new("클릭하면 작업 대기열을 열어요 (일시정지 · 취소)", "Click to open the work queue (pause · cancel)");
+    public static readonly LocalText TipControls = new("메뉴 (오른쪽 클릭)", "Menu (right-click)");
     // (The key it has now is put after it:, 13.)
     public static readonly LocalText TipClose = new("닫기", "Close");
     public static readonly LocalText TipMinimize = new("최소화", "Minimize");
     public static readonly LocalText TipWindowed = new("창 모드로 (F11)", "Back to a window (F11)");
-    public static readonly LocalText SeekTip = new(
-        "재생바의 두 곳을 오른쪽 클릭하면 그 사이가 반복돼요. Shift+오른쪽 클릭이면 지워져요.",
-        "Right-click two places on the bar: the part between them repeats. Shift + right-click clears it.");
 
     // ----- corner notes -----
     public static readonly LocalText Loading = new("여는 중…", "Opening…");
@@ -88,7 +84,7 @@ public static class ViewerTexts {
     public static readonly LocalText SpotWholeTip = new("사진 전체 보정으로 돌아가요. 고친 부분은 그대로 남아요.", "Back to adjusting the whole picture. The parts you adjusted stay.");
     public static readonly LocalText SpotOnlyTip = new("화면에서 한 부분을 끌어서 고르고 그곳만 보정해요. 영상에서는 그린 자리에 그대로 있고, 움직이는 것을 따라가지는 않아요.",
         "Drag over a part of the picture and adjust only that part. In a video it stays where it was drawn and does not follow what moves.");
-    public static readonly LocalText SpotBox = new("네모", "Box");
+    public static readonly LocalText SpotBox = new("사각형", "Box");
     public static readonly LocalText SpotEllipse = new("동그라미", "Ellipse");
     public static readonly LocalText SpotSays = new("화면에서 끌어서 고칠 곳을 골라요. 고른 곳만 아래 숫자대로 바뀌고, 다시 고치려면 그곳을 눌러요.",
         "Drag over the picture to pick a part. Only that part changes with the numbers below; click a part to change it again.");
@@ -175,9 +171,9 @@ public static class ViewerTexts {
     public static readonly LocalText Saving = new("jpg 저장 중…", "Saving the JPG…");
     public static readonly LocalText CouldNotSave = new("이 장면을 저장하지 못했어요", "This scene could not be saved");
     public static readonly LocalText SavedElsewhere = new("그 폴더에 쓸 수 없어서 여기에 저장했어요 · {0}", "That folder can't be written to, so it was saved here · {0}");
-    public static readonly LocalText AreaCleared = new("네모를 지웠어요 · 되돌리기 Ctrl+Z", "Box cleared · Undo Ctrl+Z");
-    public static readonly LocalText AreaBack = new("네모를 되돌렸어요", "Box put back");
-    public static readonly LocalText AreaHint = new("끌어서 그리기 · 안쪽을 끌면 옮기기 · 모서리나 변을 끌면 크기", "Drag to draw · drag inside to move · drag a corner or a side to resize");
+    public static readonly LocalText AreaCleared = new("선택을 해제했어요 · 되돌리기 Ctrl+Z", "Box cleared · Undo Ctrl+Z");
+    public static readonly LocalText AreaBack = new("선택을 되돌렸어요", "Box put back");
+    public static readonly LocalText AreaHint = new("모서리나 변을 끌어 남길 부분을 정하세요.", "Drag a corner or edge to adjust the crop.");
     public static readonly LocalText GifJob = new("‘{0}’ 움짤 만들기", "Making a GIF of ‘{0}’");
     public static readonly LocalText MovingOpen = new("움짤 만들기", "Make a GIF");
     public static readonly LocalText MovingOpenTip = new("구간, 속도, 크기, 화질, 글자를 보면서 정해요", "Set the part, speed, size, quality and text while seeing it");
@@ -274,9 +270,8 @@ public static class ViewerTexts {
         "이미 렉 줄이기 설정이 다 켜져 있어요. 더 가볍게 보려면 아래에서 직접 조절하거나 모니터 크기 사본을 써 보세요.",
         "All recommended lag-reducing settings are already on. To make playback even lighter, adjust settings below or use a monitor-sized playback copy.");
     public static readonly LocalText LagFixOpenOptions = new("직접 설정 보러 가기", "Open lag settings");
-    public static readonly LocalText LagFixOpenAi = new("AI로 원인 자세히 보기", "Inspect cause with AI");
     public static readonly LocalText LagFixHideHint = new("버벅일 때 작은 창 띄우지 않기", "Don't show the small window when it stutters");
-    public static readonly LocalText LagFixTabHint = new("영상을 오른쪽 클릭해 [렉 줄이기]를 누르면 한 번에 설정을 바꿀 수 있어요.", "Right-click the video and press [Reduce lag] to change the settings in one go.");
+    public static readonly LocalText LagFixTabHint = new("영상을 오른쪽 클릭해 [더 보기] › [재생 문제 및 의견 보내기] › [렉 줄이기]를 누르면 한 번에 설정을 바꿀 수 있어요.", "Right-click the video and choose [More] › [Playback help and feedback] › [Reduce lag] to change the settings in one go.");
     public static readonly LocalText LagFixControlsBtn = new("렉 줄이기 설정 열기", "Open lag settings");
     public static readonly LocalText LagChangeLightDrawing = new("4K 렉 줄이기 켜기", "Turn on 4K lag reduction");
     public static readonly LocalText LagChangeDrawSize = new("4K 그릴 크기 ‘알아서’", "4K draw size ‘Automatically’");
@@ -305,22 +300,22 @@ public static class ViewerTexts {
     public static readonly LocalText RowScene = new("장면 이동", "Move by scene");
     public static readonly LocalText PreviousScene = new("이전 장면", "Previous scene");
     public static readonly LocalText NextScene = new("다음 장면", "Next scene");
-    public static readonly LocalText RowPart = new("움짤 구간", "GIF part");
+    public static readonly LocalText RowPart = new("구간", "Selection");
     public static readonly LocalText Start = new("시작", "Start");
     public static readonly LocalText End = new("끝", "End");
-    public static readonly LocalText ClearPart = new("구간 지우기", "Clear the part");
+    public static readonly LocalText ClearPart = new("선택 해제", "Clear selection");
     public static readonly LocalText RepeatPart = new("구간 반복", "Repeat the part");
     public static readonly LocalText SaveGif = new("움짤 새로 저장", "Save as new GIF");
     public static readonly LocalText PartKeyTip = new("구간을 키 하나로: 여기서 시작, 다음은 끝(바로 반복), 그다음은 지우기.", "One key for the part: start here, then the end (it repeats), then clear.");
-    public static readonly LocalText RowArea = new("자를 곳", "Where to cut");
+    public static readonly LocalText RowArea = new("가장자리 자르기", "Crop edges");
     // Plain text labels for crop controls.
     public static readonly LocalText AreaNumbers = new("비율·숫자", "Shape and numbers");
-    public static readonly LocalText AreaStart = new("네모 그리기", "Draw a box");
-    public static readonly LocalText AreaEdit = new("네모 고치기", "Edit the box");
-    public static readonly LocalText AreaStop = new("다 그렸어요", "Done drawing");
-    public static readonly LocalText AreaLarge = new("네모만 크게", "Only the box, large");
+    public static readonly LocalText AreaStart = new("남길 부분 선택", "Draw a box");
+    public static readonly LocalText AreaEdit = new("남길 부분 조정", "Edit the box");
+    public static readonly LocalText AreaStop = new("선택 완료", "Done drawing");
+    public static readonly LocalText AreaLarge = new("선택한 부분만 크게", "Only the box, large");
     public static readonly LocalText AreaSmall = new("원래 보기", "Back to the usual view");
-    public static readonly LocalText ClearArea = new("네모 지우기", "Clear the box");
+    public static readonly LocalText ClearArea = new("선택 해제", "Clear selection");
     public static readonly LocalText RowSkip = new("건너뛰기", "Skip");
     public static readonly LocalText RowSpeed = new("재생 속도", "Playback speed");
     public static readonly LocalText Reset = new("원래대로", "Reset");
@@ -392,7 +387,7 @@ public static class ViewerTexts {
     public static readonly LocalText Info = new("정보", "Info");
     public static readonly LocalText FileLocation = new("위치", "Location");
     public static readonly LocalText FileLocationTip = new("파일 위치 열기", "Open file location");
-    public static readonly LocalText FolderDown = new("앨범창 ▁", "Album window ▁");
+    public static readonly LocalText FolderDown = new("앨범창 최소화", "Minimize the album window");
     public static readonly LocalText FolderDownTip = new("앨범창을 최소화해요. 내려가 있는 동안 메모리를 돌려줘요.", "Minimizes the album window. It gives its memory back while it is down.");
     public static readonly LocalText OnTop = new("항상 위", "On top");
     public static readonly LocalText OnTopNow = new("항상 위 ✓", "On top ✓");
@@ -401,7 +396,7 @@ public static class ViewerTexts {
 
     // ----- the adjust panel -----
     public static readonly LocalText AdjustTitle = new("보정", "Adjust");
-    public static readonly LocalText BackToMenu = new("← 조작 창", "← Controls");
+    public static readonly LocalText BackToMenu = new("← 메뉴", "← Menu");
     // Prefixed button label so the current brightness style is self-explanatory.
     public static readonly LocalText StyleButton = new("밝기 종류 : {0}", "Brightness type : {0}");
     // Beside a style in the list of types (180, 200 &).
@@ -450,8 +445,8 @@ public static class ViewerTexts {
     public static readonly LocalText SubtitleNoMatch = new("찾는 말이 든 자막 줄이 없어요.", "No subtitle line contains what you searched for.");
     public static readonly LocalText SubtitleNoFile = new("이 영상과 이름이 같은 자막 파일이 없어요. 위의 [자막 파일 열기…]로 골라 주세요.", "There is no subtitle file with the same name as this video. Choose one with [Open subtitle file…] above.");
     // Guidance shown when the subtitle list is empty.
-    public static readonly LocalText SubtitleOwn = new("이 영상의 자막은 영상 파일 안에 들어 있어요. 화면에는 그대로 나와요. 여기에는 따로 있는 자막 파일의 줄만 보여 줄 수 있어요. 자막 파일이 있으면 [자막 파일 열기…]를 눌러 주세요.",
-        "This video's subtitles are inside the video file. They show on screen as they are. Only the lines of a separate subtitle file can be shown here. If you have a subtitle file, click [Open subtitle file…].");
+    public static readonly LocalText SubtitleOwn = new("영상 안에 글자 자막이 있으면 [영상 안의 자막 꺼내기]로 읽을 수 있습니다. [저장]을 누르면 영상 옆에 SRT 파일이 생깁니다. 영상 파일은 바뀌지 않습니다.",
+        "Choose [Extract embedded subtitles] to read a text track. [Save] creates an SRT beside the video and leaves the video unchanged.");
     public static readonly LocalText NotSavedYet = new("아직 저장 안 함", "Not saved yet");
     public static readonly LocalText SubtitleMoved = new("{0:+0.000;-0.000}초 옮김", "Moved {0:+0.000;-0.000} s");
     public static readonly LocalText Apply = new("적용", "Apply");

@@ -15,7 +15,10 @@ public static class TestMedia {
         throw new InvalidOperationException("The App folder was not found above " + AppContext.BaseDirectory);
     }
 
-    public static string Folder => Path.Combine(Root(), "out", "test-media");
+    // An isolated run must not pick up a previous run's frames or generated media with the same name.
+    public static string Folder => Environment.GetEnvironmentVariable("GANJIK_TEMP_MEDIA") == "1"
+        ? Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "test-media")
+        : Path.Combine(Root(), "out", "test-media");
 
     /// <summary>
     /// The folder of sample videos and photos kept on this PC for checks that need real files (not in the repository).
@@ -54,7 +57,8 @@ public static class TestMedia {
     /// (a track of silence: the speaker is opened and fed as for any sound, and nobody hears a check run).
     /// Returns null when FFmpeg is not there or could not make it.
     /// </summary>
-    public static string? Video(string name, int width, int height, double fps, double seconds, bool sound = true, string extraFilter = "", string codec = "h264_mf") {
+    public static string? Video(string name, int width, int height, double fps, double seconds, bool sound = true, string extraFilter = "",
+        string codec = "h264_mf", bool defaultKeyInterval = false, int timeoutMs = 180000) {
         string path = Path.Combine(Folder, name);
         if (File.Exists(path) && new FileInfo(path).Length > 1000) return path;
         string? ffmpeg = Ffmpeg();
@@ -65,11 +69,12 @@ public static class TestMedia {
         int font = Math.Max(24, height / 9);
         string picture = $"testsrc2=size={width}x{height}:rate={rate}:duration={length},drawtext=text='%{{n}}':fontcolor=white:fontsize={font}:box=1:boxcolor=black@0.7:x=(w-tw)/2:y=h/8,format=yuv420p{extraFilter}";
         string audio = sound ? $" -f lavfi -i anullsrc=r=48000:cl=mono:d={length}" : "";
-        string encode = codec == "h264_mf" ? "-c:v h264_mf -rate_control quality -quality 70 -g " + Math.Max(1, (int)Math.Round(fps)) : "-c:v " + codec;
+        string encode = codec == "h264_mf" ? "-c:v h264_mf -rate_control quality -quality 70" : "-c:v " + codec;
+        if (codec == "h264_mf" && !defaultKeyInterval) encode += " -g " + Math.Max(1, (int)Math.Round(fps));
         string temp = path + ".tmp" + Path.GetExtension(path);
         string arguments = $"-hide_banner -loglevel error -y -f lavfi -i {AlbumPlayer.Media.Ffmpeg.Quote(picture)}{audio} {encode}{(sound ? " -c:a aac -b:a 96k" : " -an")} -movflags +faststart {AlbumPlayer.Media.Ffmpeg.Quote(temp)}";
         try {
-            var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(ffmpeg, arguments, 180000);
+            var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(ffmpeg, arguments, timeoutMs);
             if (exit != 0 || !File.Exists(temp)) { Harness.Say("      (could not make " + name + ": " + errors.Trim().Split('\n').LastOrDefault() + ")"); return null; }
             File.Move(temp, path, true);
             return path;

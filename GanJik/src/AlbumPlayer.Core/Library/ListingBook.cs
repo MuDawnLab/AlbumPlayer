@@ -73,17 +73,19 @@ public sealed class ListingBook {
     /// <summary>The lists of a folder and of every folder under it that is known, the folder itself first, then in
     /// the order of their paths. Folders the lists themselves name as hidden, system or links are left out below
     /// the root (the old app's rule for gathering).</summary>
-    public List<FolderListing> Tree(string root, bool skipHiddenAndLinks = true) {
+    public List<FolderListing> Tree(string root, bool skipHiddenAndLinks = true, CancellationToken stop = default) {
         string start = PathText.TrimEnd(root);
         var found = new List<FolderListing>();
         var pending = new Stack<string>();
         pending.Push(start);
         while (pending.Count > 0) {
+            stop.ThrowIfCancellationRequested();
             string path = pending.Pop();
             if (!lists.TryGetValue(path, out var listing)) continue;
             found.Add(listing);
             // Pushed in reverse so they come off in name order.
             for (int i = listing.Folders.Count - 1; i >= 0; i--) {
+                stop.ThrowIfCancellationRequested();
                 var folder = listing.Folders[i];
                 if (skipHiddenAndLinks && (folder.Hidden || folder.System || folder.Link)) continue;
                 pending.Push(PathText.Join(path, folder.Name));
@@ -111,7 +113,7 @@ public sealed class ListingBook {
             };
         }
         return changed == null ? fresh : new FolderListing {
-            Path = fresh.Path, Files = changed, Folders = fresh.Folders, Subtitles = fresh.Subtitles,
+            Path = fresh.Path, Files = changed, Folders = fresh.Folders, Subtitles = fresh.Subtitles, SubtitleCreated = fresh.SubtitleCreated,
             CaseSensitive = fresh.CaseSensitive, Remembered = fresh.Remembered, ReadUtc = fresh.ReadUtc,
         };
     }
@@ -133,7 +135,8 @@ public sealed class ListingBook {
             if (x.Hidden != y.Hidden || x.System != y.System || x.Link != y.Link || !string.Equals(x.Name, y.Name, StringComparison.Ordinal)) return false;
         }
         for (int i = 0; i < a.Subtitles.Count; i++)
-            if (!string.Equals(a.Subtitles[i], b.Subtitles[i], StringComparison.Ordinal)) return false;
+            if (!string.Equals(a.Subtitles[i], b.Subtitles[i], StringComparison.Ordinal) ||
+                a.SubtitleCreated?.GetValueOrDefault(a.Subtitles[i]) != b.SubtitleCreated?.GetValueOrDefault(b.Subtitles[i])) return false;
         return true;
     }
 
@@ -167,7 +170,7 @@ public sealed class ListingBook {
             files[i] = file with { Width = width, Height = height, TileSaved = saved };
         }
         return files == null ? null : new FolderListing {
-            Path = listing.Path, Files = files, Folders = listing.Folders, Subtitles = listing.Subtitles,
+            Path = listing.Path, Files = files, Folders = listing.Folders, Subtitles = listing.Subtitles, SubtitleCreated = listing.SubtitleCreated,
             CaseSensitive = listing.CaseSensitive, Remembered = listing.Remembered, ReadUtc = listing.ReadUtc,
         };
     }
@@ -186,7 +189,7 @@ public sealed class ListingBook {
             var files = listing.Files.ToArray();
             files[i] = file with { Width = width, Height = height, TileSaved = tileSaved };
             return new FolderListing {
-                Path = listing.Path, Files = files, Folders = listing.Folders, Subtitles = listing.Subtitles,
+                Path = listing.Path, Files = files, Folders = listing.Folders, Subtitles = listing.Subtitles, SubtitleCreated = listing.SubtitleCreated,
                 CaseSensitive = listing.CaseSensitive, Remembered = listing.Remembered, ReadUtc = listing.ReadUtc,
             };
         }

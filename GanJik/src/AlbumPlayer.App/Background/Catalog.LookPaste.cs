@@ -256,8 +256,10 @@ public sealed partial class Catalog {
                     else if (c.Revision < p.After.Revision) m = m.WithCover(p.After with { Hidden = c.Hidden, Rank = c.Rank, TrashedUtc = c.TrashedUtc });
                 return m;
             });
-            foreach (var p in kept)
+            foreach (var p in kept) {
+                UpdateExport(p.After);
                 if (CanChangeClip(p.After)) _ = QueueClip(p.After, ClipSecondsFor(p.Before), null);
+            }
             // (Nothing changed: the paste before stays the one that can be taken back.)
             if (kept.Count > 0) Remember(new PasteEntry(kept, from));
             return (kept.Count, failed, meanwhile);
@@ -355,8 +357,10 @@ public sealed partial class Catalog {
                     else if (c.Revision < to.Revision) m = m.WithCover(to with { Hidden = c.Hidden, Rank = c.Rank, TrashedUtc = c.TrashedUtc });
                 return m;
             });
-            foreach (var to in written)
+            foreach (var to in written) {
+                UpdateExport(to);
                 if (!to.HasClip && CanChangeClip(to)) _ = QueueClip(to, ClipSecondsFor(to), null);
+            }
             // Neither the paste nor what was before it is named by a record any more.
             LetGo(back.Where(b => ids.Contains(b.To.Id)).SelectMany(b => new[] { (b.Pasted.Before.Id, b.Pasted.Before.Revision), (b.Pasted.After.Id, b.Pasted.After.Revision) }));
             return new LookUndoReport(written.Count, kept + back.Count - written.Count);

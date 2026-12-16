@@ -51,7 +51,7 @@ public sealed class AdjustPanel : ToolWindow {
     // As in the old app: it fades once a value has kept changing for 0.15 s, and is solid again 0.5 s after the last change.
     readonly DispatcherTimer solid = new() { Interval = TimeSpan.FromMilliseconds(500) };
     long changingSince, changedLast;
-    bool faded, moved, following, hintFits = true;
+    bool faded, following, hintFits = true;
 
     public AdjustPanel(ViewerWindow viewer) : base(viewer) {
         Title = ViewerTexts.AdjustTitle.Now;
@@ -59,29 +59,7 @@ public sealed class AdjustPanel : ToolWindow {
         MostOfWorkArea = 0.5;
         rows = new StackPanel { Width = PanelWidth - 26, Spacing = 2 };
 
-        // The head: drag it to move the panel; then back to the controls window, and close.
-        var head = new DockPanel { LastChildFill = true, Margin = new Thickness(0, 0, 0, 4) };
-        var close = Small("✕", Close);
-        Button? backButton = null;
-        var back = Small(ViewerTexts.BackToMenu.Now, () => {
-            var place = Position;
-            var pointer = backButton is { } b ? b.PointToScreen(new Point(b.Bounds.Width / 2, b.Bounds.Height / 2)) : place;
-            Close();
-            Viewer.ShowControlsAt(place, pointer);
-        });
-        backButton = back;
-        DockPanel.SetDock(close, Dock.Right);
-        DockPanel.SetDock(back, Dock.Right);
-        back.Margin = new Thickness(0, 0, 4, 0);
-        head.Children.Add(close);
-        head.Children.Add(back);
-        var grip = new Border {
-            Background = Brushes.Transparent, Cursor = new Cursor(StandardCursorType.SizeAll),
-            Child = new TextBlock { Text = "⠿  " + ViewerTexts.AdjustTitle.Now, FontWeight = FontWeight.SemiBold, FontSize = 13, VerticalAlignment = VerticalAlignment.Center },
-        };
-        grip.PointerPressed += (_, e) => { if (e.GetCurrentPoint(this).Properties.IsLeftButtonPressed) { moved = true; BeginMoveDrag(e); } };
-        head.Children.Add(grip);
-        rows.Children.Add(head);
+        AddBackCommand(RememberPlace);
 
         spotBar = new Making.SpotBar(on => Viewer.Engine?.SetSpotMode(on), shape => Viewer.Engine?.SetSpotShape(shape), feather => { Viewer.Engine?.SetSpotFeather(feather); Changing(); },
             () => Viewer.Engine?.DeleteSpot(), () => Viewer.Engine?.UndoSpots(), LetGoOfKeys, deleteKey: () => KeyNames.Of(AppState.Settings.ViewerKeys(), "recycle")) { Margin = new Thickness(0, 0, 0, 2) };
@@ -110,13 +88,13 @@ public sealed class AdjustPanel : ToolWindow {
         ToolTip.SetTip(auto, TextRules.KeepWords(ViewerTexts.AutoTip.Now));
         reset = Small("", () => Viewer.Run("brightnessReset"));
         reset.Content = resetWords;
-        rows.Children.Add(new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 6, 0, 0), Children = { auto, reset } });
+        rows.Children.Add(new WrapPanel { Orientation = Orientation.Horizontal, ItemSpacing = 4, LineSpacing = 4, Margin = new Thickness(0, 6, 0, 0), Children = { auto, reset } });
         Inside = rows;
         Keys();
         AppState.Follow(this, () => { if (IsVisible) { Keys(); Refresh(Viewer.Status); } });
 
         solid.Tick += (_, _) => { solid.Stop(); Fade(false); };
-        PositionChanged += (_, _) => { if (following) return; NoteApart(); if (moved) RememberPlace(); };
+        PositionChanged += (_, _) => { if (!following && WindowState == WindowState.Normal) NoteApart(); };
         // The panel goes with the large view (the old app's PlaceAdjustPanel on LocationChanged, SizeChanged and StateChanged).
         void Moved(object? sender, EventArgs e) => FollowSoon();
         void Changed(object? sender, AvaloniaPropertyChangedEventArgs e) { if (e.Property == ClientSizeProperty) FollowSoon(); }

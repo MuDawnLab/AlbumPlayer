@@ -24,6 +24,7 @@ public enum BackupRestoreTab { Backup, Restore }
 /// </summary>
 public sealed class BackupRestoreWindow : AppWindow {
     static BackupRestoreWindow? open;
+    internal static BackupRestoreWindow? OpenForChecks => open;
     static readonly Color SuccessGreen = Color.FromRgb(0x3D, 0xD6, 0x8C);
 
     /// <summary>Raised on the UI thread when backup/restore state changes (merge applied, full restore staged or cancelled).</summary>
@@ -744,21 +745,24 @@ public sealed class BackupRestoreWindow : AppWindow {
             row.Children.Add(sizeBlock);
         }
 
+        var description = new StackPanel {
+            Spacing = 2,
+            Children = {
+                Words(title, 13.5, bold: true),
+                Words(hint, 12, subtle: true),
+            },
+        };
         var check = new CheckBox {
             Classes = { "quiet" },
             IsChecked = isChecked,
             IsEnabled = enabled,
             VerticalAlignment = VerticalAlignment.Top,
-            Content = new StackPanel {
-                Spacing = 2,
-                Children = {
-                    Words(title, 13.5, bold: true),
-                    Words(hint, 12, subtle: true),
-                },
-            },
+            Content = onToggle != null ? description : null,
         };
         if (onToggle != null) check.IsCheckedChanged += (_, _) => onToggle(check.IsChecked == true);
+        else DockPanel.SetDock(check, Dock.Left);
         row.Children.Add(check);
+        if (onToggle == null) row.Children.Add(description);
         return row;
     }
 

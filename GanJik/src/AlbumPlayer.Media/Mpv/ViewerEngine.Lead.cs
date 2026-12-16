@@ -50,10 +50,10 @@ public sealed partial class ViewerEngine {
     /// <summary>The small picture to read after the one under the pointer: where the pointer is going, one scene step at a time. Null
     /// while it rests, turns back, or would be the same place.</summary>
     double? LeadPreview() {
-        if (previewMs is not { } now || drag == Drag.Seek || !LeadOn) return null;
+        if (previewMs is not { } now || drag == Drag.Seek || !LeadOn || RestFor4K) return null;
         if (barLead.Ahead(Now, LeadMs(picture: true)) is not { } ahead) return null;
         double step = Math.Max(30, host.Settings().Get(AppSettings.SceneStep));
-        double target = Math.Floor(Math.Clamp(ahead, 0, Math.Max(0, durationMs - 1)) / step) * step;
+        double target = PreviewPick.SnapToPixel(ahead, layout.Track.Left, layout.Track.Width, durationMs, step);
         return target == now ? null : target;
     }
 

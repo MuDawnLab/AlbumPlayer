@@ -23,7 +23,7 @@ namespace AlbumPlayer.Checks;
 /// Windows stay hidden and no sound is made. Nothing is written into that folder: records, covers and new files
 /// go to folders of the check's own, and the folder is compared with how it was at the end.
 /// </summary>
-public static class CoverFlowCheck {
+public static partial class CoverFlowCheck {
     static Task<bool> Until(Func<bool> done, int ms = 10000) => MadeUp.Until(done, ms);
 
     // Every file under a folder with its size and time: to see afterwards that nothing was touched.
@@ -110,13 +110,13 @@ public static class CoverFlowCheck {
         string saves = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "cover-saves-" + Guid.NewGuid().ToString("N")[..8]);
         string before = await Task.Run(() => Fingerprint(real));
         // New files never go beside the originals here: all in one folder of the check's own.
-        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
+        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean)
             .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether);
         AppState.UseForChecks(basic);
-        var opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder));
+        ErrorLog.Use(data);
+        var opened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder), c => MadeCheck.OnlyOwnDrive(c, data));
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
-        ErrorLog.Use(data);
         await Task.Run(() => { ViewerSetup.PutFonts(opened.Paths); MpvLibrary.EnsureLoaded(); catalog.UseToolsForChecks(ffmpeg, ffprobe); });
         ViewerSetup.NewFilesFolderForChecks = saves;
         ViewerWindow.StartMutedForChecks = true;
@@ -179,18 +179,24 @@ public static class CoverFlowCheck {
             Check(About(cover.SceneMsForChecks, 2000, 60), $"the scene at 2 s is on ({cover.SceneMsForChecks:F0} ms)");
             await Task.Delay(700);
             double at = cover.SceneMsForChecks;
-            cover.StepForChecks(1);
-            await Until(() => cover.SceneMsForChecks > at + 1 && cover.ReadyForChecks, 15000);
             // D and F have a setting of their own; at first they go one picture of the video at a time.
             double step = AppState.Settings.Get(AppSettings.PictureStep);
-            double went = cover.SceneMsForChecks - at;
-            Check(step == 0 ? went is > 10 and < 50 : About(went, step, 45), $"F goes on by D and F's step of the settings ({at:F0} -> {cover.SceneMsForChecks:F0} ms; the step is {(step == 0 ? "one picture" : step.ToString("F0") + " ms")})");
+            // The sample has a constant frame rate and starts at zero. A seek may report the
+            // requested time, while a frame step reports the decoded frame's presentation time.
+            double fps = cover.Window.Status.VideoFps;
+            double FrameAt(double ms) => Math.Round(ms * fps / 1000);
+            double expected = step == 0 ? FrameAt(at) + 1 : FrameAt(at + step);
+            cover.StepForChecks(1);
+            // The decoded timestamp of the starting frame may differ by several
+            // milliseconds. Wait for the frame, then verify where playback settled.
+            await Until(() => FrameAt(cover.SceneMsForChecks) == expected && cover.ReadyForChecks, 15000);
             await Task.Delay(400);
             double stepped = cover.SceneMsForChecks;
+            Check(fps > 0 && FrameAt(stepped) == expected, $"F moves from frame {FrameAt(at)} to {FrameAt(stepped)} at {fps} fps");
             cover.StepForChecks(-1);
-            await Until(() => cover.SceneMsForChecks < stepped - 1 && cover.ReadyForChecks, 15000);
+            await Until(() => FrameAt(cover.SceneMsForChecks) == FrameAt(at) && cover.ReadyForChecks, 15000);
             await Task.Delay(400);
-            Check(About(cover.SceneMsForChecks, at, 2), $"D goes back to the scene before ({cover.SceneMsForChecks:F0} ms)");
+            Check(fps > 0 && FrameAt(cover.SceneMsForChecks) == FrameAt(at), $"D returns to frame {FrameAt(at)} ({at:F3} → {cover.SceneMsForChecks:F3} ms)");
             await cover.Fill(2);
             Check(About(cover.Aspect, CoverShapes.Cells(cell, 2), 1e-9), "[fill two cells] cuts twice the cell's width");
                         Check(cover.Locked, "[keep this shape] is on");
@@ -259,8 +265,11 @@ public static class CoverFlowCheck {
                 await Snap(picker, "scene-picker");
                 double moment = picker.MomentForChecks(3);
                 picker.PickForChecks(3);
-                await Until(() => About(cover.SceneMsForChecks, moment, 2) && cover.ReadyForChecks, 15000);
-                Check(About(cover.SceneMsForChecks, moment, 2), $"the scene picked there is the scene of the cover window ({moment:F0} ms)");
+                // The chosen time can fall between two frames. Compare the frame
+                // index just as for stepping through this constant-rate sample.
+                await Until(() => FrameAt(cover.SceneMsForChecks) == FrameAt(moment) && cover.ReadyForChecks, 15000);
+                Check(fps > 0 && FrameAt(cover.SceneMsForChecks) == FrameAt(moment),
+                    $"scene picked at {moment:F0} ms shows frame {FrameAt(cover.SceneMsForChecks)} at {cover.SceneMsForChecks:F3} ms, expected frame {FrameAt(moment)}");
                 Check(!picker.IsVisible, "the picker closes when a scene is used");
             }
             // Another scene is asked for and the save pressed at once, before that scene has come.
@@ -315,7 +324,10 @@ public static class CoverFlowCheck {
             await Until(() => catalog.Model.ShownCoversOf(second.ItemId)[0].Id == outside.Id, 3000);
             Check(catalog.Model.ShownCoversOf(second.ItemId).Select(c => c.Id).SequenceEqual([outside.Id, first.Id, second.Id]), "[automatic order] gives the order back");
 
+            Check(Entry(window.CoverEntriesForChecks(TileOf(window, Video, second.Id)!), CoverTexts.MenuHide.Now) == null, "hiding a thumbnail is opt-in");
+            AppState.Change(AppSettings.ShowHideThumbnail, "1");
             Entry(window.CoverEntriesForChecks(TileOf(window, Video, second.Id)!), CoverTexts.MenuHide.Now)?.Run?.Invoke();
+            AppState.Change(AppSettings.ShowHideThumbnail, "0");
             await Until(() => window.Tiles.IsSettled && TileOf(window, Video, second.Id) == null, 5000);
             Check(TileOf(window, Video, second.Id) == null && catalog.Model.HiddenCoversOf(second.ItemId) == 1, "a hidden cover leaves the folder");
             var showLine = Entry(window.CoverEntriesForChecks(TileOf(window, Video, first.Id)!), CoverTexts.MenuShowHidden.Format(1));
@@ -507,7 +519,7 @@ public static class CoverFlowCheck {
             long coverCount = catalog.Model.CoverCount;
             window.Close();
             await MadeUp.Close(catalog, opened.Library, opened.Cache);
-            var reopened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder));
+            var reopened = await MadeUp.Open(data, AlbumPlayer.Core.Place.Folder(folder), c => MadeCheck.OnlyOwnDrive(c, data));
             catalog = reopened.Catalog;
             await Task.Run(() => catalog.UseToolsForChecks(ffmpeg, ffprobe));
             Check(catalog.Model.CoverCount == coverCount && coverCount == 4, $"the {coverCount} covers are in the records");

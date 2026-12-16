@@ -61,13 +61,13 @@ public sealed partial class ViewerEngine {
         if (m.CountFrom <= 0) {
             if (now < m.StartAt + MeasureSettleMs) return m.StartAt + MeasureSettleMs;
             m.CountFrom = now;
-            session.Get("frame-drop-count", value => { if (measuring == m) m.Drops0 = value as long? ?? 0; });
+            session.Get("frame-drop-count", value => { if (measuring == m) m.Drops0 = value as long? ?? -1; });
             return now + MeasureMs;
         }
         if (now < m.CountFrom + MeasureMs) return m.CountFrom + MeasureMs;
         if (m.Asked) return 0;
         m.Asked = true;
-        session.Get("frame-drop-count", value => { if (measuring == m) m.Drops1 = value as long? ?? 0; });
+        session.Get("frame-drop-count", value => { if (measuring == m) m.Drops1 = value as long? ?? -1; });
         // (Every scene of the counted seconds, as far as the player keeps them: 256 a pass.)
         AskDrawing(MeasureMs / 1000 * 0.9, drawMs => { if (measuring == m) FinishMeasure(m, drawMs, (Now - m.CountFrom) / 1000); });
         return 0;
@@ -76,8 +76,11 @@ public sealed partial class ViewerEngine {
     void FinishMeasure(Measuring m, double drawMs, double seconds) {
         double fps = frameMs > 0 ? 1000 / frameMs : 0;
         bool looked = !FullAdjust.IsIdentity || Spots.Shows, turned = Placement().Turned;
-        int dropped = (int)Math.Max(0, m.Drops1 - Math.Max(0, m.Drops0));
-        if (drawMs <= 0 || texWidth <= 0 || fps <= 0) { EndMeasure(null, ViewerTexts.MeasureNoTimes.Now); return; }
+        // The renderer resets its counter on a seek. A backwards or missing count is not a zero-drop sample.
+        if (drawMs <= 0 || texWidth <= 0 || fps <= 0 || m.Drops0 < 0 || m.Drops1 < m.Drops0) {
+            EndMeasure(null, ViewerTexts.MeasureNoTimes.Now); return;
+        }
+        int dropped = (int)(m.Drops1 - m.Drops0);
         double work = DrawPower.Work(looked, turned);
         // (What the card drew: a copy playing in the original's place is smaller than the original.)
         EndMeasure(new DrawMeasure((int)texWidth, (int)texHeight, fps, drawMs, dropped, seconds, work,
@@ -439,7 +442,11 @@ public sealed partial class ViewerEngine {
     double displayFps;
 
     /// <summary>The time one scene of the video has on the screen: the scene's own, or the screen's when the screen is slower.</summary>
-    double SceneMs => frameMs <= 0 ? 0 : Math.Max(fpsCap > 0 ? Math.Max(frameMs, 1000 / fpsCap) : frameMs, displayFps > 1 ? 1000 / displayFps : 0);
+    double SceneMs => SceneBudgetMs(frameMs, speed, displayFps, vfNow.Length > 0 ? vfCap * speed : 0);
+
+    // The FPS filter uses the source clock. The display refreshes on the wall clock.
+    internal static double SceneBudgetMs(double sourceMs, double rate, double hz, double limitFps) =>
+        sourceMs <= 0 ? 0 : Math.Max(sourceMs / rate, Math.Max(limitFps > 0 ? 1000 / limitFps : 0, hz > 1 ? 1000 / hz : 0));
 
     /// <summary>Asks the player what its graphics work took for one new scene over the last <paramref name="seconds"/> (milliseconds;
     /// -1: the player cannot tell). Asking makes the player's own thread wait for its drawing thread once, so it is asked only when it is

@@ -182,6 +182,9 @@ public static unsafe partial class ShellCalls {
     /// says the file will be recycled, and notes whether it really ended up there.</summary>
     [GeneratedComClass]
     public sealed partial class RecycleListener : IFileOperationProgressSink {
+        internal string? PathToCheck;
+        internal FileStamp? Expected;
+        internal bool Changed;
         public bool Refused, Completed;
         public int Result;
         /// <summary>Where the file is inside the Recycle Bin; "" when Windows did not say.</summary>
@@ -196,7 +199,11 @@ public static unsafe partial class ShellCalls {
         public int PostCopyItem(uint flags, nint item, nint destination, nint newName, int result, nint newItem) => 0;
         public int PreDeleteItem(uint flags, nint item) {
             const uint TSF_DELETE_RECYCLE_IF_POSSIBLE = 0x80;
-            if ((flags & TSF_DELETE_RECYCLE_IF_POSSIBLE) != 0) return 0;
+            if ((flags & TSF_DELETE_RECYCLE_IF_POSSIBLE) != 0) {
+                if (Expected == null || PathToCheck != null && FileIdentity.Of(PathToCheck) is { } current && current.Matches(Expected.Value)) return 0;
+                Changed = true;
+                return unchecked((int)0x80004004);
+            }
             // Windows would delete it for good here (no Recycle Bin on this drive): stopped before anything is touched.
             Refused = true;
             return unchecked((int)0x80004004);
@@ -230,14 +237,14 @@ public static unsafe partial class ShellCalls {
     /// the file stays as it is. Returns where the file is inside the Recycle Bin ("" when Windows did not say).
     /// Windows wants this on a thread of the single-threaded kind (<see cref="StaWorker"/>), never the screen thread.
     /// </summary>
-    public static string Recycle(string path, nint owner = 0) {
+    public static string Recycle(string path, nint owner = 0, FileStamp? expected = null) {
         IoGuard.AssertOffUi();
         if (!File.Exists(path)) throw new FileNotFoundException(FileTexts.NotThere.Now, path);
         var clsid = new Guid("3ad05575-8857-4850-9277-11b85bdb8e09");
         var iid = new Guid("947aab5f-0a5c-4c13-b4d6-4bf7836fc9f8");
         Ok(CoCreateInstance(clsid, 0, CLSCTX_INPROC_SERVER | CLSCTX_LOCAL_SERVER, iid, out nint pointer), "Starting a file operation");
         var operation = Wrap<IFileOperation>(pointer);
-        var listener = new RecycleListener();
+        var listener = new RecycleListener { PathToCheck = path, Expected = expected };
         const uint FOF_SILENT = 0x4, FOF_NOCONFIRMATION = 0x10, FOF_ALLOWUNDO = 0x40, FOF_NOERRORUI = 0x400,
             FOFX_RECYCLEONDELETE = 0x00080000, FOFX_EARLYFAILURE = 0x00100000, FOFX_ADDUNDORECORD = 0x20000000;
         if (owner != 0) operation.SetOwnerWindow(owner);
@@ -247,6 +254,7 @@ public static unsafe partial class ShellCalls {
             var item = Item<IShellItem>(path, IidShellItem);
             Ok(operation.DeleteItem(item, 0), "Queueing the delete");
             int done = operation.PerformOperations();
+            if (listener.Changed) throw new IOException(FileTexts.DifferentFile.Now);
             if (listener.Refused) throw new IOException(FileTexts.NoRecycleBinHere.Now);
             if (listener.Result < 0) throw new IOException(FileTexts.RecycleFailed.Now, new COMException("Recycle", listener.Result));
             operation.GetAnyOperationsAborted(out int aborted);

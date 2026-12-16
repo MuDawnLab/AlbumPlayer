@@ -14,6 +14,12 @@ public static class CutTexts {
     // [Throw this part away]: the video without the part, by the setting ‘필요 없는 구간을 버린 뒤 원본은?’ in the original's place
     // (the old file to the Recycle Bin).
     public static readonly LocalText Discard = new("이 구간 버리기", "Throw this part away");
+    public static LocalText DropLabel(bool replace) => replace
+        ? new("이 구간 빼고 원본 교체", "Remove part and replace original")
+        : new("이 구간 빼고 새 파일로", "Save without this part");
+    public static LocalText KeepLabel(bool replace) => replace
+        ? new("이 구간만 남기고 원본 교체", "Keep only this part and replace original")
+        : Button;
     public static readonly LocalText DiscardShort = new("버리기", "Throw away");
     public static LocalText DiscardTip(bool toBin) => toBin
         ? new("이 구간을 뺀 동영상을 원본 자리에 저장하고 옛 파일은 휴지통으로 보내요. 되돌릴 수 있어요 (Ctrl+Z).",
@@ -21,36 +27,36 @@ public static class CutTexts {
         : new("이 구간을 뺀 동영상을 새 파일로 저장해요. 원본은 그대로예요.", "Saves the video without this part as a new file. The original stays as it is.");
 
     static readonly LocalText HowSetNoKey = new(
-        "구간은 아래 줄의 [구간 설정]을 시작에서 한 번, 끝에서 한 번 누르면 정해져요.",
-        "To set a part, click [Set a part] in the bottom row at its start and once more at its end.");
+        "아래 줄에서 [구간]을 누르고 시작과 끝 손잡이를 끌어 주세요.",
+        "Click [Selection] in the bottom row and drag the handles.");
     static readonly LocalText HowSetWithKey = new(
-        "구간은 아래 줄의 [구간 설정]이나 {0} 키를 시작에서 한 번, 끝에서 한 번 누르면 정해져요.",
-        "To set a part, click [Set a part] in the bottom row, or press {0}, at its start and once more at its end.");
+        "아래 줄의 [구간]을 누르고 손잡이를 끌거나, {0} 키를 시작과 끝에서 한 번씩 누르세요.",
+        "Click [Selection] and drag the handles, or press {0} at each end.");
 
     // The controls window's tips: with how a part is set, with the key the part has now ({0}).
     static LocalText HowSet(string key) => key.Length == 0 ? HowSetNoKey : LocalText.Bound(HowSetWithKey, key);
     public static LocalText TipWith(bool toBin, string key) => LocalText.Combine(KeepPartTip(toBin), HowSet(key));
     public static LocalText DiscardTipWith(bool toBin, string key) => LocalText.Combine(DiscardTip(toBin), HowSet(key));
 
-    // The scissors in the bar of the large view: on a video [Set a part] marks the part's
-    // start, then its end; on a photo [Crop to a box] puts the box on it. The tips are one short line.
-    public static readonly LocalText Entry = new("구간 설정", "Set a part");
-    public static readonly LocalText EntryPhoto = new("네모로 자르기", "Crop to a box");
+    // The scissors in the bar of the large view: on a video [Selection] marks the part's
+    // start, then its end; on a photo [Crop edges] puts the box on it. The tips are one short line.
+    public static readonly LocalText Entry = new("구간", "Selection");
+    public static readonly LocalText EntryPhoto = new("가장자리 자르기", "Crop edges");
     public static readonly LocalText EntryTipStart = new("구간 설정: 누르면 지금이 시작이에요. 끝낼 곳에서 한 번 더 눌러요", "Set a part: click to start it here, then again where it ends");
     public static readonly LocalText EntryTipEnd = new("누르면 지금이 구간의 끝이에요 · Esc로 그만두기", "Click to end the part here · Esc to stop");
     public static readonly LocalText EntryTipAgain = new("누르면 여기서 새 구간을 시작해요 · Esc로 그만두기", "Click to start a new part here · Esc to stop");
     public static readonly LocalText AlreadySent = new("이 구간은 이미 보냈어요", "This part was already sent");
-    public static readonly LocalText EntryTipPhoto = new("네모로 자르기: 남길 곳에 네모를 맞춰요", "Crop to a box: fit the box around what to keep");
-    public static readonly LocalText EntryTipDrawing = new("네모로 자르기 그만두기 · 네모 밑에서 [이 네모만 새 파일로]나 [원본을 이 네모로 자르기]", "Stop · under the box, [Keep only this box as a new file] or [Crop the original to this box]");
-    public static readonly LocalText EntryTipNone = new("구간 설정은 동영상, 네모로 자르기는 JPG·PNG 사진만 돼요", "Parts are for videos, and boxes for JPG or PNG photos");
+    public static readonly LocalText EntryTipPhoto = new("가장자리 자르기 · 모서리나 변을 끌어 남길 부분을 정하세요.", "Crop edges: fit the box around what to keep");
+    public static readonly LocalText EntryTipDrawing = new("가장자리 자르기 그만두기", "Stop · under the box, [Save a copy] or [Crop original]");
+    public static readonly LocalText EntryTipNone = new("동영상이나 사진을 열고 다시 시도해 주세요.", "Open a video or photo to use this feature.");
     public static readonly LocalText EntryTipThumbnail = new("원본을 열었을 때 할 수 있어요", "It can be done when the original is open");
     public static readonly LocalText EntryTipFailed = new("이 파일은 열지 못해서 자를 수 없어요", "This file couldn't be opened, so it can't be cut");
     public static readonly LocalText EntryTipOpening = new("파일을 여는 중이에요 · 다 열리면 할 수 있어요", "The file is opening · it can be done once it is open");
     // A part on something shown in the original's place (a file made from it, a thumbnail): the times would be that file's, not the original's.
     public static readonly LocalText PartOnOriginal = new("구간은 원본을 열었을 때 정할 수 있어요", "A part can be set when the original is open");
-    public static readonly LocalText EntryStarted = new("구간 시작 {0} · 끝낼 곳에서 [구간 설정]을 한 번 더", "Part starts at {0} · [Set a part] again where it ends");
+    public static readonly LocalText EntryStarted = new("구간 시작 {0} · 끝낼 곳에서 [구간]을 한 번 더", "Part starts at {0} · [Selection] again where it ends");
     public static readonly LocalText EntryEnded = new("{0}~{1} 구간 · [이 구간 버리기]·[이 구간만 새 파일로]·[이 구간 담기] · Esc로 그만두기", "{0}–{1} · [Throw this part away], [Keep only this part as a new file], or [Add this part] below · Esc to stop");
-    public static readonly LocalText EntryDraw = new("네모를 남길 곳에 맞춘 다음, 네모 밑에서 [이 네모만 새 파일로]나 [원본을 이 네모로 자르기]를 눌러요", "Fit the box around what to keep, then click [Keep only this box as a new file] or [Crop the original to this box] under it");
+    public static readonly LocalText EntryDraw = new("영역을 남길 곳에 맞춘 다음, 영역 밑에서 [복사본으로 저장]이나 [원본 자르기]를 눌러요", "Fit the box around what to keep, then click [Save a copy] or [Crop original] under it");
     public static readonly LocalText PartIsAll = new("구간이 영상 전체예요", "The part is the whole video");
     public static readonly LocalText PartNotEnded = new("구간의 끝을 정하면 누를 수 있어요", "Set where the part ends first");
 
@@ -69,7 +75,16 @@ public static class CutTexts {
     public static readonly LocalText Discarded = new("구간을 버리고 원본 자리에 저장했어요. 옛 파일은 휴지통에 있어요 · {0} ({1})", "The part is thrown away and the video saved in the original’s place. The old file is in the Recycle Bin · {0} ({1})");
     public static readonly LocalText DiscardedNew = new("구간을 뺀 동영상을 새 파일로 저장했어요 · {0} ({1})", "The video without the part is saved as a new file · {0} ({1})");
     public static readonly LocalText PulledBack = new(" · 시작이 {0}초 앞으로 당겨졌어요", " · the start came {0} s earlier");
+    // What is on for new videos (settings 'Save new files'), said after a making button's tip.
+    public static readonly LocalText OnNow = new("켜짐: {0}", "On: {0}");
+    public static readonly LocalText OnEven = new("소리 고르게", "even sound");
+    public static readonly LocalText OnQuiet = new("잡음 줄이기", "less noise");
+    public static readonly LocalText OnBurn = new("자막 넣기", "subtitles drawn in");
+    public static readonly LocalText BurnSlower = new(" · 자막을 그려 넣느라 조금 더 걸려요", " · drawing the subtitles in takes a little longer");
+    public static readonly LocalText BurnLeft = new(" · 자막은 그려 넣지 못했어요", " · the subtitles couldn't be drawn in");
     public static readonly LocalText SubtitlesLeft = new(" · 자막은 이 형식에 넣을 수 없어서 뺐어요", " · the subtitles can't go into this kind of file, so they were left out");
+    // Quick and exact could not be done for this video on this PC, so it was made again whole (one line on the notice).
+    public static readonly LocalText FellBack = new(" · 이 영상은 '빠르고 정확하게'로 자를 수 없어서 '정확히'로 만들었어요", " · this video couldn't be cut 'Quick and exact', so it was made 'Exactly'");
 
     // Quality as is can't be done for this file: why, in plain words, and one button that makes it again exactly.
     public static readonly LocalText CantCopy = new("이 동영상은 형식 때문에 화질 그대로는 자를 수 없어요.", "This video's format doesn't let it be cut with the quality as is.");

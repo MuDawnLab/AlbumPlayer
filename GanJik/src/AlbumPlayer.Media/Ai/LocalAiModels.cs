@@ -77,8 +77,9 @@ public static class LocalAiModels {
             if (kind == LocalModelKind.RealEsrgan) {
                 string exe = RealEsrganExePath(paths);
                 string modelsDir = Path.Combine(paths.RealEsrganDir, "models");
-                bool ok = File.Exists(exe) && Directory.Exists(modelsDir)
-                    && File.Exists(Path.Combine(modelsDir, "realesrgan-x4plus.bin"));
+                static bool Present(string path) => File.Exists(path) && new FileInfo(path).Length > 0;
+                bool ok = Present(exe) && Present(Path.Combine(modelsDir, "realesrgan-x4plus.param"))
+                    && Present(Path.Combine(modelsDir, "realesrgan-x4plus.bin"));
                 return new LocalModelStatus(ok, ok ? DirectorySize(paths.RealEsrganDir) : 0);
             } else {
                 string file = LamaModelPath(paths);

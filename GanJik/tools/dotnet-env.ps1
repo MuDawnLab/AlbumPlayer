@@ -27,3 +27,36 @@ $env:MSBUILDDISABLENODEREUSE = "1"
 # reads the linker's folder from, and the publish fails. So the folder vswhere.exe lives in goes on the PATH.
 $vsInstaller = Join-Path ${env:ProgramFiles(x86)} "Microsoft Visual Studio\Installer"
 if (Test-Path -LiteralPath (Join-Path $vsInstaller "vswhere.exe")) { $env:PATH = $vsInstaller + ";" + $env:PATH }
+
+# Limit compilation without changing the processor count seen by measurements or tests.
+$serialBuild = @("-m:1", "-p:BuildInParallel=false", "-p:RestoreDisableParallel=true",
+    "-p:UseSharedCompilation=false", "-p:IlcSingleThreaded=true")
+
+function Enter-AlbumBuild {
+    $gate = [Threading.Mutex]::new($false, 'Local\AlbumPlayer.BuildAndTest')
+    try {
+        try {
+            if (-not $gate.WaitOne(0)) {
+                Write-Host "Waiting for the active Album Player build or test to finish..."
+                $null = $gate.WaitOne()
+            }
+        } catch [Threading.AbandonedMutexException] {
+            # The previous shell ended unexpectedly. WaitOne transferred ownership.
+        }
+        # A test executable can outlive the shell that started it.
+        $running = Get-Process -Name AlbumPlayer.Checks, AlbumPlayer.Tests, AlbumPlayer.UiTests -ErrorAction SilentlyContinue
+        if ($running) {
+            Write-Host "Waiting for the running Album Player tests to finish..."
+            foreach ($process in $running) { $process.WaitForExit() }
+        }
+        return $gate
+    } catch {
+        try { $gate.ReleaseMutex() } catch [ApplicationException] { }
+        $gate.Dispose()
+        throw
+    }
+}
+
+function Exit-AlbumBuild([Threading.Mutex]$gate) {
+    try { $gate.ReleaseMutex() } finally { $gate.Dispose() }
+}

@@ -9,7 +9,9 @@ namespace AlbumPlayer.App.Background;
 public sealed record WholePcSearchResult(
     bool UsedEverything,
     List<FolderListing> Listings,
-    List<FoundFolder> Folders);
+    List<FoundFolder> Folders) {
+    public bool Truncated { get; init; }
+}
 
 public sealed partial class Catalog {
     /// <summary>Safety caps for whole-PC Everything search so a broad 1-letter query stays instant and bounded.</summary>
@@ -40,6 +42,8 @@ public sealed partial class Catalog {
         IoGuard.AssertOffUi();
         var terms = FolderSearch.Parse(rawSearch);
         if (terms.IsEmpty) return new WholePcSearchResult(true, [], []);
+        // A scan with explicit test roots must not query the computer-wide index.
+        if (ScanRootsForChecks != null) return new WholePcSearchResult(false, [], []);
         try {
             using var client = EverythingClient.Open();
             if (client == null) return new WholePcSearchResult(false, [], []);
@@ -50,11 +54,13 @@ public sealed partial class Catalog {
             int fileCount = 0;
 
             string fileQuery = tokens.Length > 0 ? MediaExtFilter + " " + tokens : MediaExtFilter;
-            client.Search(fileQuery, WholePcRawFileLimit, (folder, name, isFolder) => {
-                if (isFolder || fileCount >= WholePcMaxFiles) return;
+            bool truncated = false;
+            int totalFiles = client.Search(fileQuery, WholePcRawFileLimit, (folder, name, isFolder) => {
+                if (isFolder) return;
                 if (!FileKinds.IsMedia(name) || !terms.Matches(name)) return;
                 string cleanFolder = PathText.TrimEnd(folder);
                 if (cleanFolder.Length == 0 || IsExcludedWholePcPath(cleanFolder, ownRoot)) return;
+                if (fileCount >= WholePcMaxFiles) { truncated = true; return; }
                 if (!byFolder.TryGetValue(cleanFolder, out var names)) byFolder[cleanFolder] = names = new List<string>();
                 names.Add(name);
                 fileCount++;
@@ -68,12 +74,13 @@ public sealed partial class Catalog {
             var volumes = model.Volumes;
 
             string folderQuery = tokens.Length > 0 ? "folder: " + tokens : "folder:";
-            client.Search(folderQuery, WholePcRawFolderLimit, (parent, name, isFolder) => {
-                if (!isFolder || foundFolders.Count >= WholePcMaxFolders) return;
+            int totalFolders = client.Search(folderQuery, WholePcRawFolderLimit, (parent, name, isFolder) => {
+                if (!isFolder) return;
                 if (string.IsNullOrEmpty(name) || !terms.Matches(name)) return;
                 string full = PathText.TrimEnd(PathText.Join(parent, name));
                 if (full.Length == 0 || PathText.IsRoot(full) || IsExcludedWholePcPath(full, ownRoot)) return;
                 if (!seenFolders.Add(full)) return;
+                if (foundFolders.Count >= WholePcMaxFolders) { truncated = true; return; }
                 string driveName = DriveTexts.OfPath(full, currentDrives, volumes);
                 string driveKey = FolderSearch.DriveKeyOf(full, volumes);
                 foundFolders.Add(new FoundFolder(full, name, driveKey, driveName, FolderSearch.LocationOf(full, driveName), 0, Offline: false));
@@ -111,7 +118,9 @@ public sealed partial class Catalog {
                     });
                 }
             }
-            return new WholePcSearchResult(true, listings, foundFolders);
+            return new WholePcSearchResult(true, listings, foundFolders) {
+                Truncated = truncated || totalFiles > WholePcRawFileLimit || totalFolders > WholePcRawFolderLimit
+            };
         } catch (OperationCanceledException) {
             throw;
         } catch (Exception problem) when (problem is IOException or TimeoutException) {

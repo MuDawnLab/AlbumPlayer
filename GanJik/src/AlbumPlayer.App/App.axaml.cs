@@ -21,6 +21,14 @@ public partial class AlbumPlayerApp : Application {
     public static string? PendingPath { get; private set; }
 
     FolderWindow? main;
+
+    /// <summary>The program is ending, or finishing with no window: the last window's close is not held up.</summary>
+    internal static bool Leaving => Current is AlbumPlayerApp app && (app.closing || app.suppressFinishing || app.finishing != null);
+
+    /// <summary>The person chose to stop what goes on and quit: the last window's close ends the program at once.</summary>
+    internal static void StopWorkWhenClosed() {
+        if (Current is AlbumPlayerApp app) app.suppressFinishing = true;
+    }
     ImportingWindow? importing;
     DispatcherTimer? importWatch;
     bool closing, afterFirst, suppressFinishing;
@@ -34,6 +42,7 @@ public partial class AlbumPlayerApp : Application {
     }
 
     public override void OnFrameworkInitializationCompleted() {
+        ContrastColors.Watch(this);
         if (ApplicationLifetime is IClassicDesktopStyleApplicationLifetime desktop) {
             desktop.ShutdownMode = ShutdownMode.OnExplicitShutdown;
             Dispatcher.UIThread.UnhandledException += (_, e) => Program.Crashed(e.Exception);
@@ -48,8 +57,13 @@ public partial class AlbumPlayerApp : Application {
             // The folder window shows what is remembered, so it is made once the records are in memory. That is
             // nearly always before the toolkit is ready; if not, it is made the moment they arrive. Nothing waits.
             // The program ends when its last window is gone: the last folder window and the last large view.
-            FolderWindows.AllClosed += () => { if (AlbumPlayer.App.Viewer.ViewerWindows.Open_.Count == 0) BeginShutdown(desktop); };
-            AlbumPlayer.App.Viewer.ViewerWindows.AllClosed += () => { if (FolderWindows.Open_.Count == 0) BeginShutdown(desktop); };
+            void LastWindowClosed() {
+                if (FolderWindows.Open_.Count == 0 && AlbumPlayer.App.Viewer.ViewerWindows.Open_.Count == 0 &&
+                    AlbumPlayer.App.Viewer.PlaylistWindow.Editors.Count == 0) BeginShutdown(desktop);
+            }
+            FolderWindows.AllClosed += LastWindowClosed;
+            AlbumPlayer.App.Viewer.ViewerWindows.AllClosed += LastWindowClosed;
+            AlbumPlayer.App.Viewer.PlaylistWindow.AllClosed += LastWindowClosed;
             if (Loading is { IsCompletedSuccessfully: true }) { AppState.Arrive(Loading.Result); OpenFirst(desktop); }
             else if (Loading == null) OpenFirst(desktop);
             else {
@@ -249,10 +263,26 @@ public partial class AlbumPlayerApp : Application {
     internal static void OpenAlone(Catalog catalog, string file) {
         var item = new AlbumPlayer.Media.Mpv.ViewerItem(file, PathText.NameOf(file), FileKinds.Of(PathText.NameOf(file)));
         // One window for what Windows opens: the one that is up takes the next file.
-        if (AlbumPlayer.App.Viewer.ViewerWindows.Open_.LastOrDefault(w => w.CanTake) is { } up) { up.TakeOther(item); return; }
+        var viewers = AlbumPlayer.App.Viewer.ViewerWindows.Open_;
+        var up = viewers.LastOrDefault(w => w.CanTake && w.IsActive)
+            ?? viewers.LastOrDefault(w => w.CanTake && w.IsVisible && w.WindowState != WindowState.Minimized)
+            ?? viewers.LastOrDefault(w => w.CanTake);
+        if (up != null) { up.TakeOther(item); ComeUp(up); return; }
         var window = AlbumPlayer.App.Viewer.ViewerWindows.Open(catalog, [item], 0, null);
         window?.StandAlone();
         window?.FollowFolder(PathText.Parent(file)!);
+        if (window != null) ComeUp(window);
+    }
+
+    /// <summary>
+    /// What the person opened from outside (an icon, a double-clicked file) is always a window they can see, however this copy
+    /// was started (hidden, or small in the taskbar for a job): shown for real, not minimized, in front.
+    /// </summary>
+    internal static void ComeUp(Window window) {
+        if (!window.IsVisible) window.Show();
+        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
+        if (window.TryGetPlatformHandle()?.Handle is { } handle) WindowTools.ShowForReal(handle, small: false);
+        window.Activate();
     }
 
     // A second start handed something over: a folder window comes forward and opens it.
@@ -270,8 +300,7 @@ public partial class AlbumPlayerApp : Application {
         // Started again while only a large view is up: the folder window comes.
         var window = FolderWindows.Front ?? (AppState.Catalog == null ? null : FolderWindows.Open(Place.Parse(AppState.Settings.Ui("lastPlace")) ?? Place.ThisPc));
         if (window == null) return;
-        if (window.WindowState == WindowState.Minimized) window.WindowState = WindowState.Normal;
-        window.Activate();
+        ComeUp(window);
         if (text != SingleInstance.ComeForward) window.OpenFromOutside(text);
     }
 
@@ -292,7 +321,21 @@ public partial class AlbumPlayerApp : Application {
     // once, as before.)
     void BeginShutdown(IClassicDesktopStyleApplicationLifetime desktop) {
         if (closing || finishing != null) return;
-        if (!suppressFinishing && Args.Check == null && !Args.NoFocus && AppState.Catalog is { } catalog && Finishing.Begin(catalog, () => { finishing = null; EndNow(desktop); }) is { } going) {
+        if (desktop.Windows.FirstOrDefault(w => w.IsVisible && w.ShowInTaskbar && w is not FolderWindow && w is not AlbumPlayer.App.Viewer.ViewerWindow) is { } remaining) {
+            remaining.Closed += (_, _) => Dispatcher.UIThread.Post(() => {
+                if (FolderWindows.Open_.Count == 0 && AlbumPlayer.App.Viewer.ViewerWindows.Open_.Count == 0)
+                    BeginShutdown(desktop);
+            }, DispatcherPriority.Background);
+            return;
+        }
+        if (AlbumPlayer.App.Shell.AppWindow.PendingInput is { } pending) {
+            _ = pending.ContinueWith(_ => Dispatcher.UIThread.Post(() => {
+                if (FolderWindows.Open_.Count == 0 && AlbumPlayer.App.Viewer.ViewerWindows.Open_.Count == 0)
+                    BeginShutdown(desktop);
+            }), TaskScheduler.Default);
+            return;
+        }
+        if (!suppressFinishing && Args.Check == null && !Args.NoFocus && AppState.Catalog is { } catalog && Finishing.Begin(catalog, () => { finishing = null; EndNow(desktop); }, () => OpenFromOutside(SingleInstance.ComeForward)) is { } going) {
             finishing = going;
             return;
         }
@@ -314,7 +357,10 @@ public partial class AlbumPlayerApp : Application {
         // the records must not close between handing a copy's covers over and sending the copy.
         var pending = Task.WhenAll(AlbumPlayer.App.Windows.SimilarCompareWindow.PendingWork, AppState.Catalog?.MovingWork ?? Task.CompletedTask, AppState.Catalog?.FullWork ?? Task.CompletedTask,
             AppState.Catalog?.LeaveWork ?? Task.CompletedTask);
-        var done = Task.WhenAny(pending, Task.Delay(8000)).ContinueWith(_ => Startup.Close(Loading, AppState.Library, AppState.Cache, AppState.Catalog), TaskScheduler.Default).Unwrap();
+        var done = Task.WhenAny(pending, Task.Delay(8000)).ContinueWith(async _ => {
+            if (AppState.Catalog is { } catalog) await Task.WhenAll(catalog.AiHistory.Saved, catalog.AiDrafts.Saved).ConfigureAwait(false);
+            await Startup.Close(Loading, AppState.Library, AppState.Cache, AppState.Catalog).ConfigureAwait(false);
+        }, TaskScheduler.Default).Unwrap();
         // Closed as it should: the next start does not ask (the mark goes before the "only one copy" lock is let go).
         done.ContinueWith(_ => Report.MarkClosed(), TaskScheduler.Default).ContinueWith(_ => Dispatcher.UIThread.Post(() => {
             Single?.Dispose();

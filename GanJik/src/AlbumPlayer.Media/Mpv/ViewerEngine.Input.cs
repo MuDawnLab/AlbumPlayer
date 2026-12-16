@@ -7,10 +7,19 @@ namespace AlbumPlayer.Media.Mpv;
 public sealed partial class ViewerEngine {
     OsdLayout layout = new();
     readonly string[] sent = ["", "", "", ""];
+    double pointerAt;
     bool barVisible, titleVisible, pointerInside;
+    string resultTitle = "";
+    Action? resultSeen, resultOpen;
+    public void ResultTitle(string title, Action? seen, Action? open) => session.Post(() => {
+        resultTitle = title;
+        resultSeen = seen;
+        resultOpen = open;
+        dirty = true;
+    });
     PointD pointer = new(-1, -1);
     OsdHit hot, pressed;
-    enum Drag { None, Seek, Volume, Pan, Area, Frame, Spot, Level }
+    enum Drag { None, StartHandle, EndHandle, Seek, Volume, Pan, Area, Frame, Spot, Level }
     Drag drag;
     PointD dragFrom;
     ViewPose poseAtDrag;
@@ -113,13 +122,12 @@ public sealed partial class ViewerEngine {
         var item = index < items.Count ? items[index] : null;
         return new OsdState {
             Size = size, Scale = scale, CoverWindowKey = coverWindowKey, SetCoverKey = setCoverKey, PreviousKey = previousKey, NextKey = nextKey,
-            FileName = item?.Name ?? "", Count = items.Count > 1 ? (index + 1).ToString("N0", L.Culture) + " / " + items.Count.ToString("N0", L.Culture) : "",
+            FileName = item?.Name ?? "", ResultTitle = resultTitle, Count = items.Count > 1 ? (index + 1).ToString("N0", L.Culture) + " / " + items.Count.ToString("N0", L.Culture) : "",
             HasPrevious = index > 0, HasNext = index < items.Count - 1,
             Motion = Motion, Still = !Motion && (isImage || item?.Kind == MediaKind.Photo || firstScene), PositionMs = drag == Drag.Seek ? dragSeekMs : positionMs, DurationMs = durationMs, Paused = paused,
             HasSound = hasSound, Volume = volume, Muted = muted, AudioDelay = audioDelay, PartStartMs = part.Start, PartEndMs = part.End, CutStartMs = CutStartNow(),
             BarVisible = barVisible, LightBar = lightBar && Band > 0, TitleVisible = titleVisible, Hot = hot, Pressed = pressed,
-            Tip = tipShown && drag == Drag.None && pressed == OsdHit.None ? TipOf(hot) : "", Work = workLine,
-            WorkChip = workChip, WorkChipPaused = workChipPaused, WorkChipError = workChipError,
+            Tip = tipShown && drag == Drag.None && pressed == OsdHit.None ? TipOf(hot) : "", Work = workLine, SubtitleWork = subtitleWork, SubtitleShort = subtitleShort,
             Info = infoOn ? info : [], Note = note, NoteOpacity = note.Length == 0 ? 0 : Math.Clamp(1 - (Now - noteUntil) / 250, 0, 1), Status = Unopened ? "" : statusLine,
             Unopened = Unopened ? statusLine : "", UnopenedNote = Unopened ? UnopenedNote() : "",
             Offer = offerOn ? ViewerTexts.MinimizeOffer.Now : LightLineShown ? lightWords : "",
@@ -129,13 +137,14 @@ public sealed partial class ViewerEngine {
                 : !SourceLineShown ? 0 : hot == OsdHit.Offer || pressed == OsdHit.Offer ? 1 : barVisible ? 0.78 : 0.78 * Math.Clamp(1 - (Now - sourceLineUntil) / 250, 0, 1),
             AreaAvailable = area.Available, AreaEditing = area.Editing, AreaEnlarged = enlargedArea != null, BoxReady = BoxReady, CutCan = CutCanNow,
             AreaCorners = corners, AreaShapeName = shown != null && area.Dragging ? CoverShapes.Name(shown.Aspect(uprightAspect)) : "", AreaHandles = handles, AreaHot = hotEdges, AreaThirds = drag == Drag.Frame || area.Dragging, AreaDoneAt = doneAt, AreaRow = row,
-            CutLabel = CutLabel(), CutPhoto = IsPhotoCut, CutKey = CutKeyNow(), PartButtons = PartButtonsShown, PartReady = PartReady, DiscardKey = discardKey, KeepPartKey = keepPartKey,
+            CutLabel = CutLabel(), CutPhoto = IsPhotoCut, CutKey = CutKeyNow(), PartButtons = PartButtonsShown, PartReady = PartReady, Marks = gaps, DiscardKey = discardKey, KeepPartKey = keepPartKey,
             Picked = VideoOnScreen ? pickedParts.ToArray() : [],
             Styles = StyleRowNow(), HotStyle = hot == OsdHit.StyleChoice ? hotStyle : -1,
             Spots = spots.Editing && view is { } over ? SpotLook.Of(spots, over) : [],
             LevelLine = drag == Drag.Level ? (levelFrom, levelTo) : null, LevelHint = leveling ? ViewerTexts.LevelHint.Now : "",
             AreaBright = bright, CoverSaves = cover is { Start.Existing: true }, CoverOpen = cover != null,
             PreviewMs = previewMs, PreviewX = pointer.X, PreviewPicture = previewShown,
+            PreviewRoom = Motion && hot is OsdHit.Seek or OsdHit.Removed ? PreviewSize().Size : default,
             PreviewCoverLeft = previewCoverLeft, PreviewCoverRight = previewCoverRight,
             ShowLagFix = LagHintShown,
         };
@@ -160,28 +169,41 @@ public sealed partial class ViewerEngine {
 
     string KeyNote(string id) => KeyNames.InTip(host.Settings().ViewerKeys(), id);
 
+    // What is on for the new video a button makes (sound, noise, subtitles drawn in), after its tip ("" when nothing is).
+    string MakingOn() {
+        var s = host.Settings();
+        var on = new List<string>();
+        if (s.Get(AppSettings.NewSoundEven)) on.Add(CutTexts.OnEven.Now);
+        if (s.Get(AppSettings.NewSoundQuiet)) on.Add(CutTexts.OnQuiet.Now);
+        if (BurnNow() != null) on.Add(CutTexts.OnBurn.Now);
+        return on.Count == 0 ? "" : " · " + CutTexts.OnNow.Format(string.Join(", ", on));
+    }
+
     // A photo's box buttons, while the box is the whole photo: first what makes them work.
     string WholeFirst(string tip) => BoxIsWholePhoto ? PhotoCutTexts.WholeFirst.Now + " · " + tip : tip;
 
     string TipOf(OsdHit hit) => hit switch {
         OsdHit.Play => ViewerTexts.TipPlay.Now + KeyNote("play"), OsdHit.Mute => ViewerTexts.TipMute.Now + KeyNote("mute"), OsdHit.Volume => ViewerTexts.TipVolume.Now,
-        OsdHit.WorkChip => ViewerTexts.TipWorkChip.Now,
         OsdHit.Previous => ViewerTexts.TipPrevious.Now + KeyNote("previous"), OsdHit.Next => ViewerTexts.TipNext.Now + KeyNote("next"), OsdHit.CoverWindow => CoverTexts.OpenWindowTip.Now, OsdHit.AreaOne => ViewerTexts.OneCell.Format(CoverShapes.Name(host.Settings().CellShape)), OsdHit.AreaTwo => ViewerTexts.TwoCells.Format(CoverShapes.Name(CoverShapes.Cells(host.Settings().CellShape, 2))),
         OsdHit.AreaThree => ViewerTexts.ThreeCells.Format(CoverShapes.Name(CoverShapes.Cells(host.Settings().CellShape, 3))), OsdHit.AreaFree => ViewerTexts.AreaFreeTip.Now, OsdHit.AreaMore => ViewerTexts.AreaMoreTip.Now + KeyNote("coverWindow"),
-        OsdHit.AreaCut => CanCutBox ? EditTexts.BoxTip(host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin).Now + KeyNote("cutOriginal") : WholeFirst(PhotoCutTexts.Tip.Now + KeyNote("cutOriginal")),
-        OsdHit.AreaNew => WholeFirst(PhotoCutTexts.NewFileTip(host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin).Now),
+        OsdHit.TrimBlack => L.P("검은 띠 맞추기", "Trim black bars"),
+        OsdHit.LocalCrop => L.P("앱에서만 · 다시 열어도 이대로 보여요. 원본은 그대로입니다.", "In app only · Remember the crop without changing the original."),
+        OsdHit.CropEdges => ViewerTexts.RowArea.Now,
+        OsdHit.AreaCut => L.P("원본 자르기 · 예전 파일은 휴지통으로", "Crop original · Previous file goes to the Recycle Bin") + RebuildTip,
+        OsdHit.AreaNew => PhotoCutTexts.NewFile.Now + RebuildTip,
         OsdHit.AreaSize => PhotoCutTexts.SizeTip.Now, OsdHit.Cut => CutTipNow(),
-        OsdHit.RemovePart => PartButtonTip(CutTexts.DiscardTip(host.Settings().Get(AppSettings.DiscardOriginal) == AppSettings.OriginalToBin)) + KeyNote("removePart"),
-        OsdHit.RemoveSave => PartButtonTip(CutTexts.KeepPartTip(host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin)) + KeyNote("cutPart"),
+        OsdHit.RemovePart => PartButtonTip(CutTexts.DiscardTip(host.Settings().Get(AppSettings.DiscardOriginal) == AppSettings.OriginalToBin)) + KeyNote("removePart") + MakingOn(),
+        OsdHit.RemoveSave => PartButtonTip(CutTexts.KeepPartTip(host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin)) + KeyNote("cutPart") + MakingOn(),
         OsdHit.PickPart => PartButtonTip(EditTexts.PickTip),
         OsdHit.PickedList => EditTexts.PickedListTip.Now,
         OsdHit.LagFix => ViewerTexts.LagFixTip.Now, OsdHit.LagHintClose => ViewerTexts.LagHintCloseTip.Now,
-        OsdHit.JoinPicked => EditTexts.JoinPickedTip(pickedParts.Count, PartReady, host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin).Now,
+        OsdHit.JoinPicked => EditTexts.JoinPickedTip(pickedParts.Count, PartReady, host.Settings().Get(AppSettings.NewFileOriginal) == AppSettings.OriginalToBin).Now + MakingOn(),
         OsdHit.SetCover => (BoxReady ? CoverTexts.SetBoxNowTip : CoverTexts.SetNowTip).Now,
+        OsdHit.SubtitleWork => subtitleTip,
         OsdHit.Album => ViewerTexts.TipAlbum.Now, OsdHit.Controls => ViewerTexts.TipControls.Now, OsdHit.Close => ViewerTexts.TipClose.Now + KeyNote("close"),
-        // The full-screen title bar's buttons, and the seek line of a video (how a part is marked on it): the old app's tips.
+        // The full-screen title bar's buttons: the old app's tips. Over the seek line only the picture and its time show (how a
+        // part is marked on it is in the settings' words and the guide).
         OsdHit.TitleMinimize => ViewerTexts.TipMinimize.Now, OsdHit.TitleWindowed => ViewerTexts.TipWindowed.Now, OsdHit.TitleClose => ViewerTexts.TipClose.Now + KeyNote("close"),
-        OsdHit.Seek => Motion ? ViewerTexts.SeekTip.Now : "",
         OsdHit.StyleChoice => StyleTip(),
         _ => "",
     };
@@ -206,21 +228,24 @@ public sealed partial class ViewerEngine {
         bool bar = BarVisibility.Bar(inputs) && size.Height > barHeight * 2, title = BarVisibility.Title(inputs);
         if (bar != barVisible) { barVisible = bar; PlaceSubtitles(); if (!bar) HidePreview(); }
         if (!barVisible && styleOpen) CloseStyleBar(back: false);
-        titleVisible = title;
+        titleVisible = title || fullScreen && barVisible && resultTitle.Length > 0;
         layout = renderer.Layout(State());
     }
 
     void Draw() {
         if (size.Width <= 0 || size.Height <= 0) return;
+        TakeReadyPreview();
         Arrange();
         var state = State();
         var frame = renderer.Draw(state, layout);
+        seekTipTopForChecks = layout.SeekTipTop;
         // (A thumbnail's picture shown while the file opens is made clear before what comes is drawn under it.)
         bool narrow = StillBefore(frame);
         Send(0, frame.Area);
         Send(1, frame.Bar);
         Send(2, frame.Corner);
         Send(3, frame.Title);
+        if (state.TitleVisible && resultSeen is { } seen) { resultSeen = null; seen(); }
         if (narrow) StillAfter();
         PlacePreview();
     }
@@ -234,9 +259,22 @@ public sealed partial class ViewerEngine {
     }
 
     /// <summary>Where a control inside the video is right now (pixels of the video area); empty when it is not shown.</summary>
+    public bool HiddenForChecks => host.Video.Cursor == HostCursor.None;
     public RectD PlaceOf(OsdHit hit) => layout.Of(hit);
     /// <summary>The seek line's place (pixels of the video area); empty when the bar is not shown.</summary>
     public RectD SeekLine => layout.Track;
+    internal Task<(RectD Area, RectD Text)> HandlesForChecks() {
+        var done = new TaskCompletionSource<(RectD, RectD)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Post(() => {
+            var box = RectD.Empty;
+            if (AreaViewNow is { } v && area.Area is { } current) {
+                var (middle, sides, tilt) = AreaModel.ToScreen(v, current);
+                box = AreaModel.Bounds(AreaModel.Corners(middle, sides, tilt));
+            }
+            done.SetResult((box, movingLive?.TextBox ?? RectD.Empty));
+        });
+        return done.Task;
+    }
     /// <summary>The size of the video area as the player knows it.</summary>
     public SizeD AreaSize => lastRoom;
     /// <summary>For the checks: the whole of what the player draws on, the strip under the picture included.</summary>
@@ -250,6 +288,16 @@ public sealed partial class ViewerEngine {
     /// <summary>For the checks: the line in the corner of the video right now.</summary>
     public string NoteForChecks => note;
 
+    string subtitleWork = "", subtitleShort = "", subtitleTip = "";
+    public event Action? SubtitleWorkClicked;
+    public void SubtitleWork(string label, string compact, string tip) => session.Post(() => {
+        if (subtitleWork == label && subtitleShort == compact && subtitleTip == tip) return;
+        subtitleWork = label;
+        subtitleShort = compact;
+        subtitleTip = tip;
+        if (barVisible && workLine.Length == 0) dirty = true;
+    });
+
     /// <summary>For the checks: what the bar says is being made.</summary>
     public string WorkForChecks => workLine;
 
@@ -258,6 +306,19 @@ public sealed partial class ViewerEngine {
 
     /// <summary>For the checks: the seek bar's small picture for the place under the pointer has come.</summary>
     public bool PreviewReadyForChecks => previewFrame != null;
+
+    // A mouse move can replace the layout before the next draw.
+    double? seekTipTopForChecks;
+
+    // Read the overlay, pointer and drop counter together between mouse events.
+    public Task<(bool Shown, double? Stamp, double? Target, long Drops, double? TipTop, bool Precise)> SeekHoverForChecks() {
+        var done = new TaskCompletionSource<(bool, double?, double?, long, double?, bool)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Post(() => {
+            bool shown = previewOn && previewFrame != null;
+            done.SetResult((shown, shown ? shownAt : null, previewMs, missedTotal, seekTipTopForChecks, shown && shownPrecise));
+        });
+        return done.Task;
+    }
 
     public void WindowShot(Action<RawFrame?> done) => session.Post(() =>
         session.Command((error, result) => done(error < 0 ? null : RawFrame.From(result, positionMs)), "screenshot-raw", "window", "bgra"));
@@ -268,6 +329,10 @@ public sealed partial class ViewerEngine {
     public void Mouse(HostMouseEvent e) => session.Post(() => OnMouse(e));
 
     void OnMouse(HostMouseEvent e) {
+        if (e.Kind != HostMouse.Move || !pointerInside || pointer.X != e.X || pointer.Y != e.Y) {
+            pointerAt = Now;
+            if (host.Video.Cursor == HostCursor.None) host.Video.Cursor = HostCursor.Arrow;
+        }
         if (MovingOnMouse(e)) return;
         var p = new PointD(e.X, e.Y);
         if (e.Kind is not (HostMouse.CaptureLost or HostMouse.Leave)) shiftDown = e.Shift;
@@ -391,6 +456,9 @@ public sealed partial class ViewerEngine {
         pointerInside = true;
         AheadMouse();
         switch (drag) {
+            case Drag.StartHandle: case Drag.EndHandle:
+                ChangeEdge(drag == Drag.StartHandle, layout.TimeAt(p.X, durationMs), preview: true);
+                return;
             case Drag.Seek:
                 HidePreview();
                 dragSeekMs = layout.TimeAt(p.X, durationMs);
@@ -420,11 +488,20 @@ public sealed partial class ViewerEngine {
         StylePointed(hit == OsdHit.StyleChoice ? layout.StyleAt(p) : -1);
         SetHot(hit);
         UpdateCursor(p, hit);
-        if (hit is OsdHit.Seek or OsdHit.Removed && Motion) {
+        var seek = layout.Of(OsdHit.Seek);
+        double nearTop = seek.Top - BarVisibility.BottomDistance * scale;
+        bool near = barVisible && Motion && !seek.IsEmpty && hit == OsdHit.None && p.Y < seek.Bottom;
+        bool keep = near && previewMs.HasValue && p.Y >= (layout.Preview.IsEmpty ? nearTop : layout.Preview.Top);
+        if (Motion && (hit is OsdHit.Seek or OsdHit.Removed || keep)) {
             double at = layout.TimeAt(p.X, durationMs);
             if (LeadOn) barLead.Note(Now, at);
             ShowPreview(at);
-        } else { HidePreview(); barLead.Clear(); }
+        } else {
+            HidePreview();
+            barLead.Clear();
+            if (near && p.Y >= nearTop && p.Y < seek.Top && LeadOn && !RestFor4K)
+                PreparePreview(layout.TimeAt(p.X, durationMs));
+        }
         dirty = true;
     }
 
@@ -449,6 +526,7 @@ public sealed partial class ViewerEngine {
         switch (hit) {
             case OsdHit.Seek:
                 if (!Motion) return;
+                if (CatchMarker(p)) return;
                 drag = Drag.Seek;
                 pressed = hit;
                 EndStepping();
@@ -476,7 +554,8 @@ public sealed partial class ViewerEngine {
                 if (!area.Editing && View.Overflows) { drag = Drag.Pan; dragFrom = p; poseAtDrag = pose; }
                 return;
             case OsdHit.TitleBar:
-                if (doubled) Asked?.Invoke(new ViewerRequest(ViewerAsk.LeaveFullScreen));
+                if (resultOpen != null) resultOpen();
+                else if (doubled) Asked?.Invoke(new ViewerRequest(ViewerAsk.LeaveFullScreen));
                 return;
             case OsdHit.Bar: return;
             // The second press of a double-click on the scissors is not one more click (it marked or cut once more).
@@ -496,6 +575,10 @@ public sealed partial class ViewerEngine {
         pressed = OsdHit.None;
         dirty = true;
         switch (was) {
+            case Drag.StartHandle: case Drag.EndHandle:
+                HidePreview();
+                ChangeEdge(was == Drag.StartHandle, layout.TimeAt(p.X, durationMs), preview: false);
+                return;
             case Drag.Seek: barLead.Clear(); SeekTo(layout.TimeAt(p.X, durationMs)); return;
             case Drag.Volume: return;
             case Drag.Area: area.Release(AreaViewNow); Publish(); return;
@@ -508,7 +591,6 @@ public sealed partial class ViewerEngine {
         switch (button) {
             case OsdHit.Play: TogglePause(); break;
             case OsdHit.Mute: Run("mute"); break;
-            case OsdHit.WorkChip: Asked?.Invoke(new ViewerRequest(ViewerAsk.OpenQueue)); break;
             case OsdHit.Previous: Navigate(-1); break;
             case OsdHit.Next: Navigate(1); break;
             case OsdHit.Close: case OsdHit.TitleClose: Asked?.Invoke(new ViewerRequest(ViewerAsk.Close)); break;
@@ -525,8 +607,11 @@ public sealed partial class ViewerEngine {
             case OsdHit.AreaThree: ChooseCells(3); break;
             case OsdHit.AreaFree: FreeShape(); break;
             case OsdHit.AreaMore: Asked?.Invoke(new ViewerRequest(ViewerAsk.CoverWindow)); break;
-            case OsdHit.AreaCut: CutOriginal(); break;
-            case OsdHit.AreaNew: PhotoBoxToNewFile(); break;
+            case OsdHit.LocalCrop: RememberCrop(); break;
+            case OsdHit.TrimBlack: DetectBars(); break;
+            case OsdHit.CropEdges: BeginEdges(); break;
+            case OsdHit.AreaCut: if (!BoxIsWholePhoto && VideoOnScreen) CutBox(true); else if (!VideoOnScreen) CutOriginal(); break;
+            case OsdHit.AreaNew: if (!BoxIsWholePhoto && VideoOnScreen) CutBox(false); else if (!VideoOnScreen) PhotoBoxToNewFile(); break;
             case OsdHit.AreaSize: AskAt(ViewerAsk.AreaSize, layout.Of(OsdHit.AreaSize)); break;
             case OsdHit.Cut: CutEntry(); break;
             case OsdHit.RemovePart: DiscardPart(); break;
@@ -540,6 +625,7 @@ public sealed partial class ViewerEngine {
             case OsdHit.StyleChoice: StyleClicked(p); break;
             case OsdHit.CoverWindow: Asked?.Invoke(new ViewerRequest(ViewerAsk.CoverWindow)); break;
             case OsdHit.SetCover: Run("makeCover"); break;
+            case OsdHit.SubtitleWork: SubtitleWorkClicked?.Invoke(); break;
             case OsdHit.Album: Asked?.Invoke(new ViewerRequest(ViewerAsk.OpenAlbum)); break;
             case OsdHit.Controls: AskAt(ViewerAsk.ShowControls, layout.Of(OsdHit.Controls)); break;
         }
@@ -586,7 +672,11 @@ public sealed partial class ViewerEngine {
         if (drag == Drag.Area) area.Cancel();
         if (drag == Drag.Frame) cover?.Frame.EndResize();
         if (drag == Drag.Spot) { spots.Cancel(); ApplyShaders(); }
-        if (drag == Drag.Seek) SeekTo(positionMs);
+        if (drag == Drag.Seek) {
+            barLead.Clear();
+            HidePreview();
+            SeekTo(positionMs);
+        }
         drag = Drag.None;
         pressed = OsdHit.None;
         host.Video.DropCapture();
@@ -602,6 +692,7 @@ public sealed partial class ViewerEngine {
     public void Command(string id, bool repeat = false) => session.Post(() => Run(id, repeat));
 
     void Run(string id, bool repeat = false) {
+        if (id == "escape" && drag == Drag.Seek) { CancelDrags(); return; }
         var settings = host.Settings();
         bool motion = Motion;
         // (Esc ends the way to level with a line before it does anything else: it would close the window or the thumbnail.)
@@ -659,7 +750,7 @@ public sealed partial class ViewerEngine {
             case "saveGif": if (motion && !repeat) SaveGif(); break;
             case "cutPart": if (motion && !repeat) CutPart(); break;
             case "removePart": if (motion && !repeat) DiscardPart(); break;
-            case "cutOriginal": if (!repeat) CutOriginal(); break;
+            case "cutOriginal": if (!repeat) { if (VideoOnScreen && area.Area != null && !BoxIsWholePhoto) CutBox(true); else if (!VideoOnScreen) CutOriginal(); } break;
             case "info": if (!repeat) ToggleInfo(); break;
             case "onTop": if (!repeat) Asked?.Invoke(new ViewerRequest(ViewerAsk.ToggleOnTop)); break;
             case "close": if (!repeat) Asked?.Invoke(new ViewerRequest(ViewerAsk.Close)); break;
@@ -667,7 +758,18 @@ public sealed partial class ViewerEngine {
             // Keys that keep their own job in every large view, and what only the controls window has.
             case "escape": Escape(repeat); break;
             case "enter": if (area.Editing) AreaEditing(false); break;
-            case "areaEdit": AreaEditing(!area.Editing); break;
+            case "selectRange": CutEntry(); break;
+            case "edgeNumbers":
+                if (!area.Editing) BeginEdges();
+                AskAt(ViewerAsk.AreaSize, layout.Of(OsdHit.CropEdges));
+                break;
+            case "thumbnailBox":
+                if (cover == null && area.Available) {
+                    thumbnailBox = true;
+                    AreaEditing(true);
+                }
+                break;
+            case "areaEdit": BeginEdges(); break;
             case "areaLarge": ToggleAreaView(); break;
             case "areaClear": DeleteDrawnArea(); break;
             case "areaRestore": if (!UndoCutInstead(repeat) && !UndoLevelInstead(repeat)) RestoreArea(); break;

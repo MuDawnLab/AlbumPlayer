@@ -10,6 +10,7 @@ namespace AlbumPlayer.App.Background;
 /// anywhere.
 /// </summary>
 public sealed class Watched {
+    internal Func<VolumeTable?>? Drives { get; init; }
     readonly LibraryStore? library;
     readonly List<ViewedRecord> viewed;
     readonly Dictionary<string, ResumeRecord> resume = new(StringComparer.OrdinalIgnoreCase);
@@ -44,7 +45,7 @@ public sealed class Watched {
         if (at >= 0) viewed.RemoveAt(at);
         viewed.Insert(0, record);
         if (viewed.Count > keep) viewed.RemoveRange(keep, viewed.Count - keep);
-        Quietly(library?.NoteViewed(record, keep));
+        Quietly(library?.NoteViewed(record, keep, Drives?.Invoke()));
     }
 
     /// <summary>The pages whose shuffle and last file are kept: the folders and the pages that gather folders (not This PC, the cover
@@ -78,7 +79,7 @@ public sealed class Watched {
         int keep = settings.Get(AppSettings.ResumePlaces);
         if (resume.Count > keep)
             foreach (var old in resume.Values.OrderBy(r => r.UsedUtc).Take(resume.Count - keep).ToList()) resume.Remove(old.Place);
-        Quietly(library?.NoteResume(record, keep));
+        Quietly(library?.NoteResume(record, keep, Drives?.Invoke()));
     }
 
     /// <summary>[최근 본 것 지우기]: the files looked at, and the file looked at last on every page, go. The shuffles stay.</summary>
@@ -124,6 +125,7 @@ public sealed class Watched {
 /// every write is handed to the database worker asynchronously.
 /// </summary>
 public sealed class AudioSyncStore {
+    internal Func<VolumeTable?>? Drives { get; init; }
     readonly LibraryStore? library;
     readonly Lock gate = new();
     readonly Dictionary<string, double> offsets = new(StringComparer.OrdinalIgnoreCase);
@@ -152,7 +154,7 @@ public sealed class AudioSyncStore {
             }
         }
         if (!changed) return;
-        library?.SetAudioSync(path, normalized, Clock.NowUtc()).ContinueWith(t => ErrorLog.Quiet(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
+        library?.SetAudioSync(path, normalized, Clock.NowUtc(), Drives?.Invoke()).ContinueWith(t => ErrorLog.Quiet(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
     }
 
     /// <summary>Replaces in-memory audio sync offsets after merging a backup into library.sqlite.</summary>

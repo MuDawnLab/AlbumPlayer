@@ -117,6 +117,7 @@ public static class DragManyCheck {
                     File.Copy(pictures[n % pictures.Count], file, true);
                     // (Old thumbnails: a copy has the time of what it was copied from.)
                     File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-30).AddSeconds(n++));
+                    File.Copy(file, room.Paths.FullFile(cover.Id, cover.Revision));
                 }
             });
             await Task.Run(() => catalog.LoadFirst(AlbumPlayer.Core.Place.Covered));
@@ -170,7 +171,7 @@ public static class DragManyCheck {
             var again = folder.LastComingForChecks!;
             var clock = Stopwatch.StartNew();
             again.Begin();
-            await MadeUp.Until(() => again.Ready, 30000);
+            await Task.Run(() => again.Done.WaitOne());
             Check(again.Files!.Count == Count && again.Files.SequenceEqual(coming.Files!), $"dragged again, the same copies are handed over ({clock.Elapsed.TotalMilliseconds:F0} ms)");
             Check(Directory.GetFiles(Path.Combine(room.Paths.WorkDir, "share")).Length == Count, "and no file was made twice");
             // Given up before anybody asked: nothing more is copied.
@@ -179,9 +180,9 @@ public static class DragManyCheck {
             var third = folder.LastComingForChecks!;
             third.Begin();
             third.Stop();
-            await MadeUp.Until(() => third.Ready, 30000);
+            await Task.Run(() => third.Done.WaitOne());
             int left = Directory.GetFiles(Path.Combine(room.Paths.WorkDir, "share")).Length;
-            Check(left < Count && third.Files!.SequenceEqual(inApp!), $"given up at once: {left} of {Count} were copied, and whoever asked now would get the originals");
+            Check(left < Count && third.Files!.Count == 0, $"cancelled drag copied {left} of {Count} files and did not hand over any originals");
             folder.Close();
         } catch (Exception problem) { Fail(problem.ToString()); }
         finally {

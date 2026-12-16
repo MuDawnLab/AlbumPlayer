@@ -27,7 +27,7 @@ public static class StepCheck {
         string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "data-" + Guid.NewGuid().ToString("N"));
         var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean);
         AppState.UseForChecks(basic);
-        var opened = await MadeUp.Open(data);
+        var opened = await MadeUp.Open(data, before: c => MadeCheck.OnlyOwnDrive(c, data));
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         await Task.Run(() => { ViewerSetup.PutFonts(opened.Paths); MpvLibrary.EnsureLoaded(); });
@@ -228,7 +228,7 @@ public static class StepCheck {
                 }
                 // What the player had then (said, to see why when it goes round early).
                 var asked = new List<string>();
-                foreach (string property in new[] { "current-ao", "aid", "audio-stream-silence", "audio-buffer", "loop-file", "keep-open", "framedrop", "video-sync" }) {
+                foreach (string property in new[] { "current-ao", "aid", "audio-stream-silence", "audio-buffer", "loop-file", "keep-open", "keep-open-pause", "framedrop", "video-sync" }) {
                     var told = new TaskCompletionSource<string>();
                     engine.AskForChecks(property, value => told.TrySetResult(Convert.ToString(value, System.Globalization.CultureInfo.InvariantCulture) ?? "-"));
                     asked.Add(property + " " + (await Task.WhenAny(told.Task, Task.Delay(1000)) == told.Task ? told.Task.Result : "?"));
@@ -239,6 +239,43 @@ public static class StepCheck {
                 Check(roundAt > 930 && roundAt < 1400, $"5 a second, no sound, played from 7.0 s to its end: the video went round after {roundAt:F0} ms, so the last picture had its 0.2 s (from {first:F0}; highest place told {highest:F0})");
                 engine.SetPaused(true);
                 await Task.Delay(200);
+                // Check the pictures themselves independently. Seeking while paused gives a
+                // reference for each of the final five frames and the first one after the loop.
+                Place(window, 640, 420);
+                await Settle(window, 300);
+                var samples = new Dictionary<int, RawFrame>();
+                foreach (int frame in new[] { 0, 36, 37, 38, 39, 35 }) {
+                    engine.Seek(frame * 200);
+                    if (!await Until(() => Math.Abs(At() - frame * 200) < 2, 2500)) break;
+                    await Task.Delay(100);
+                    if (await ViewerChecks.Shot(window) is { } image) samples[frame] = image;
+                }
+                var seen = new List<int>();
+                if (samples.Count == 6 && ViewerChecks.Apart(samples[39], samples[38]) > 0) {
+                    engine.Command("play");
+                    clock.Restart();
+                    while (clock.ElapsedMilliseconds < 2600) {
+                        if (await ViewerChecks.Shot(window) is not { } image) break;
+                        int frame = samples.MinBy(pair => ViewerChecks.Apart(image, pair.Value)).Key;
+                        if (seen.Count == 0 || seen[^1] != frame) seen.Add(frame);
+                        if (frame == 0 && seen.Count > 1) break;
+                        await Task.Delay(20);
+                    }
+                    engine.SetPaused(true);
+                }
+                Check(seen.Contains(39) && seen[^1] == 0, $"the final picture is visible before the loop: {string.Join(", ", seen)} ({samples.Count} references)");
+                engine.Seek(7800);
+                await Task.Delay(500);
+                Check(window.Status.Paused && Math.Abs(At() - 7800) < 2, "the paused last picture does not loop");
+                AppState.Change(AppSettings.GifEnd, AppSettings.EndStop);
+                AppState.Change(AppSettings.VideoEnd, AppSettings.EndStop);
+                engine.EndsChanged();
+                engine.Seek(7000);
+                await Task.Delay(300);
+                engine.Command("play");
+                bool started = await Until(() => !window.Status.Paused, 2000);
+                bool stopped = started && await Until(() => window.Status.Paused && At() >= 7790, 3000);
+                Check(stopped, $"a silent video set to stop stays at its end (at {At():F0}, paused {window.Status.Paused})");
             }
             window.Close();
             await Task.Delay(300);

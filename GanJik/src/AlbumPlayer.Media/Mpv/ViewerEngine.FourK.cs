@@ -148,11 +148,11 @@ public sealed partial class ViewerEngine {
         fourK = host.Settings().Get(AppSettings.LightDrawing) && Drawing.FourKClass(texWidth, texHeight) && coverShown == null && madeShown == null;
         if (!fourK || index >= items.Count) return;
         fourKPath = items[index].Path;
-        double fps = 1000 / frameMs;
+        double fps = speed * 1000 / frameMs;
         var help = KindsOn ? PlayKinds.OfFile(fourKPath) ?? PlayKinds.Of(KindNow) : null;
         bool changed = false;
-        if (FpsWay == AppSettings.FourKFixed) { if (fps > FpsLeast + 0.5) { fpsCap = FpsLeast; changed = true; } }
-        else if (FpsWay == AppSettings.FourKAuto && help is { Fps: > 0 } && help.Fps < fps - 0.5) { fpsCap = Math.Max(help.Fps, FpsLeast); changed = true; }
+        if (FpsWay == AppSettings.FourKFixed) { if (fps > FpsLeast) { fpsCap = FpsLeast; changed = true; } }
+        else if (FpsWay == AppSettings.FourKAuto && help is { Fps: > 0 } && Math.Max(help.Fps, FpsLeast) < fps - 0.5) { fpsCap = Math.Max(help.Fps, FpsLeast); changed = true; }
         if (FpsWay == AppSettings.FourKAuto && help is { Late: true }) SetLate(true);
         if (help is { Stuttered: true }) {
             if (host.Settings().Get(AppSettings.DrawScaler) == AppSettings.FourKAuto) { scalerEased = true; changed = true; }
@@ -233,7 +233,7 @@ public sealed partial class ViewerEngine {
         fpsQuietSince = now;
         if (NextFps(lower: false) is { } up && (fpsCeiling <= 0 || up <= fpsCeiling + 0.5)) {
             fpsRaisedAt = now;
-            SetFps(up >= 1000 / frameMs - 0.5 ? 0 : up);
+            SetFps(up >= speed * 1000 / frameMs - 0.5 ? 0 : up);
         }
         double nextFps = now + FpsQuietMs;
         return gpuNext > 0 ? Math.Min(gpuNext, nextFps) : nextFps;
@@ -269,7 +269,7 @@ public sealed partial class ViewerEngine {
     /// <summary>The next step of the scenes a second, down or up (null: none). Up from the last step is all of them.</summary>
     double? NextFps(bool lower) {
         if (frameMs <= 0) return null;
-        double fps = 1000 / frameMs, now = fpsCap > 0 ? fpsCap : fps;
+        double fps = speed * 1000 / frameMs, now = fpsCap > 0 ? fpsCap : fps;
         var steps = PlaySteps.For(fps, FpsLeast);
         if (lower) { foreach (double s in steps) if (s < now - 0.5) return s; return null; }
         for (int i = steps.Count - 1; i >= 0; i--) if (steps[i] > now + 0.5) return steps[i];
@@ -342,9 +342,23 @@ public sealed partial class ViewerEngine {
         if (infoOn) { BuildInfo(); dirty = true; }
     }
 
+    void RateChanged() {
+        sceneTimes.Clear();
+        busyNextAt = Now + SettleAfterMs;
+        if (!fourK || frameMs <= 0) return;
+        fpsCeiling = fpsRaisedAt = 0;
+        fpsQuietSince = Now;
+        double actual = speed * 1000 / frameMs;
+        if (FpsWay == AppSettings.FourKFixed) fpsCap = actual > FpsLeast ? FpsLeast : 0;
+        else if (fpsCap >= actual) fpsCap = 0;
+        if (loaded && !failed) ApplyFps();
+    }
+
     /// <summary>The player's filter for the scenes a second: what is set, once a second while the window is minimized (③), or none.</summary>
     void ApplyFps() {
-        double cap = fourK && hiddenNow && RestOn ? HiddenFps : fpsFilterBad ? 0 : fpsCap;
+        double limit = fourK && hiddenNow && RestOn ? HiddenFps : fpsFilterBad ? 0 : fpsCap;
+        // The filter drops source frames before speed is applied.
+        double cap = limit / speed;
         string want = cap > 0 ? "@" + FpsLabel + ":lavfi-fps=fps=" + cap.ToString("0.###", Inv) : "";
         if (want == vfNow) return;
         if (vfNow.Length > 0) session.Command("vf", "remove", "@" + FpsLabel);

@@ -1,7 +1,10 @@
 using System.Diagnostics;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AlbumPlayer.App;
 using AlbumPlayer.App.Background;
 using AlbumPlayer.App.Viewer;
@@ -22,13 +25,13 @@ namespace AlbumPlayer.Checks;
 public static class ViewerChecks {
     static async Task<bool> Until(Func<bool> done, int ms = 8000) => await MadeUp.Until(done, ms);
 
-    static Task<RawFrame?> Shot(ViewerWindow window) {
+    internal static Task<RawFrame?> Shot(ViewerWindow window) {
         var done = new TaskCompletionSource<RawFrame?>(TaskCreationOptions.RunContinuationsAsynchronously);
         window.Engine!.WindowShot(frame => done.TrySetResult(frame));
         return done.Task;
     }
 
-    static async Task<RawFrame?> Save(ViewerWindow window, string name) {
+    internal static async Task<RawFrame?> Save(ViewerWindow window, string name) {
         await Task.Delay(140);
         var frame = await Shot(window);
         if (frame == null) { Fail("no picture for " + name); return null; }
@@ -47,7 +50,7 @@ public static class ViewerChecks {
 
     // How far two pictures of the window are apart in the middle of the video area (the bar, the title and the
     // corner notes are not there): the average difference of a color number, 0..255.
-    static double Apart(RawFrame? a, RawFrame? b) {
+    internal static double Apart(RawFrame? a, RawFrame? b) {
         if (a == null || b == null || a.Width != b.Width || a.Height != b.Height) return 999;
         long sum = 0, count = 0;
         for (int y = a.Height / 4; y < a.Height * 13 / 20; y++)
@@ -67,10 +70,11 @@ public static class ViewerChecks {
     // A small window is as big as what it shows, at the scale of the monitor it is on.
     static void SizedRight(ToolWindow tool, string name) {
         var rect = WindowTools.WindowRect(Handle(tool));
+        var client = WindowTools.ClientRect(Handle(tool));
         double scale = tool.RenderScaling;
         var wants = tool.WantsForChecks;
-        bool ok = Math.Abs(rect.Width - wants.Width * scale) <= 3 && Math.Abs(rect.Height - wants.Height * scale) <= 3 && Math.Abs(WindowTools.ScaleOf(Handle(tool)) - scale) < 0.01;
-        Check(ok, $"{name} is as big as what it shows ({rect.Width}x{rect.Height} px at {rect.Left},{rect.Top}; wants {wants.Width:F0}x{wants.Height:F0} at scale {scale:F2}, Windows says {WindowTools.ScaleOf(Handle(tool)):F2})");
+        bool ok = Math.Abs(client.Width - wants.Width * scale) <= 3 && Math.Abs(client.Height - wants.Height * scale) <= 3 && Math.Abs(WindowTools.ScaleOf(Handle(tool)) - scale) < 0.01;
+        Check(ok, $"{name} fits its content (client {client.Width}x{client.Height}, outer {rect.Width}x{rect.Height} px at {rect.Left},{rect.Top}; wants {wants.Width:F0}x{wants.Height:F0} at scale {scale:F2}, Windows says {WindowTools.ScaleOf(Handle(tool)):F2})");
     }
 
     static void Move(ViewerWindow w, double x, double y) => w.Engine!.Mouse(new HostMouseEvent(HostMouse.Move, (int)x, (int)y));
@@ -252,6 +256,211 @@ public static class ViewerChecks {
         }
     }
 
+    public static async Task Slides() {
+        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "slides-" + Guid.NewGuid().ToString("N"));
+        ErrorLog.Use(data);
+        AppState.UseForChecks(SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight)
+            .With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean));
+        var opened = await MadeUp.Open(data, before: c => MadeCheck.OnlyOwnDrive(c, data));
+        AppState.UseForChecks(opened.Paths);
+        opened.Catalog.BinForChecks = _ => throw new IOException("Playback checks cannot recycle a file.");
+        ViewerWindow.TreatAsActive = true;
+        try {
+            var files = await Task.Run(() => {
+                ViewerSetup.PutFonts(opened.Paths);
+                MpvLibrary.EnsureLoaded();
+                string? folder = Environment.GetEnvironmentVariable("ALBUM_SLIDE_CHECK");
+                var sources = folder != null ? Directory.GetFiles(folder, "*", SearchOption.AllDirectories).OrderBy(Path.GetFileName).ToArray()
+                    : new[] { TestMedia.Photo("p-12mp-a.jpg", 4000, 3000, 3), TestMedia.Videos()[0], TestMedia.Photo("slide-last.jpg", 1200, 800, 1) };
+                return sources.Select((source, index) => {
+                    string copy = Path.Combine(Directory.CreateDirectory(Path.Combine(data, "slides", index.ToString())).FullName, Path.GetFileName(source));
+                    File.Copy(source, copy);
+                    return copy;
+                }).ToArray();
+            });
+            var hashes = await Task.Run(() => files.Select(EditCheck.Hash).ToArray());
+            var items = files.Select(p => new ViewerItem(p, Path.GetFileName(p), FileKinds.Of(p))).ToArray();
+            var window = ViewerWindows.Open(opened.Catalog, items, 0, null)!;
+            Check(await Until(() => window.Status.Showing), "first photo visible");
+            var list = new AlbumPlayer.Data.SavedPlaylist("산책", 1.5m, [files[1], files[0], files[2]]);
+            await opened.Library.SavePlaylist(list);
+            var editor = window.OpenPlaylists();
+            Place(editor, 480, 500);
+            await Task.Delay(500);
+            editor.LoadList((await opened.Library.Playlists()).Single());
+            await Settle(editor);
+            var rows = editor.GetVisualDescendants().OfType<ListBox>().Single();
+            Point Center(int index) {
+                var row = rows.ContainerFromIndex(index)!;
+                return row.TranslatePoint(new Rect(row.Bounds.Size).Center, editor)!.Value;
+            }
+            var pointer = new Pointer(1, PointerType.Mouse, true);
+            var left = new PointerPointProperties(RawInputModifiers.LeftMouseButton, PointerUpdateKind.LeftButtonPressed);
+            rows.RaiseEvent(new PointerPressedEventArgs(rows, pointer, editor, Center(1), 1, left, KeyModifiers.None, 1));
+            rows.RaiseEvent(new PointerEventArgs(InputElement.PointerMovedEvent, rows, pointer, editor, Center(0), 2, left, KeyModifiers.None));
+            rows.RaiseEvent(new PointerReleasedEventArgs(rows, pointer, editor, Center(0), 3, new PointerPointProperties(), KeyModifiers.None, MouseButton.Left));
+            Check(rows.Items[0]?.ToString() == files[0], "dragging the second row to the first reorders the list");
+            editor.GetVisualDescendants().OfType<Button>().Single(b => b.Content?.ToString() == SlideTexts.Save.Now)
+                .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check(await Until(() => editor.GetVisualDescendants().OfType<TextBlock>().Any(t => t.IsEffectivelyVisible && t.Text?.Replace("\u2060", "") == SlideTexts.Done.Now)),
+                "save reordered list");
+            await Snap(editor, "slide-saved");
+            editor.Close();
+            editor = window.OpenPlaylists();
+            Place(editor, 480, 500);
+            await Settle(editor);
+            var restored = (await opened.Library.Playlists(opened.Catalog.PlaybackVolumes)).Single();
+            Check(restored.Files.SequenceEqual(files) && restored.Originals is { Length: 3 } && restored.Seconds == 1.5m, "saved order and original identities survive reopening");
+            var chooser = editor.GetVisualDescendants().OfType<ComboBox>().Single();
+            Check(await Until(() => chooser.ItemCount == 1), "saved playlist appears in the dropdown");
+            chooser.SelectedIndex = 0;
+            await Task.Delay(400);
+            Directory.CreateDirectory(OutFolder);
+            using (var picture = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize((int)editor.Bounds.Width, (int)editor.Bounds.Height), new Vector(96, 96))) {
+                picture.Render(editor);
+#pragma warning disable CS0618
+                picture.Save(Path.Combine(OutFolder, "slides.png"));
+#pragma warning restore CS0618
+            }
+            window.WindowState = WindowState.Minimized;
+            editor.Play();
+            Check(await Until(() => window.WindowState != WindowState.Minimized && window.IsVisible), "starting playback restores a minimized viewer");
+            await Task.Delay(550);
+            Check(window.Status.Item?.Path == files[0], "drag order starts with photo");
+            await Save(window, "slide-photo");
+            Check(await Until(() => window.Status is { Index: 1, Showing: true, Motion: true }), "photo followed by video");
+            await Save(window, "slide-video");
+            double furthest = 0;
+            bool last = await Until(() => {
+                if (window.Status.Index == 1) furthest = Math.Max(furthest, window.Status.PositionMs);
+                return window.Status is { Index: 2, Showing: true };
+            }, 90000);
+            Check(last && furthest > 1500, $"video followed by still photo, observed {furthest} ms");
+            Check(window.StartSlides(null, 1), "play folder");
+            Check(await Until(() => window.Status is { Index: 0, Showing: true }), "folder restarted");
+            window.Engine!.StopSlideshow();
+            await Task.Delay(1400);
+            Check(window.Status.Index == 0, "stop leaves photo on screen");
+            if (restored.Originals is { } stamps) {
+                var missing = items[0] with { PlaylistOriginal = stamps[0] with { Size = stamps[0].Size + 1 } };
+                window.StartSlides([missing], 1);
+                Check(await Until(() => window.Status.Failed && !window.Status.Showing && window.Status.OpenedFile == null),
+                    "a different file at the saved path is not played");
+            }
+            window.Hide();
+            AlbumPlayerApp.OpenAlone(opened.Catalog, files[1]);
+            Check(await Until(() => window.IsVisible && window.Status is { Showing: true, Motion: true } && window.Status.Item?.Path == files[1]),
+                "opening a file from outside restores the hidden viewer");
+            await SeekAndReturn(window);
+            await OtherWindow(window, data);
+            Check(await Task.Run(() => files.Select(EditCheck.Hash).SequenceEqual(hashes)), "playback leaves each file byte-for-byte intact");
+            var done = window.Engine.Ended;
+            window.Close();
+            await done;
+        } finally {
+            ViewerWindow.TreatAsActive = false;
+            await MpvSessions.ShutdownAll(4000);
+            await MadeUp.Close(opened.Catalog, opened.Library, opened.Cache);
+            AppState.UseForChecks((AppPaths?)null);
+            AppState.UseForChecks(SettingsSnapshot.Empty);
+            MadeUp.Remove(data);
+        }
+    }
+
+    static async Task SeekAndReturn(ViewerWindow window) {
+        var engine = window.Engine!;
+        engine.SetPaused(true);
+        Place(window, 960, 600);
+        await Settle(window);
+        Move(window, 100, engine.AreaSize.Height - 2);
+        Check(await Until(() => window.Status.Paused && !engine.SeekLine.IsEmpty), "seek bar visible when paused");
+        var bar = engine.SeekLine;
+        double At(double f) => bar.Left + f * bar.Width;
+        Move(window, At(.25), bar.Top);
+        Check(await Until(() => engine.PreviewReadyForChecks), "hover displays a preview");
+        await Save(window, "slide-preview");
+        bar = engine.SeekLine;
+        Down(window, At(.25), bar.Top);
+        Move(window, At(1.1), bar.Top - 100);
+        Move(window, At(.2), bar.Top);
+        Move(window, At(.7), bar.Top);
+        Up(window, At(.7), bar.Top);
+        Check(await Until(() => !engine.PreviewReadyForChecks && Math.Abs(window.Status.PositionMs / window.Status.DurationMs - .7) < .02),
+            $"reversal lands where released ({window.Status.PositionMs}/{window.Status.DurationMs}, {bar} to {engine.SeekLine})");
+        await Task.Delay(400);
+        double kept = window.Status.PositionMs;
+        foreach (bool key in new[] { false, true }) {
+            bar = engine.SeekLine;
+            Down(window, At(.65), bar.Top);
+            Move(window, At(.1), bar.Top);
+            if (key) engine.Command("escape");
+            else engine.Mouse(new HostMouseEvent(HostMouse.CaptureLost, 0, 0));
+            await Task.Delay(450);
+            Check(window.IsVisible && window.Status.Paused && !engine.PreviewReadyForChecks && Math.Abs(kept - window.Status.PositionMs) < 100,
+                $"cancel seek with {(key ? "Esc" : "lost capture")} leaves the viewer on the original scene");
+        }
+        if (window.Engine == null) return;
+        window.ToggleFullScreen();
+        await Settle(window);
+        Move(window, engine.AreaSize.Width / 2, engine.AreaSize.Height / 2);
+        Check(await Until(() => window.Video.Host?.Cursor == HostCursor.None && engine.PlaceOf(OsdHit.Play).IsEmpty),
+            "pointer and controls hide in full screen");
+        Move(window, engine.AreaSize.Width / 2, 8);
+        Check(await Until(() => !engine.PlaceOf(OsdHit.TitleClose).IsEmpty && !window.TitleBar.IsVisible && window.Video.Host?.Cursor != HostCursor.None),
+            "moving to the top shows the full-screen title and pointer");
+        window.ToggleFullScreen();
+        Check(await Until(() => window.TitleBar.IsVisible), "normal title returns");
+        engine.SetPaused(false);
+        Check(await Until(() => !window.Status.Paused && window.Status.PositionMs > kept), "play resumes after scrubbing");
+    }
+
+    static async Task OtherWindow(ViewerWindow first, string data) {
+        first.Engine!.SetPaused(true);
+        var files = await Task.Run(() => {
+            string folder = Directory.CreateDirectory(Path.Combine(data, "test-view")).FullName;
+            string source = TestMedia.Video("two-window.mp4", 640, 360, 30, 5, codec: "mpeg4")!;
+            var paths = new[] { Path.Combine(folder, "1.mp4"), Path.Combine(folder, "2.mp4") };
+            foreach (var path in paths) File.Copy(source, path);
+            File.WriteAllText(Path.ChangeExtension(paths[0], ".srt"), "1\n00:00:00,000 --> 00:00:04,800\n산책\n");
+            return paths;
+        });
+        var items = files.Select(p => new ViewerItem(p, Path.GetFileName(p), MediaKind.Video)).ToArray();
+        var other = ViewerWindows.Open(first.Catalog, items, 0, null)!;
+        try {
+            Place(first, 500, 420);
+            Place(other, 500, 420);
+            other.Position = new PixelPoint(first.Position.X + (int)(520 * first.RenderScaling), first.Position.Y);
+            Check(await Until(() => other.Status is { Showing: true, HasSound: true, Subtitle: not null } && first.Status.Paused),
+                "a second viewer opens with its own audio and subtitles");
+            other.Engine!.SetPaused(true);
+            await Until(() => other.Status.Paused);
+            other.ToggleFullScreen();
+            await Settle(other);
+            other.ToggleFullScreen();
+            await Settle(other);
+            Check(other.Status is { Subtitle: not null, SubtitlesVisible: true } && other.TitleBar.IsVisible, "subtitle and title after restoring the second viewer");
+            other.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Space, PhysicalKey = PhysicalKey.Space, Source = other });
+            Check(await Until(() => !other.Status.Paused && first.Status.Paused), "Space resumes only the addressed player");
+            other.Engine.Seek(4300);
+            Check(await Until(() => other.Status.PositionMs >= 4000) && await Until(() => other.Status.PositionMs < 3000 && other.Status.Index == 0),
+                "short video repeats in normal playback");
+            AppState.Change(AppSettings.GifEnd, AppSettings.EndNext);
+            other.Engine.EndsChanged();
+            other.Engine.Seek(4300);
+            Check(await Until(() => other.Status is { Showing: true, Index: 1 }), "short video advances when next file is selected");
+            other.WindowState = WindowState.Minimized;
+            await Until(() => other.WindowState == WindowState.Minimized);
+            first.Activate();
+            AlbumPlayerApp.OpenAlone(first.Catalog, files[0]);
+            Check(await Until(() => first.Status.Item?.Path == files[0] && first.Status.Showing && other.Status.Item?.Path == files[1]),
+                "outside file uses the visible viewer instead of the minimized one");
+        } finally {
+            var ended = other.Engine?.Ended;
+            other.Close();
+            if (ended != null) await ended;
+        }
+    }
+
     public static async Task Run() {
         Say("== the large view (real player, hidden window) ==");
         var videos = await Task.Run(TestMedia.Videos);
@@ -285,7 +494,7 @@ public static class ViewerChecks {
             return list;
         });
         // (A scene is saved the other way than at first, its own picture at its own size: that is what is looked at below.)
-        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean).With(AppSettings.SaveAsShown, false);
+        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, AppSettings.LanguageKorean).With(AppSettings.SaveAsShown, false);
         AppState.UseForChecks(basic);
         var opened = await MadeUp.Open(data);
         var catalog = opened.Catalog;
@@ -295,15 +504,6 @@ public static class ViewerChecks {
         // The ordinary check build is translated while it runs: its first seconds are slower than the real program's.
         bool measured = !System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported;
         ViewerWindow.TreatAsActive = true;
-        // The controls window made ahead is shown where nobody sees it. With real, visible windows (GANJIK_CHECK_SHOW=1)
-        // this is looked at for real; hidden, every window of the check is unseen anyway.
-        string unseen = "";
-        ToolWindow.UnseenShownForChecks = tool => {
-            nint handle = Handle(tool);
-            var rect = WindowTools.WindowRect(handle);
-            bool onAMonitor = Monitors.All().Any(m => rect.Left < m.Monitor.Right && rect.Right > m.Monitor.Left && rect.Top < m.Monitor.Bottom && rect.Bottom > m.Monitor.Top);
-            unseen = $"unseen {WindowTools.IsUnseen(handle)}, on a monitor {onAMonitor}, in front {WindowTools.Foreground() == handle}; at {rect}, shown to Windows {WindowTools.IsShownToWindows(handle)}";
-        };
         try {
             // The folder's list in memory, as it is when a large view is opened from a folder window.
             catalog.Open(media);
@@ -529,15 +729,10 @@ public static class ViewerChecks {
             Move(window, area.Width * 0.5, area.Height * 0.45);
             await Save(window, "viewer-9-box-drawing");
             Check(window.Video.Host!.Cursor == HostCursor.SizeAll, "inside the box the pointer is the four-way arrow");
-            // (A box drawn keeps the cells' shape, so its right side is not where the drag ended: it is looked for going right
-            // from the middle, at the height where the pointer was inside.)
-            bool onSide = false;
-            for (double x = 0.5; x <= 0.75 && !onSide; x += 0.004) {
-                Move(window, area.Width * x, area.Height * 0.45);
-                await Task.Delay(25);
-                onSide = window.Video.Host.Cursor == HostCursor.SizeWE;
-            }
-            Check(onSide, "on the box's right side the pointer is the left-right arrow");
+            // The selected shape can extend past the drag position. Probe its actual right edge.
+            var box = (await engine.HandlesForChecks()).Area;
+            Move(window, box.Right, box.Middle.Y);
+            Check(!box.IsEmpty && await Until(() => window.Video.Host.Cursor == HostCursor.SizeWE, 2000), $"the right edge at {box.Right:F0} has the left-right arrow");
             await Click(window, engine.PlaceOf(OsdHit.AreaDone));
             Check(await Until(() => !window.Status.AreaEditing, 2000), "[✓ 다 그렸어요] ends drawing");
             Move(window, area.Width * 0.5, area.Height - 20);
@@ -597,29 +792,26 @@ public static class ViewerChecks {
             from = LagWatch.Now;
             void Stall(string name) { stalls.Add($"{name} {watch.Between(from, LagWatch.Now).LongestMs:F0} ms"); from = LagWatch.Now; }
             var origin = window.Video.Host.ScreenOrigin();
-            await Until(() => window.SpareForChecks is { } filled && filled.ButtonsForChecks.Count >= Commands.Viewer.Count, 4000);
-            Check(window.SpareForChecks is { } ahead && ahead.ButtonsForChecks.Count >= Commands.Viewer.Count, $"the first controls window was made ahead while nothing was waiting, once ({ControlsWindow.MadeForChecks} made in all)");
             from = LagWatch.Now;
-            if (!NoFocusHook.Installed) Check(unseen.StartsWith("unseen True, on a monitor False, in front False", StringComparison.Ordinal), "while it was being made nobody could see or touch it, and it did not come in front (" + unseen + ")");
-            if (!NoFocusHook.Installed) Check(!window.SpareForChecks!.IsVisible, "made, it is off the screen until it is asked for");
-            Stall("(the time before, with the controls window made ahead)");
             window.OpenControlsForChecks(new PixelPoint(origin.X + 200, origin.Y + 60));
-            await Settle(window.ControlsForChecks!, 250);
-            Stall("the controls window, the first time");
+            await Settle(window, 250);
+            Stall("the right-click menu, the first time");
             var controls = window.ControlsForChecks!;
-            await Snap(controls, "viewer-14-controls");
-            SizedRight(controls, "the controls window");
-            var missing = Commands.Viewer.Where(c => SkipSlots.Exists(c, AppState.Settings)).Select(c => c.Id).Where(id => !controls.ButtonsForChecks.Any(b => b.Button.Command == id || b.Button.Wears == id)).ToList();
-            Check(missing.Count == 0, $"the controls window has a button for every command ({controls.ButtonsForChecks.Count} buttons{(missing.Count > 0 ? "; missing " + string.Join(", ", missing) : "")})");
+            await Snap(controls.WindowForChecks!, "viewer-14-controls");
+            var expectedButtons = ControlsList.Rows(AppState.Settings).SelectMany(r => r.Buttons).Select(b => b.Command).ToHashSet();
+            var shown = controls.LinesForChecks.Where(l => l.Node.Kind == MenuNodeKind.Command).Select(l => l.Node.Button!.Command).ToHashSet();
+            Check(expectedButtons.SetEquals(shown) && shown.Contains("openAdjust") && shown.Contains("movingWindow"),
+                $"the menu has every command of the enabled rows and opens the separate adjustment and motion tools ({shown.Count} lines)");
             var screen = window.Screens.ScreenFromWindow(window)!;
-            var rect = WindowTools.WindowRect(Handle(controls));
-            Check(rect.Height <= screen.WorkingArea.Height && rect.Width > 100, $"the controls window is no taller than the work area ({rect.Width}x{rect.Height} px of {screen.WorkingArea.Height})");
+            var rect = WindowTools.WindowRect(Handle(controls.WindowForChecks!));
+            Check(rect.Height <= screen.WorkingArea.Height && rect.Width > 100, $"the menu is no taller than the work area ({rect.Width}x{rect.Height} px of {screen.WorkingArea.Height})");
             controls.Close();
             await Task.Delay(300);
             from = LagWatch.Now;
             window.OpenControlsForChecks(new PixelPoint(origin.X + 200, origin.Y + 60));
-            await Settle(window.ControlsForChecks!, 250);
+            await Settle(window, 250);
             Stall("again");
+            Say($"opening the menu itself took {ControlsMenu.LastOpenMsForChecks:F0} ms");
             window.ControlsForChecks!.Close();
             await Task.Delay(200);
             from = LagWatch.Now;
@@ -771,7 +963,6 @@ public static class ViewerChecks {
             plain.Close();
         } finally {
             ViewerWindow.TreatAsActive = false;
-            ToolWindow.UnseenShownForChecks = null;
             await MpvSessions.ShutdownAll(4000);
             await MadeUp.Close(opened.Catalog, opened.Library, opened.Cache);
             AppState.UseForChecks((AppPaths?)null);

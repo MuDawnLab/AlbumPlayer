@@ -5,6 +5,8 @@
 param([switch]$SkipPublish, [int]$Runs = 7, [string[]]$Modes = @("r2r", "aot"))
 $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "dotnet-env.ps1")
+$albumGate = Enter-AlbumBuild
+try {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $out = Join-Path $ganjikRoot "out"
 # "powershell -File ... -Modes r2r,aot" hands the two over as one word: taken apart here.
@@ -14,7 +16,7 @@ function Publish([string]$project, [string]$mode, [string]$folder) {
     $target = Join-Path $out $folder
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $log = & $dotnet publish (Join-Path $ganjikRoot $project) -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=$mode" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
+    $log = & $dotnet publish (Join-Path $ganjikRoot $project) -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=$mode" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary @serialBuild 2>&1
     $ok = $LASTEXITCODE -eq 0
     Write-Host ("publish {0} ({1}): {2} in {3:N0} s" -f $folder, $mode, $(if ($ok) { "ok" } else { "FAILED" }), $clock.Elapsed.TotalSeconds)
     $log | Select-String -Pattern "error|warning" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(300, $_.Line.Length)) } | Sort-Object -Unique | Select-Object -First 25 | ForEach-Object { Write-Host ("    " + $_) }
@@ -83,3 +85,4 @@ foreach ($mode in $Modes) {
         Remove-Item -LiteralPath $data -Recurse -Force -ErrorAction SilentlyContinue
     } else { Write-Host "app: not published" }
 }
+} finally { Exit-AlbumBuild $albumGate }

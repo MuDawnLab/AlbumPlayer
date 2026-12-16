@@ -70,6 +70,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
     /// <summary>A tile was opened (double-click, Enter).</summary>
     public event Action<Tile>? Opened;
     public event Action? SelectionChanged;
+    internal event Action? ReplaceFolderSelection;
     /// <summary>The right button was clicked: on a tile (it is selected first) or on empty space (null).</summary>
     public event Action<Tile?, Point>? MenuAsked;
     /// <summary>Every tile in view has its picture, or what stands in for it (its name).</summary>
@@ -402,7 +403,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
     /// <param name="byDate">They are sorted by date modified.</param>
     /// <param name="place">Another number for every place that is gone to: how many columns show is decided anew there, and only
     /// there (the same place in another order, filtered or searched keeps them). Without it every page from the top is a new place.</param>
-    public void SetTiles(IReadOnlyList<Tile> next, bool fromTop, string? topTile = null, bool shuffle = false, int? place = null, bool byDate = false) {
+    public void SetTiles(IReadOnlyList<Tile> next, bool fromTop, string? topTile = null, bool shuffle = false, int? place = null, bool byDate = false, bool keepSelection = false) {
         using var doing = LagWatch.Doing("tile grid: new tiles");
         Connect();
         bool newPlace = place == null ? fromTop : place != placeShown;
@@ -410,9 +411,11 @@ public sealed class TileGrid : Panel, ICustomHitTest {
         // A range being drawn was drawn over the old tiles: what it held are their numbers, which mean other tiles
         // (or none) from here on. What is chosen so far stays chosen; the drawing ends.
         if (dragFrom != null) EndDrag();
-        var chosen = selected.Count > 0 && !fromTop ? selected.Where(i => i < tiles.Count).Select(i => tiles[i]).ToList() : null;
-        Tile? focused = !fromTop && focus >= 0 && focus < tiles.Count ? tiles[focus] : null;
-        Tile? anchored = !fromTop && anchor >= 0 && anchor < tiles.Count ? tiles[anchor] : null;
+        var chosen = selected.Count > 0 && (!fromTop || keepSelection && !newPlace) ? selected.Where(i => i < tiles.Count).Select(i => tiles[i]).ToList() : null;
+        bool keepFocus = !fromTop || keepSelection && !newPlace;
+        Tile? focused = keepFocus && focus >= 0 && focus < tiles.Count ? tiles[focus] : null;
+        Tile? anchored = keepFocus && anchor >= 0 && anchor < tiles.Count ? tiles[anchor] : null;
+        var precedingTiles = tiles;
         if (!fromTop && pendingTop == null) RememberTop();
         // (The tile that was moving is found again below, by its file, when the mouse is still on it.)
         Tile? hovered = !fromTop && hover >= 0 && hover < tiles.Count ? tiles[hover] : null;
@@ -420,7 +423,70 @@ public sealed class TileGrid : Panel, ICustomHitTest {
         Tile? pressed = !fromTop && pressArgs != null && pressTile >= 0 && pressTile < tiles.Count ? tiles[pressTile] : null;
         bool collapse = collapseOnRelease;
         StopMoving();
-        if (fromTop) { slideFrom = null; leaving = null; renames.Clear(); pendingTop = null; } else RememberPlaces(next);
+        GridLayout? kept = null;
+        bool foundRemoval = false, resizedCover = false, changedGroup = false;
+        if (!fromTop && !newPlace && place != null && LaidOut && tiles.Count > 0 && next.Count > 0 && layoutWidth == surface.Bounds.Width) {
+            var where = new Dictionary<string, int>(next.Count, StringComparer.Ordinal);
+            for (int i = 0; i < next.Count; i++) where.TryAdd(Identity(next[i]), i);
+            int[] changes = new int[tiles.Count];
+            Array.Fill(changes, -1);
+            int found = 0;
+            for (int i = 0; i < tiles.Count; i++) {
+                if (!where.Remove(Identity(tiles[i]), out int at)) continue;
+                changes[i] = at;
+                found++;
+            }
+            if (found < Math.Min(next.Count, tiles.Count)) {
+                var files = new Dictionary<string, int>(StringComparer.Ordinal);
+                foreach (int at in where.Values) files.TryAdd(next[at].Path, at);
+                for (int i = 0; i < tiles.Count; i++) {
+                    if (changes[i] >= 0 || !files.Remove(renames.GetValueOrDefault(tiles[i].Path, tiles[i].Path), out int at)) continue;
+                    changes[i] = at;
+                    found++;
+                }
+            }
+            // Only a newly made or changed cover can ask for a new width. A file's
+            // dimensions arriving in the background must not move the other tiles.
+            int CoverSpan(int old, int at) {
+                if (next[at].Cover is not { } cover) return 0;
+                if (old >= 0 && tiles[old].Cover is { } prior && prior.Id == cover.Id &&
+                    prior.Revision == cover.Revision && prior.Width == cover.Width && prior.Height == cover.Height) return 0;
+                int span = GridRules.SpanOf(cover.Aspect, cellShape, layout.Columns, wide);
+                if (old >= 0 && layout.PlacementOf(old).Span != span) resizedCover = true;
+                return span;
+            }
+            if (found > 0) {
+                // The list groups a file's covers together, but the file itself can have
+                // a different position on screen. Only reorder within those same slots.
+                Dictionary<int, int>? through = null;
+                Dictionary<int, int>? used = null;
+                foreach (var p in layout.Placements) {
+                    int at = changes[p.Tile];
+                    if (at < 0 || next[at] is not { Cover: { } cover, CoverCount: > 1, CoverNumber: > 0, Similar: null } tile) continue;
+                    int first = at - tile.CoverNumber + 1, last = first + tile.CoverCount - 1;
+                    if (first < 0 || last >= next.Count || next[first].Cover?.ItemId != cover.ItemId || next[last].Cover?.ItemId != cover.ItemId) continue;
+                    used ??= [];
+                    int slot = used.TryGetValue(first, out int previous) ? previous + 1 : first;
+                    used[first] = slot;
+                    if (slot != at) { changes[p.Tile] = slot; changedGroup = true; }
+                }
+                if (used != null) foreach (var (first, slot) in used) {
+                    int last = first + next[first].CoverCount - 1;
+                    if (slot < last) { (through ??= [])[slot] = last; changedGroup = true; }
+                }
+                kept = layout.KeepCells(changes, next.Count, CoverSpan, through);
+                foundRemoval = found < tiles.Count;
+            }
+        }
+        if (fromTop) { slideFrom = null; leaving = null; renames.Clear(); pendingTop = null; }
+        else if (kept != null) {
+            bool moved = foundRemoval || resizedCover || changedGroup;
+            if (moved) CapturePlaces(null);
+            // Removing a row above the viewport changes the row numbers, so keep
+            // the same visible tile and inset. At the top, always fill from row zero.
+            if (!moved || pendingWhole) pendingTop = null;
+        }
+        else RememberPlaces(next);
         tiles = next;
         aspects = new double[next.Count];
         families = new int[next.Count];
@@ -441,8 +507,26 @@ public sealed class TileGrid : Panel, ICustomHitTest {
             for (int i = 0; i < next.Count; i++) where[Identity(next[i])] = i;
             // (A file that just got its first cover, or lost its last one, is the same tile; it is known by another name then.)
             Dictionary<string, int>? firstOf = null;
+            Dictionary<(ulong Id, long Cover), int>? byNumber = null;
             bool Find(Tile tile, out int at) {
-                if (where.TryGetValue(Identity(tile), out at) || (at = FindRenamed(tile, next, where)) >= 0) return true;
+                bool SameFile(int i) => tile.File.FileId == 0 || next[i].File.FileId == 0 || next[i].File.FileId == tile.File.FileId;
+                if (where.TryGetValue(Identity(tile), out at) && SameFile(at)) return true;
+                if ((at = FindRenamed(tile, next, where)) >= 0 && SameFile(at)) return true;
+                // A name swap can reach a second window before the rename notification.
+                // Follow the file within this folder even when its old name still exists.
+                if (tile.File.FileId != 0) {
+                    if (byNumber == null) {
+                        byNumber = new();
+                        for (int i = 0; i < next.Count; i++) if (next[i].File.FileId != 0) {
+                            byNumber.TryAdd((next[i].File.FileId, next[i].Cover?.Id ?? 0), i);
+                            byNumber.TryAdd((next[i].File.FileId, 0), i);
+                        }
+                    }
+                    if ((byNumber.TryGetValue((tile.File.FileId, tile.Cover?.Id ?? 0), out at) ||
+                        byNumber.TryGetValue((tile.File.FileId, 0), out at)) &&
+                        StringComparer.OrdinalIgnoreCase.Equals(tile.Folder, next[at].Folder)) return true;
+                    return false;
+                }
                 if (tile.Cover != null) return where.TryGetValue(tile.Path, out at) && next[at].Cover == null;
                 if (firstOf == null) {
                     firstOf = new Dictionary<string, int>(next.Count, StringComparer.OrdinalIgnoreCase);
@@ -456,14 +540,35 @@ public sealed class TileGrid : Panel, ICustomHitTest {
             if (chosen != null) foreach (var tile in chosen) if (Find(tile, out int at)) selected.Add(at);
             if (focused != null && Find(focused, out int f)) focus = f;
             if (anchored != null && Find(anchored, out int a)) anchor = a;
-            if (topTile != null && where.TryGetValue(topTile, out int t)) { pendingTop = next[t]; pendingTopInset = 0; pendingWhole = false; }
+            if (topTile != null) {
+                if (where.TryGetValue(topTile, out int t)) pendingTop = next[t];
+                else if (!newPlace && keepSelection && next.Count > 0) {
+                    int previous = 0;
+                    while (previous < precedingTiles.Count && Identity(precedingTiles[previous]) != topTile) previous++;
+                    if (previous < precedingTiles.Count) {
+                        for (int i = previous + 1; i < precedingTiles.Count; i++)
+                            if (where.TryGetValue(Identity(precedingTiles[i]), out int after)) { pendingTop = next[after]; break; }
+                        if (pendingTop == null) for (int i = previous - 1; i >= 0; i--)
+                            if (where.TryGetValue(Identity(precedingTiles[i]), out int before)) { pendingTop = next[before]; break; }
+                    }
+                }
+                if (pendingTop != null) { pendingTopInset = 0; pendingWhole = false; }
+            }
         }
         if (pressTile < 0) pressArgs = null;
+        if (renames.Count > 0) {
+            // A records update can precede the directory update. Keep the mapping
+            // until the new names have actually been used to restore the selection.
+            var paths = next.Select(t => t.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            foreach (string path in renames.Where(p => paths.Contains(p.Value)).Select(p => p.Key).ToArray())
+                renames.Remove(path);
+        }
         if (fromTop && pendingTop == null) offset = 0;
         settled = false;
         FirstDrawAt = SettledAt = -1;
         surface.ForgetNames();
-        Relayout();
+        if (kept == null) Relayout();
+        else Apply(kept, layoutWidth, ++layoutVersion);
         if (hover >= 0) { HoverChanged(); nameCard.Move(TileBoxOf(hover)); } else nameCard.Hide();
         if (chosen != null && chosen.Count != selected.Count) SelectionChanged?.Invoke();
     }
@@ -472,6 +577,11 @@ public sealed class TileGrid : Panel, ICustomHitTest {
     readonly Dictionary<string, string> renames = new(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>This file is being given another name: what is chosen stays chosen.</summary>
+    public void RenamingTogether(IReadOnlyList<(string From, string To)> plan) {
+        foreach (var pair in plan) renames.Remove(pair.To);
+        foreach (var pair in plan) renames[pair.From] = pair.To;
+    }
+
     public void Renaming(string from, string to) { if (!PathText.Same(from, to)) { renames.Remove(to); renames[from] = to; } }
 
     // A renamed file's tile in the new list: the same cover under its new name, or (its covers may come a moment after its
@@ -711,6 +821,11 @@ public sealed class TileGrid : Panel, ICustomHitTest {
                 changed = true;
             }
         if (!changed && at >= tiles.Count) return;   // (the same list read anew: what slides goes on)
+        CapturePlaces(joined);
+    }
+
+    internal bool SlidingForChecks => slideFrom != null;
+    void CapturePlaces(List<Tile>? joined) {
         double left = SlideLeft(), cell = layout.CellWidth, half = GridRules.Gap / 2 / UiScale.Current;
         var was = new Dictionary<string, Point>(StringComparer.OrdinalIgnoreCase);
         int first = layout.RowAt(offset), last = layout.RowAt(offset + ViewHeight);
@@ -862,12 +977,11 @@ public sealed class TileGrid : Panel, ICustomHitTest {
                 if (awakeOnly && want.SavedFile == null && !catalog.Awake(want.Path)) continue;
                 if (row > last || row < first) want = want with { InView = false };
                 wants.Add(want);
-                // (Asking whether it is held moves it up among what is kept: only for the tiles in view, as before, and for the rows ahead
-                // while scrolled with the setting on.)
-                bool inView = row <= last && row >= first;
-                if ((inView || speed != 0) && catalog.Tiles.Get(want.Key) == null && !catalog.Tiles.IsFailed(want.Key)) {
+                // Probing the cache is not a display hit.
+                bool inView = want.InView;
+                if ((inView || speed != 0) && !catalog.Tiles.IsHeld(want.Key) && !catalog.Tiles.IsFailed(want.Key)) {
                     if (inView) allThere = false;
-                    if (speed != 0) coming += catalog.Tiles.PictureMs(want.SavedFile != null);
+                    if (speed != 0 && inView) coming += catalog.Tiles.PictureMs(want.SavedFile != null);
                 }
             }
         }
@@ -875,8 +989,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
             if (row >= layout.Rows) continue;
             AddRow(row, awakeOnly: row < first);
         }
-        // Past that, a row more while the hand reaches it sooner than what is asked comes: rows = speed × read time ÷ row height, one row
-        // at a time with what each adds (four screenfuls at most).
+        // Past that, a row more only as far as the visible work predicts. Extra rows must not extend their own horizon.
         if (speed != 0) {
             int step = speed > 0 ? 1 : -1, end = speed > 0 ? Math.Min(layout.Rows - 1, layout.RowAt(offset + ViewHeight * 5)) : layout.RowAt(Math.Max(0, offset - ViewHeight * 4));
             for (int row = speed > 0 ? ahead + 1 : aheadUp - 1; speed > 0 ? row <= end : row >= Math.Max(0, end); row += step) {
@@ -908,7 +1021,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
             for (int p = layout.RowStart(row); p < layout.RowEnd(row); p++) {
                 var tile = tiles[layout.Placements[p].Tile];
                 string key = Catalog.MemoryKeyOf(tile);
-                if (catalog.Tiles.Get(key) == null && !catalog.Tiles.IsFailed(key)) return false;
+                if (!catalog.Tiles.IsHeld(key) && !catalog.Tiles.IsFailed(key)) return false;
             }
         return true;
     }
@@ -923,7 +1036,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
                 if (layout.Placements[p].Tile >= tiles.Count) continue;
                 string key = Catalog.MemoryKeyOf(tiles[layout.Placements[p].Tile]);
                 inView++;
-                if (catalog.Tiles.Get(key) != null) continue;
+                if (catalog.Tiles.IsHeld(key)) continue;
                 missing++;
                 if (catalog.Tiles.IsFailed(key)) failed++;
                 LastMissingForChecks = key + " " + catalog.Tiles.StateForChecks(key) + $" wantsDirty={wantsDirty}";
@@ -1153,6 +1266,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
         if (properties.IsRightButtonPressed) nameCard.Hide();
         if (properties.IsLeftButtonPressed) {
             keepX = -1;
+            if (!control && !pickMode) ReplaceFolderSelection?.Invoke();
             if (tile >= 0) {
                 if (e.ClickCount == 2 && !control && !shift) {
                     if (openByDoubleClick) Opened?.Invoke(tiles[tile]);
@@ -1218,6 +1332,7 @@ public sealed class TileGrid : Panel, ICustomHitTest {
             dragTo = new Point(position.X, position.Y + offset);
             if (!dragging && (Math.Abs(dragTo.X - from.X) > 4 || Math.Abs(dragTo.Y - from.Y) > 4)) {
                 dragging = true;
+                if (!dragAdds) ReplaceFolderSelection?.Invoke();
                 edgeScroll.Start();
                 hover = -1;
                 nameCard.Hide();   // (a name does not come up over the rectangle)
@@ -1335,7 +1450,10 @@ public sealed class TileGrid : Panel, ICustomHitTest {
         if (wasRight && !wasDragging) {
             int tile = TileAt(position);
             // A right click on a tile that is not among the chosen ones chooses it alone, like File Explorer.
-            if (tile >= 0 && !selected.Contains(tile)) SelectOnly(tile);
+            if (tile >= 0 && !selected.Contains(tile)) {
+                ReplaceFolderSelection?.Invoke();
+                SelectOnly(tile);
+            }
             MenuAsked?.Invoke(tile >= 0 ? tiles[tile] : null, e.GetPosition(this));
         }
     }

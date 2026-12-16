@@ -122,6 +122,12 @@ public sealed class TextSetting : SettingDef {
 
 /// <summary>The settings that exist so far. Later steps add theirs here.</summary>
 public static class AppSettings {
+    public static bool IsConnection(SettingDef setting) =>
+        setting == AiProvider || setting == AiModel || setting == AiEndpoint || setting == AiEffort ||
+        setting == SubAiProvider || setting == SubAiModel || setting == SubAiEndpoint || setting == SubAiEffort ||
+        setting == SttProvider || setting == SttModel || setting == SttEndpoint ||
+        setting == ImgEditProvider || setting == ImgEditUpscaleModel || setting == ImgEditEraseModel;
+
     public const string ThemeSystem = "system", ThemeLight = "light", ThemeDark = "dark";
     public const string LanguageWindows = "", LanguageKorean = "ko", LanguageEnglish = "en",
         LanguageJapanese = "ja", LanguageChineseSimplified = "zh-Hans", LanguageChineseTraditional = "zh-Hant";
@@ -181,6 +187,59 @@ public static class AppSettings {
     };
 
     /// <summary>Contextual first-use tips near key features. On at first; each tip can be dismissed individually or all turned off.</summary>
+    public static readonly ChoiceSetting HdrCurve = new() {
+        Key = "hdrCurve", Title = new("밝은 부분을 화면에 맞추는 방법", "How to fit highlights to the screen"), Default = "spline",
+        Choices = [
+            new("spline", new("부드럽게 (Spline)", "Smooth (Spline)"), Lags.None),
+            new("bt.2390", new("밝은 곳 위주로 (BT.2390)", "Highlights (BT.2390)"), Lags.None),
+            new("mobius", new("중간색 유지 (Mobius)", "Keep midtones (Mobius)"), Lags.None),
+            new("clip", new("최대 밝기에서 자르기", "Clip at peak brightness"), Lags.None),
+        ],
+    };
+    public static readonly ChoiceSetting HdrTarget = new() {
+        Key = "hdrTarget", Title = new("최대 밝기를 어떻게 정할까요?", "How should peak brightness be set?"), Default = "auto",
+        Choices = [
+            new("auto", new("화면에 맞추기", "Use display settings"), Lags.None),
+            new("manual", new("아래 값 사용", "Use the value below"), Lags.None),
+        ],
+    };
+    public static readonly ChoiceSetting HdrMeasure = new() {
+        Key = "hdrMeasure", Title = new("장면마다 밝기를 다시 잴까요?", "Measure brightness for each scene?"), Default = "no",
+        Choices = [
+            new("no", new("영상에 기록된 밝기 사용", "Use video metadata"), Lags.None),
+            new("yes", new("장면마다 측정", "Measure each scene"), Lag.May(new("장면마다 밝기를 재면 그래픽 카드에 부담이 늘어 영상이 끊길 수 있습니다.", "Measuring scene brightness adds GPU work and may cause stutter."), new("장면마다 밝기를 재면 그래픽 카드에 부담이 늘어 영상이 끊길 수 있습니다.", "Measuring scene brightness adds GPU work and may cause stutter."))),
+        ],
+    };
+    public static readonly NumberSetting HdrPeak = new() {
+        Key = "hdrPeak", Title = new("화면의 최대 밝기 (니트)", "Peak brightness (nits)"), Lag = Lags.None, Heavier = Heavier.Neither,
+        Min = 10, Max = 10000, Default = 203,
+    };
+    public static readonly NumberSetting GapDb = new() {
+        Key = "gapDb", Title = new("무음 기준 (dB)", "Silence threshold (dB)"), Lag = Lags.None, Heavier = Heavier.Neither, Min = -100, Max = 0, Default = -40,
+    };
+    public static readonly NumberSetting GapQuiet = new() {
+        Key = "gapQuiet", Title = new("무음 길이 (ms)", "Minimum silence (ms)"), Lag = Lags.None, Heavier = Heavier.Neither, Min = 1, Max = 3600000, Default = 800,
+    };
+    public static readonly NumberSetting GapBlack = new() {
+        Key = "gapBlack", Title = new("검은 화면 밝기 (%)", "Black pixel threshold (%)"), Lag = Lags.None, Heavier = Heavier.Neither, Min = 0, Max = 100, Default = 10,
+    };
+    public static readonly NumberSetting GapDark = new() {
+        Key = "gapDark", Title = new("검은 화면 길이 (ms)", "Minimum black duration (ms)"), Lag = Lags.None, Heavier = Heavier.Neither, Min = 1, Max = 3600000, Default = 500,
+    };
+    public static readonly NumberSetting GapChange = new() {
+        Key = "gapScene", Title = new("장면 전환 기준 (%)", "Scene change threshold (%)"), Lag = Lags.None, Heavier = Heavier.Neither, Min = 1, Max = 100, Default = 10,
+    };
+    public static readonly TextSetting MenuRows = new() {
+        Key = "menuRows", Title = new("오른쪽 클릭 메뉴에 보일 항목", "Items in the right-click menu"), Lag = Lags.None,
+    };
+    public static readonly NumberSetting IdlePointer = new() {
+        Key = "idlePointer", Title = new("전체 화면에서 마우스 포인터 숨기기 (0초면 계속 표시)", "Hide the full-screen pointer after inactivity (0 keeps it visible)"),
+        Min = 0, Max = 3600, Default = 2, Lag = Lags.None, Heavier = Heavier.Neither,
+    };
+    public static readonly NumberSetting PressCpu = new() {
+        Key = "pressCpu", Title = new("모두 시작 후 재생 중 CPU 상한", "CPU limit during playback after Start all"),
+        Min = 1, Max = 100, Default = 15, Lag = Lags.MakingWhilePlaying, Heavier = Heavier.Bigger, Unit = Texts.Percent,
+    };
     public static readonly ToggleSetting FirstTips = new() {
         Key = "firstTips",
         On = Lags.None, Off = Lags.None,
@@ -217,8 +276,8 @@ public static class AppSettings {
         Key = "checkUpdates",
         Title = new LocalText("새 버전 알림", "New version notices"),
         Description = new LocalText(
-            "GitHub에서 받은 버전에만 있어요. 켜 두면 켤 때마다 한 번 GitHub에 새 버전이 있는지 묻고, 있으면 앨범창에 [다운로드 페이지]가 있는 알림이 떠요. 사진이나 개인 정보는 보내지 않아요. Microsoft Store에서 받은 버전은 스토어가 새 버전으로 바꿔 줘서 이 설정이 없어요.",
-            "Only in the copy downloaded from GitHub. When it is on, the app asks GitHub once at each start whether a new version is out, and if so a notice with [Download page] shows in the album window. No photos or personal information are sent. The copy from the Microsoft Store is updated by the Store and has no such setting."),
+            "GitHub 판은 켤 때 새 버전이 있는지 확인해요. 자동 업데이트가 준비되면 새 소식을 먼저 보거나 바로 업데이트할 수 있어요. 준비되지 않았거나 이전 버전으로 돌아오면 다운로드 페이지에서 직접 받을 수 있어요. Microsoft Store 판은 스토어에서 업데이트해요.",
+            "The GitHub build checks for updates on startup. When an automatic update is ready, read the notes or update now. If unavailable or rolled back, use the download page. Microsoft Store builds update through the Store."),
         Default = UpdatesOn,
         Choices = [
             new(UpdatesOn, new LocalText("알림 받기", "Get notices"), Lags.None),
@@ -258,6 +317,14 @@ public static class AppSettings {
     };
 
     /// <summary>Whether wide pictures span 1 to 3 grid cells to best match their aspect ratio.</summary>
+    public static readonly ToggleSetting ShowHideThumbnail = new() {
+        Key = "showHideThumbnail", Default = false,
+        Title = new LocalText("썸네일 숨기기 메뉴 표시", "Show the Hide thumbnail command"),
+        Description = new LocalText("앨범창과 뷰어창에서 썸네일을 오른쪽 클릭하면 숨기기 메뉴가 나타나요. 꺼도 숨긴 썸네일은 다시 표시할 수 있어요.",
+            "Right-click a thumbnail in the album or viewer to hide it. You can still restore hidden thumbnails when this is off."),
+        On = Lags.None, Off = Lags.None,
+    };
+
     public static readonly ToggleSetting WideTiles = new() {
         Key = "wideTiles",
         On = Lags.None, Off = Lags.None,
@@ -648,6 +715,18 @@ public static class AppSettings {
         Unit = new LocalText("px", "px"),
     };
 
+    /// <summary>How long the subtitle explorer stops following the line being said after the person moved the list themself.</summary>
+    public static readonly NumberSetting SubtitleExplorerFollowPause = new() {
+        Key = "subExplorerFollowPause",
+        Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자막 탐색기를 직접 움직인 뒤 다시 따라가기까지", "Before the subtitle explorer follows again after you scroll it"),
+        Description = new LocalText(
+            "영상이 재생되는 동안 자막 탐색기 목록은 지금 나오는 줄을 가운데쯤에 두고 따라가요. 휠·스크롤바·끌기로 목록을 직접 움직이면 이 시간만큼 따라가기를 쉬고, 그 뒤 다시 지금 줄로 돌아가요. 마우스를 목록 위에 올려 두기만 해서는 멈추지 않아요.",
+            "While a video plays, the subtitle explorer list keeps the line being said near its middle. When you move the list yourself with the wheel, the scroll bar or by dragging, it stops following for this long, then goes back to the current line. Just resting the mouse on the list does not stop it."),
+        Min = 1, Max = 600, Default = 3, Step = 1,
+        Unit = new LocalText("초", "s"),
+    };
+
     /// <summary>Reduces GPU load when playing videos larger than the display (e.g., 4K on a 1080p screen). See <see cref="Drawing"/>.</summary>
     public static readonly ToggleSetting LightDrawing = new() {
         Key = "lightDrawing",
@@ -810,8 +889,8 @@ public static class AppSettings {
         Key = "restOthers",
         Title = new LocalText("4K 영상을 트는 동안 앱의 다른 일", "The program's other work while a 4K video plays"),
         Description = new LocalText(
-            "알아서: 4K 영상을 트는 동안 앨범창의 움직이는 썸네일을 멈추고, 재생바 미리보기와 앞뒤 장면을 미리 읽어 두지 않고, 뒤에서 파일을 만드는 일은 쉬어요. 영상 창을 내려 두면 영상은 1초에 1장만 그리고 소리는 그대로 내요. 쉬지 않기: 다른 영상과 똑같이 해요.",
-            "Automatically: while a 4K video plays, the album's moving thumbnails stop, the playback bar's preview and the scenes around are not read ahead, and making files behind rests. While the video's window is minimized, the video is drawn once a second and its sound goes on. Never: as with other videos."),
+            "알아서: 4K 영상을 트는 동안 앨범창의 움직이는 썸네일을 멈추고, 재생바 미리보기를 미리 읽거나 마우스를 멈춘 곳을 정확한 장면으로 다시 읽지 않고, 앞뒤 장면을 미리 읽어 두지 않고, 뒤에서 파일을 만드는 일은 쉬어요. 영상 창을 내려 두면 영상은 1초에 1장만 그리고 소리는 그대로 내요. 쉬지 않기: 다른 영상과 똑같이 해요.",
+            "Automatically: while a 4K video plays, the album's moving thumbnails stop, the playback bar's preview is neither read ahead nor read again exactly where the mouse rests, the scenes around are not read ahead, and making files behind rests. While the video's window is minimized, the video is drawn once a second and its sound goes on. Never: as with other videos."),
         Default = FourKAuto,
         Choices = [
             new(FourKAuto, new LocalText("알아서", "Automatically"), Lags.None),
@@ -844,7 +923,7 @@ public static class AppSettings {
         Description = new LocalText(
             "영상이 재생 중에 버벅이면 화면 오른쪽 아래, 재생바 바로 위에 작은 창이 떠요. [렉 줄이기]를 누르면 까닭을 보고 설정을 한 번에 바꿀 수 있어요. X를 누르면 그 영상에서는 다시 뜨지 않아요. 영상을 열거나 다른 곳으로 옮길 때 잠깐 놓치는 장면으로는 뜨지 않아요. 꺼 두어도 영상을 오른쪽 클릭하면 [렉 줄이기]가 있어요.",
             "When a video stutters while it plays, a small window comes up at the bottom right, just above the playback bar. Press [Reduce lag] to see why and change the settings in one go. Press X and it won't come up again for that video. Scenes missed for a moment while a video opens or jumps to another place don't bring it up. Even with this off, [Reduce lag] is there when you right-click the video."),
-        Default = true,
+        Default = false,
     };
 
     /// <summary>A video the graphics card can't keep up with is drawn smaller and stretched
@@ -1066,8 +1145,8 @@ public static class AppSettings {
             "Drives: on, a little more is read where the bar is heading while it is dragged (16 MB at a time at most), only from the drive the video plays from."),
         Title = new LocalText("재생바를 끌 때 갈 곳을 미리 불러 두기", "Read ahead where the seek bar is heading"),
         Description = new LocalText(
-            "재생바 위에서 마우스를 움직이거나 끌 때, ← →를 누르고 있을 때 움직이는 방향을 보고 곧 갈 곳의 미리보기와 장면을 먼저 불러 둬요. 지금 가리키는 곳을 늘 먼저 불러오고, 손을 멈추거나 되돌리면 바로 그만 불러와요. SSD에 있는 영상은 원래 빨라서 미리보기만 먼저 불러오고 장면은 미리 불러오지 않아요.",
-            "While the mouse moves over or drags the seek bar, or ← → is held, the way the hand is going is followed and the preview and scene of where it is about to be are read first. Where it points now is always read first, and reading stops as soon as the hand rests or turns back. On an SSD, fast already, only the preview is read first, not the scene."),
+            "재생바 위에서 마우스를 움직이거나 끌 때, ← →를 누르고 있을 때 움직이는 방향을 보고 곧 갈 곳의 미리보기와 장면을 먼저 불러 둬요. 지금 가리키는 곳을 늘 먼저 불러오고, 손을 멈추거나 되돌리면 바로 그만 불러와요. SSD에 있는 영상은 원래 빨라서 미리보기만 먼저 불러오고 장면은 미리 불러오지 않아요. 재생바에 마우스를 가까이 가져가면 첫 미리보기를 먼저 불러 둬요.",
+            "While the mouse moves over or drags the seek bar, or ← → is held, the way the hand is going is followed and the preview and scene of where it is about to be are read first. Where it points now is always read first, and reading stops as soon as the hand rests or turns back. On an SSD, fast already, only the preview is read first, not the scene. Moving the mouse near the seek bar reads the first preview before it gets there."),
         Default = true,
     };
 
@@ -1292,23 +1371,93 @@ public static class AppSettings {
         ],
     };
 
-    public const string CutCopy = "copy", CutExact = "exact";
+    public const string CutCopy = "copy", CutExact = "exact", CutQuick = "quick";
 
-    /// <summary>Video trim mode (stream-copy fast mode by default). The first copies the
-    /// part's bytes as they are (a copy of part of the file, nothing is made: <see cref="Lags.Copying"/>); the second
-    /// makes the video again while the video may play on (<see cref="Lags.MakingWhilePlaying"/>, as Make a GIF's
-    /// making).</summary>
+    /// <summary>How the setting's value makes a part (the quick and exact way by default).</summary>
+    public static CutHow CutHowOf(string value) => value switch { CutCopy => CutHow.Copy, CutExact => CutHow.Exact, _ => CutHow.Quick };
+
+    /// <summary>Video trim mode. The first (the default) makes again only the few pictures from the chosen start to the next key picture
+    /// and from the last key picture to the chosen end, with the original's own kind of video, and copies everything between: it ends
+    /// where it was chosen and the file stays of the original's kind (<see cref="Lags.MakingWhilePlaying"/>, as it makes pictures). The
+    /// second copies the part's bytes as they are (nothing is made: <see cref="Lags.Copying"/>); the third makes the whole part again
+    /// while the video may play on (<see cref="Lags.MakingWhilePlaying"/>, as Make a GIF's making).</summary>
     public static readonly ChoiceSetting CutWay = new() {
         Key = "cutWay",
         Title = new LocalText("구간을 자를 때", "When a part is cut"),
         Description = new LocalText(
-            "뷰어창에서 구간을 새 동영상 파일로 자르는 방법이에요. '화질 그대로 바로'는 다시 만들지 않고 그대로 옮겨서 몇 초면 끝나요. 대신 시작이 조금 앞으로 당겨질 수 있어요(재생바에 옅게 보여요). '정확히'는 고른 곳에서 딱 맞게 자르지만 영상을 다시 만들어서 오래 걸리고, 화질이 조금 바뀌고, mp4로 저장해요.",
-            "How the viewer cuts a part into a new video file. 'Quality as is, right away' copies it without making it again and is done in seconds, but the start may come a little earlier (it shows pale on the playback bar). 'Exactly' cuts right where you chose, but makes the video again: it takes long, the picture changes a little, and it is saved as MP4."),
-        Default = CutCopy,
+            "뷰어창에서 구간을 새 동영상 파일로 만들거나 버릴 때의 방법이에요. '빠르고 정확하게'는 고른 자리에서 딱 맞게 자르면서도, 자른 자리 근처 몇 초만 다시 만들고 나머지는 그대로 옮겨서 빨리 끝나요. 화질과 파일 형식도 원본 그대로예요. 이 컴퓨터나 이 영상으로는 그렇게 할 수 없으면 '정확히'로 만들고 알림에 한 줄 적어요. '화질 그대로 바로'는 다시 만들지 않고 그대로 옮겨서 몇 초면 끝나요. 대신 시작이 조금 앞으로 당겨질 수 있어요(재생바에 옅게 보여요). '정확히'는 고른 곳에서 딱 맞게 자르지만 영상 전체를 다시 만들어서 오래 걸리고, 화질이 조금 바뀌고, mp4로 저장해요.",
+            "How the viewer makes a part into a new video file or throws it away. 'Quick and exact' cuts right where you chose, yet makes again only a few seconds near each cut and copies the rest, so it is done quickly; the quality and the kind of file stay the original's. When this computer or this video can't be cut that way, it is made 'Exactly' and the notice says so in one line. 'Quality as is, right away' copies it without making it again and is done in seconds, but the start may come a little earlier (it shows pale on the playback bar). 'Exactly' cuts right where you chose, but makes the whole video again: it takes long, the picture changes a little, and it is saved as MP4."),
+        Default = CutQuick,
         Choices = [
+            new(CutQuick, new LocalText("빠르고 정확하게", "Quick and exact"), Lags.MakingWhilePlaying),
             new(CutCopy, new LocalText("화질 그대로 바로", "Quality as is, right away"), Lags.Copying),
             new(CutExact, new LocalText("정확히 (다시 만듦, 오래 걸림)", "Exactly (made again, takes long)"), Lags.MakingWhilePlaying),
         ],
+    };
+
+    /// <summary>A new video's sound made even in loudness (FFmpeg's loudnorm, EBU R128), off by default: the pictures are copied or made as
+    /// the cut way says, only the sound is made again.</summary>
+    public static readonly ToggleSetting NewSoundEven = new() {
+        Key = "newSoundEven",
+        On = Lags.MakingWhilePlaying, Off = Lags.None,
+        Title = new LocalText("새 동영상 소리 고르게", "Even out the sound of new videos"),
+        Description = new LocalText(
+            "구간을 새 파일로 만들거나 버리거나, 담은 구간을 이어 붙이거나 따로 저장하거나, 움짤을 MP4로 만들 때 소리 크기를 고르게 맞춰요. 너무 작은 곳은 키우고 너무 큰 곳은 줄여요. 화면은 그대로 두고 소리만 다시 만들어요.",
+            "When a part is made into a new file or thrown away, picked parts are joined or saved one by one, or a GIF is made as MP4, the loudness is evened out: quiet places get louder and loud places quieter. The picture stays as it is; only the sound is made again."),
+        Default = false,
+    };
+    public static readonly NumberSetting NewSoundEvenTarget = new() {
+        Key = "newSoundEvenTarget", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("소리 고르게: 맞출 크기", "Even sound: target loudness"),
+        Description = new LocalText(
+            "소리를 고르게 맞출 때 목표로 하는 크기예요(LUFS). 0에 가까울수록 커요. 유튜브는 −14, 방송은 −23 근처예요.",
+            "The loudness the sound is evened out to (LUFS). Closer to 0 is louder: YouTube plays near −14, broadcast near −23."),
+        Min = -30, Max = -9, Default = -16, Step = 1,
+        Unit = new LocalText("LUFS", " LUFS"),
+    };
+    /// <summary>A new video's sound with its steady noise lowered (FFmpeg's afftdn), off by default.</summary>
+    public static readonly ToggleSetting NewSoundQuiet = new() {
+        Key = "newSoundQuiet",
+        On = Lags.MakingWhilePlaying, Off = Lags.None,
+        Title = new LocalText("새 동영상 잡음 줄이기", "Reduce noise in new videos"),
+        Description = new LocalText(
+            "새 동영상을 만들 때 바람 소리, 에어컨 소리처럼 계속 깔리는 잡음을 줄여요. 세게 할수록 목소리가 조금 먹먹하게 들릴 수 있어요. 화면은 그대로 두고 소리만 다시 만들어요.",
+            "When a new video is made, steady noise such as wind or an air conditioner is lowered. The stronger it is, the more voices may sound a little muffled. The picture stays as it is; only the sound is made again."),
+        Default = false,
+    };
+    public static readonly NumberSetting NewSoundQuietStrength = new() {
+        Key = "newSoundQuietStrength", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("잡음 줄이기: 세기", "Noise reduction: strength"),
+        Description = new LocalText(
+            "잡음을 얼마나 줄일지예요(dB). 클수록 잡음이 더 줄지만 목소리가 먹먹해질 수 있어요.",
+            "How much the noise is lowered (dB). Higher lowers more noise, but voices may sound muffled."),
+        Min = 1, Max = 40, Default = 12, Step = 1,
+        Unit = new LocalText("dB", " dB"),
+    };
+    /// <summary>The subtitles shown in the viewer burned into a new video's pictures, off by default (the parts are then made again whole).</summary>
+    public static readonly ToggleSetting NewSubtitlesBurn = new() {
+        Key = "newSubtitlesBurn",
+        On = Lags.MakingWhilePlaying, Off = Lags.None,
+        Title = new LocalText("자막 넣어 만들기", "Burn subtitles into new videos"),
+        Description = new LocalText(
+            "뷰어창에서 자막을 켜고 본 동영상으로 새 파일을 만들 때, 그 자막을 화면에 새겨 넣어요. 글꼴·크기·위치·자막 시간 조정은 뷰어창 자막 설정 그대로예요. 화면을 모두 다시 만들어야 해서 더 오래 걸리고 MP4로 저장해요.",
+            "When a new file is made from a video watched in the viewer with subtitles on, those subtitles are burned into the picture, with the viewer's subtitle font, size, place and delay. Every picture must be made again, so it takes longer and is saved as MP4."),
+        Default = false,
+    };
+
+    // The quick and exact cut's numbers (the formula chapter's card shows how they are used).
+    public static readonly NumberSetting MathQuickCutQuality = new() {
+        Key = "mathQuickCutQuality", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("다시 만드는 조각의 화질 (q)", "Quality of the remade stretches (q)"),
+        Description = new LocalText("'빠르고 정확하게' 자를 때 자른 자리 근처에서 다시 만드는 몇 초의 화질이에요. 높을수록 원본과 가깝고 파일이 조금 커져요.", "The quality of the few seconds made again near each cut in 'Quick and exact'. Higher is closer to the original, with a slightly bigger file."),
+        Min = 50, Max = 100, Default = 90, Step = 1,
+    };
+    public static readonly NumberSetting MathQuickCutReach = new() {
+        Key = "mathQuickCutReach", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("기준 장면 찾는 범위 (R)", "Key picture search range (R)"),
+        Description = new LocalText("자른 자리에서 이만큼 안쪽까지 통째로 저장된 장면(키프레임)을 찾아요. 이 안에 없으면 '정확히'로 만들어요.", "How far inside each cut a picture stored whole (key frame) is looked for. With none inside it, the part is made 'Exactly'."),
+        Min = 2, Max = 120, Default = 30, Step = 1,
+        Unit = new LocalText("초", " s"),
     };
 
     public const string OriginalToBin = "bin", OriginalKept = "keep";
@@ -1391,22 +1540,45 @@ public static class AppSettings {
 
     public const string DragCoverAndMoving = "coverAndMoving", DragCover = "cover", DragOriginal = "original", DragAll = "all";
 
-    /// <summary>What a tile that has a thumbnail hands to another program when it is dragged out of Album Player (the old
-    /// app's ShareContent and ShareCoverKind). A folder of Album Player itself always takes the original, to move or copy
-    /// it.</summary>
+    public static readonly ToggleSetting CoverExport = new() {
+        Key = "coverExport", Default = false, On = Lags.CoverExport, Off = Lags.None,
+        Title = new LocalText("썸네일을 만들 때 원본 화질 그림도 새 파일로 저장", "Also save a full-resolution picture when making a thumbnail"),
+        Description = new LocalText("새로 만든 파일을 둘 곳에 같은 모양의 그림을 저장해요.", "Save the same crop in the new files folder."),
+        Weight = new LocalText("저장하는 동안 원본을 다시 읽을 수 있어요.", "Saving may read the original again."),
+    };
+
+    public static readonly ToggleSetting CoverReplace = new() {
+        Key = "coverReplace", Default = false, On = Lags.None, Off = Lags.None,
+        Title = new LocalText("썸네일을 고치면 함께 저장한 그림 덮어쓰기", "Replace the exported picture when editing a thumbnail"),
+        Description = new LocalText("원본은 그대로 두고, 함께 저장한 그림만 바꿔요.", "Only replace the exported copy, leaving the original unchanged."),
+    };
+
+    public const string DragBoth = "both", DragClip = "clip";
     public static readonly ChoiceSetting DragOut = new() {
         Key = "dragOut",
-        Title = new LocalText("썸네일을 다른 프로그램으로 끌어다 놓을 때 보낼 파일", "What is sent when a thumbnail is dragged into another program"),
-        Description = new LocalText(
-            "사용자님이 설정한 썸네일을 카카오톡 대화창이나 다른 프로그램으로 끌어다 놓을 때 건네는 파일이에요. 자동으로 설정된 썸네일은 언제나 원본을 보내요.",
-            "The files handed over when one of your thumbnails is dragged onto a chat window or another program. An automatic thumbnail always hands over the original."),
-        Default = DragCoverAndMoving,
+        Title = new LocalText("복사·공유·끌어다 놓기에 보낼 파일", "Files to copy, share or drag"),
+        Description = new LocalText("오른쪽 클릭으로 이번에 보낼 파일만 바꿀 수 있어요.", "Right-click to choose what to send just this time."),
+        Default = DragCover,
         Choices = [
-            new(DragCoverAndMoving, new LocalText("썸네일과 움짤", "The thumbnail and its GIFs"), Lags.None),
-            new(DragCover, new LocalText("썸네일만", "The thumbnail only"), Lags.None),
-            new(DragOriginal, new LocalText("원본", "The original"), Lags.None),
-            new(DragAll, new LocalText("모두", "All of them"), Lags.None),
+            new(DragBoth, new LocalText("썸네일과 원본", "Thumbnail and original"), Lags.None),
+            new(DragCover, new LocalText("썸네일만", "Thumbnail only"), Lags.None),
+            new(DragOriginal, new LocalText("원본만", "Original only"), Lags.None),
+            new(DragClip, new LocalText("움직이는 썸네일", "Moving thumbnail"), Lags.None),
+            new(DragCoverAndMoving, new LocalText("썸네일과 움짤", "Thumbnail and GIFs"), Lags.None),
+            new(DragAll, new LocalText("썸네일과 움짤, 원본", "Thumbnail, GIFs and original"), Lags.None),
         ],
+    };
+
+    public static readonly NumberSetting ShareLimit = new() {
+        Key = "shareLimit", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("이 용량을 넘는 영상을 보내기 전에 묻기", "Ask before sending videos larger than this"),
+        Min = 0, Max = 1000000, Default = 20, Unit = new LocalText("MB", "MB"),
+    };
+
+    public static readonly NumberSetting ShareSeconds = new() {
+        Key = "shareSeconds", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("썸네일 장면 앞뒤로 보낼 시간", "Time to send on each side of the thumbnail"),
+        Min = 1, Max = 86400, Default = 10, Unit = new LocalText("초", "s"),
     };
 
     /// <summary>The small marks on a thumbnail's tile for the new files made from its original ([jpg] [webp]); a mark can be
@@ -1626,6 +1798,23 @@ public static class AppSettings {
         ],
     };
 
+    public const string CloseAsk = "ask", CloseToTray = "tray", CloseStop = "stop";
+
+    /// <summary>What closing the last window does while files are being made, moved or copied, or AI work is running.</summary>
+    public static readonly ChoiceSetting CloseWhileWorking = new() {
+        Key = "closeWhileWorking",
+        Title = new LocalText("작업이 진행 중일 때 마지막 창을 닫으면", "When you close the last window while work is running"),
+        Description = new LocalText(
+            "트레이로 가면 작업이 끝난 뒤 앱이 저절로 꺼져요. 중단한 움짤·자르기는 다음에 켤 때 이어서 만들고, 자막 만들기 같은 AI 작업은 다음에 다시 눌러야 해요.",
+            "In the tray, the app quits by itself once the work is done. Stopped GIFs and cuts are made the next time you start the app; AI work such as subtitle making has to be started again."),
+        Default = CloseAsk,
+        Choices = [
+            new(CloseAsk, new LocalText("매번 물어보기", "Ask every time"), Lags.None),
+            new(CloseToTray, new LocalText("트레이에서 계속 진행 후 자동 종료", "Keep going in the tray, then quit"), Lags.None),
+            new(CloseStop, new LocalText("작업 중단하고 바로 종료", "Stop the work and quit now"), Lags.None),
+        ],
+    };
+
     /// <summary>Maximum CPU share used by background encoding while a video plays (default 5%).
     /// Only applies when <see cref="MakeSlowly"/> is enabled.</summary>
     public static readonly NumberSetting MakeCpu = new() {
@@ -1789,8 +1978,8 @@ public static class AppSettings {
         Weight = new LocalText("C: 드라이브: 켜면 썸네일마다 원본 크기 그림을 하나 더 저장해요.", "Drive C: on, one more picture at the original's size is kept for each thumbnail."),
         Title = new LocalText("썸네일 그림을 얼마나 크게 저장할까요?", "How big should a thumbnail's picture be saved?"),
         Description = new LocalText(
-            "썸네일을 만들면 원본에서 자른 그림이 앱 안(C:)에 저장돼요. 원본 파일은 바뀌지 않아요. 원본 크기를 함께 저장해도 영상을 볼 때 렉이 아니라 만드는 동안만 부담이 생기고, 작업이 대기열에 쌓여 저장되므로 컴퓨터를 사용하지 않을 때 얼마든지 할 수 있어요.",
-            "When you make a thumbnail, the picture cut from the original is saved inside the app (on C:). The original file is not changed. Even when saving the original size too, extra work happens only while making, not while watching, and jobs are queued so they can run anytime you are not using the computer."),
+            "앱 안에 보관할 그림의 크기를 정해요. 원본 크기도 보관하면 장면마다 저장 공간이 더 필요해요. 별도 JPG를 저장할 곳은 새 파일 설정에서 정해요.",
+            "Choose the size stored inside the app. Keeping a full-size image takes extra space for each scene. Choose the location of exported JPEGs in the new file settings."),
         Default = false,
     };
 
@@ -1972,15 +2161,17 @@ public static class AppSettings {
     // ----- Optional external AI connection (default is completely offline) -----
 
     public const string AiOff = "off", AiChatGpt = "chatgpt", AiGemini = "gemini", AiOpenAi = "openai", AiAnthropic = "anthropic", AiDeepSeek = "deepseek", AiGrok = "grok", AiOpenRouter = "openrouter", AiCustom = "custom";
-    public const string SubAiSame = "same";
-    public const string EffortAuto = "auto", EffortLow = "low", EffortMedium = "medium", EffortHigh = "high";
+    /// <summary>No translation AI chosen (the first value): the general AI translates when it is connected, and says so.
+    /// The old first value "same" is read as this one.</summary>
+    public const string SubAiNone = "none";
+    public const string EffortAuto = "auto", EffortLow = "low", EffortMedium = "medium", EffortHigh = "high", EffortMax = "max", EffortOff = "off";
 
     public static readonly ChoiceSetting AiProvider = new() {
         Key = "aiProvider",
         Title = new LocalText("외부 AI 연결", "External AI connection"),
         Description = new LocalText(
-            "API 키를 입력하지 않는 것이 기본 사용법이에요. 외부 AI를 전혀 쓰지 않아도 앨범 플레이어의 모든 기본 기능을 100% 오프라인으로 쓸 수 있어요.",
-            "Using Album Player without an API key is the default. Every core feature works 100% offline without any external AI."),
+            "처음에는 AI를 연결하지 않습니다. 사진과 영상을 보는 데는 API 키가 필요 없습니다.",
+            "AI starts disconnected. Viewing photos and videos requires no API key."),
         Default = AiOff,
         Choices = [
             new(AiOff, new LocalText("끄기 (기본 · 오프라인)", "Off (default · offline)"), Lags.None),
@@ -2007,6 +2198,8 @@ public static class AppSettings {
             new(EffortLow, new LocalText("낮음", "Low"), Lags.None),
             new(EffortMedium, new LocalText("보통", "Medium"), Lags.None),
             new(EffortHigh, new LocalText("높음", "High"), Lags.None),
+            new(EffortMax, new LocalText("가장 높게", "Max"), Lags.None),
+            new(EffortOff, new LocalText("끄기", "Off"), Lags.None),
         ],
     };
 
@@ -2029,19 +2222,27 @@ public static class AppSettings {
     };
 
     public static string DefaultAiModelFor(string provider) => provider switch {
-        AiDeepSeek => "deepseek-chat",
+        AiDeepSeek => "deepseek-flash",
         _ => "",
     };
+
+    /// <summary>The name a saved model goes by now: the names DeepSeek took away (or only still accepts) are read as the model
+    /// that took their place.</summary>
+    public static string CurrentAiModelName(string provider, string model) {
+        string name = model.Trim();
+        if (provider != AiDeepSeek) return name;
+        return name.ToLowerInvariant() is "deepseek-chat" or "deepseek-reasoner" or "deepseek-v4-flash" ? "deepseek-flash" : name;
+    }
 
     public static readonly ChoiceSetting SubAiProvider = new() {
         Key = "subAiProvider",
         Title = new LocalText("자막 번역에 쓸 AI", "AI for subtitle translation"),
         Description = new LocalText(
-            "기본값은 위 ‘외부 AI 연결’과 같은 AI를 써요. 자막 번역만 DeepSeek 등 다른 AI와 모델로 따로 지정할 수 있어요.",
-            "Uses the same AI as External AI connection by default. You can choose a separate provider and model just for subtitle translation."),
-        Default = SubAiSame,
+            "자막 번역에만 쓸 AI예요. 기본 AI(질문·요약)와 따로 골라요. 고르지 않았을 때 기본 AI가 연결돼 있으면 그 AI로 대신 번역하고 한 줄로 알려요.",
+            "The AI used only for subtitle translation, chosen apart from the general AI (questions and summaries). When none is chosen and a general AI is connected, that one translates instead and a line says so."),
+        Default = SubAiNone,
         Choices = [
-            new(SubAiSame, new LocalText("일반 AI와 같게 (기본)", "Same as general AI (default)"), Lags.None),
+            new(SubAiNone, new LocalText("고르지 않음", "Not chosen"), Lags.None),
             new(AiChatGpt, new LocalText("ChatGPT 구독", "ChatGPT subscription"), Lags.None),
             new(AiDeepSeek, new LocalText("DeepSeek (번역·가성비 추천)", "DeepSeek (recommended for translation & value)"), Lags.None),
             new(AiAnthropic, new LocalText("Anthropic (Claude)", "Anthropic (Claude)"), Lags.None),
@@ -2057,14 +2258,16 @@ public static class AppSettings {
         Key = "subAiEffort",
         Title = new LocalText("자막 번역 추론 수준", "Subtitle translation reasoning effort"),
         Description = new LocalText(
-            "자막 번역 전용 AI에서 추론을 지원하는 모델일 때 얼마나 깊게 생각할지 정해요. 기본값은 ‘자동’이에요.",
-            "Controls reasoning effort for the dedicated subtitle translation AI when supported by the model. Default is Auto."),
+            "DeepSeek는 처음에 생각하기를 끕니다. 켜면 첫 자막이 늦어지고 요금이 늘 수 있습니다.",
+            "DeepSeek thinking is off by default. Enabling it may delay the first subtitle and cost more."),
         Default = EffortAuto,
         Choices = [
             new(EffortAuto, new LocalText("자동 (기본)", "Auto (default)"), Lags.None),
             new(EffortLow, new LocalText("낮음", "Low"), Lags.None),
             new(EffortMedium, new LocalText("보통", "Medium"), Lags.None),
             new(EffortHigh, new LocalText("높음", "High"), Lags.None),
+            new(EffortMax, new LocalText("가장 높게", "Max"), Lags.None),
+            new(EffortOff, new LocalText("끄기", "Off"), Lags.None),
         ],
     };
 
@@ -2089,20 +2292,18 @@ public static class AppSettings {
     public static readonly ToggleSetting SubPreScan = new() {
         Key = "subPreScan",
         On = Lags.None, Off = Lags.None,
-        Title = new LocalText("번역 전 전체 자막 훑기 (인물·호칭·말투 메모)", "Pre-scan full subtitles before translating (character & tone memo)"),
-        Description = new LocalText(
-            "묶음이 2개 이상인 긴 자막일 때 본격 번역 전에 전체 원문을 한 번 훑어 등장인물 이름, 호칭, 존댓말·반말 관계를 짧은 메모로 정리해요. 1묶음짜리 짧은 자막은 자동으로 건너뛰어요.",
-            "For long subtitles split into 2 or more batches, scans the script once before translating to note character names, forms of address, and speech levels. Skipped automatically for single-batch subtitles."),
-        Default = true,
+        Title = AiConnectTexts.SubPreScanTitle,
+        Description = AiConnectTexts.SubPreScanTip,
+        Default = false,
     };
 
     public static readonly NumberSetting SubChunkLines = new() {
         Key = "subChunkLines",
         Lag = Lags.None, Heavier = Heavier.Neither,
-        Title = new LocalText("자막 번역 한 묶음 줄 수", "Subtitle lines per translation batch"),
+        Title = new LocalText("한 번에 번역할 최대 줄 수", "Maximum lines per translation batch"),
         Description = new LocalText(
-            "AI에 한 번에 보내는 자막 줄 수예요(기본 80줄). 클수록 문맥이 넓고 요청 횟수가 줄지만, 한 번에 처리하는 시간이 길어져요.",
-            "Number of subtitle lines sent to AI per request (default 80). Larger batches preserve wider context with fewer requests, while each batch takes longer."),
+            "기본은 최대 80줄입니다. 준비된 줄이 적으면 그만큼만 바로 보냅니다. 클수록 문맥이 넓고 요청 횟수가 줄지만, 한 번에 처리하는 시간이 길어져요.",
+            "Send up to 80 lines by default. If fewer are ready, send them immediately. Larger batches preserve wider context with fewer requests, while each batch takes longer."),
         Min = 20, Max = 200, Default = 80, Step = 10,
         Unit = new LocalText("줄", "lines"),
     };
@@ -2167,12 +2368,12 @@ public static class AppSettings {
         Key = "sttProvider",
         Title = new LocalText("자막 만들기 음성 인식 제공자 (선택)", "Subtitle speech-to-text provider (optional)"),
         Description = new LocalText(
-            "기본값은 ‘사용 안 함’으로 100% 오프라인이에요. 제공자를 고르고 API 키를 저장한 뒤 [자막 만들기 (AI)]를 눌렀을 때만 영상 화면은 빼고 말소리(오디오)만 선택한 서버로 보내요.",
-            "Off (100% offline) by default. Only after you pick a provider, save an API key, and click [Generate subtitles (AI)] is the audio track alone (never the video picture) sent to the chosen server."),
+            "처음에는 꺼져 있습니다. 음성 인식을 시작하면 선택한 서비스에 영상에서 추출한 소리만 보냅니다. 번역도 고르면 자막과 번역 지시는 번역 서비스에 따로 보냅니다.",
+            "Off initially. Starting transcription sends extracted audio to the selected service. Translation separately sends subtitles and instructions to the translation service."),
         Default = SttOff,
         Choices = [
             new(SttOff, new LocalText("사용 안 함 (기본 · 완전 오프라인)", "Off (default · 100% offline)"), Lags.None),
-            new(SttDeepgram, new LocalText("Deepgram ($200 무료 크레딧 추천 — nova-3 / nova-2)", "Deepgram ($200 free credit recommended — nova-3 / nova-2)"), Lags.None),
+            new(SttDeepgram, new LocalText("Deepgram (nova-3 / nova-2 / Whisper Large)", "Deepgram (nova-3 / nova-2 / Whisper Large)"), Lags.None),
             new(SttGroq, new LocalText("Groq (whisper-large-v3-turbo)", "Groq (whisper-large-v3-turbo)"), Lags.None),
             new(SttOpenAi, new LocalText("OpenAI Whisper (whisper-1)", "OpenAI Whisper (whisper-1)"), Lags.None),
             new(SttCustom, new LocalText("직접 입력 (OpenAI 호환 · 로컬 whisper.cpp 등)", "Custom (OpenAI-compatible · local whisper.cpp, etc.)"), Lags.None),
@@ -2218,8 +2419,8 @@ public static class AppSettings {
         Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("자막 한 줄 최대 글자 수", "Max characters per subtitle cue"),
         Description = new LocalText(
-            "단어별 시간 정보로 자막을 짧게 끊을 때 한 화면에 쌓이는 최대 글자 수예요. 숫자를 직접 입력할 수 있어요.",
-            "Maximum characters accumulated before starting a new subtitle cue using word timestamps. Any number can be typed in."),
+            "띄어쓰기까지 세어 자막을 나눠요(기본 35자). 한 단어가 더 길면 말끝까지 함께 보여요.",
+            "Spaces count toward the limit (35 characters by default). A longer word can stay together in one cue."),
         Min = 1, Max = 10000, Default = 35, Step = 5,
         Unit = new LocalText("자", "chars"),
     };
@@ -2229,8 +2430,8 @@ public static class AppSettings {
         Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("자막 한 줄 최대 표시 시간", "Max duration per subtitle cue"),
         Description = new LocalText(
-            "자막 한 줄이 화면에 머무는 최대 시간(초)이에요. 이 시간을 넘으면 다음 줄로 끊어요.",
-            "Maximum duration in seconds for a single subtitle cue before splitting to the next cue."),
+            "이 시간보다 길어지면 단어 사이에서 나눠요(기본 4.5초). 단어별 시간이 없으면 글자 수에 따라 시간을 나눠요.",
+            "Split at word boundaries using a 4.5-second limit by default. Without word timestamps, time is divided by text length."),
         Min = 0.1, Max = 3600, Default = 4.5, Step = 0.5,
         Unit = new LocalText("초", "s"),
     };
@@ -2240,10 +2441,114 @@ public static class AppSettings {
         Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("숨 틈(말 멈춤) 기준 시간", "Pause threshold between words"),
         Description = new LocalText(
-            "단어와 다음 단어 사이의 침묵이 이 시간(초) 이상이면 자연스럽게 다음 자막 줄로 끊어요.",
-            "When silence between two words is at least this many seconds, start a new subtitle cue."),
+            "말이 이만큼 멈추면 새 자막으로 넘어가요(기본 0.45초). 0초로 두면 쉬는 시간으로 나누지 않아요.",
+            "Start a new cue after a pause of at least this long (0.45 seconds by default). Set to 0 to ignore pauses when splitting."),
         Min = 0, Max = 3600, Default = 0.45, Step = 0.05,
         Unit = new LocalText("초", "s"),
+    };
+
+    // ----- what one press of [Make subtitles] does -----
+
+    public const string SubBeginning = "beginning", SubCurrent = "current";
+
+    public static readonly ChoiceSetting SubStart = new() {
+        Key = "subStart",
+        Title = new LocalText("자막을 만들 때 시작할 곳", "Where to start making subtitles"),
+        Description = new LocalText("이미 만든 구간은 건너뛰고 남은 부분을 채워요.", "Skips completed sections and fills in missing subtitles."),
+        Default = SubBeginning,
+        Choices = [
+            new(SubBeginning, new LocalText("영상 처음부터 (시간순)", "From the beginning (in order)"), Lags.None),
+            new(SubCurrent, new LocalText("지금 보는 곳부터", "From the current position"), Lags.None),
+        ],
+    };
+
+    public const string SubAfterAuto = "auto", SubAfterKo = "ko", SubAfterEn = "en", SubAfterNone = "none";
+
+    public static readonly ChoiceSetting SubAfterMake = new() {
+        Key = "subAfterMake",
+        Title = new LocalText("자막을 만들 때 번역할 언어", "Language to translate new subtitles into"),
+        Description = new LocalText(
+            "[자막 만들기]를 누르면 묻는 창 없이 바로 시작해요. 만들어지는 자막을 어느 말로 번역할지 여기서 정해 둬요. ‘자동’은 앱 화면이 한국어면 한국어, 다른 언어면 영어예요. 영상의 말이 이미 그 언어면 번역하지 않아요.",
+            "[Generate subtitles] starts at once, without a window that asks. Choose here which language the subtitles are translated into. Auto means Korean when the app is in Korean, and English otherwise. Nothing is translated when the video is already in that language."),
+        Default = SubAfterAuto,
+        Choices = [
+            new(SubAfterAuto, new LocalText("자동 (앱 언어에 맞춰)", "Auto (follows the app language)"), Lags.None),
+            new(SubAfterKo, new LocalText("한국어로 번역", "Translate to Korean"), Lags.None),
+            new(SubAfterEn, new LocalText("영어로 번역", "Translate to English"), Lags.None),
+            new(SubAfterNone, new LocalText("번역 안 함", "Do not translate"), Lags.None),
+        ],
+    };
+
+    public static readonly ToggleSetting SubKeepOriginal = new() {
+        Key = "subKeepOriginal",
+        On = Lags.None, Off = Lags.None,
+        Title = new LocalText("번역 전 원문 자막 남기기", "Keep the subtitles from before translation"),
+        Description = new LocalText(
+            "끄면 번역이 끝난 뒤 ‘영상이름.srt’ 하나만 남아요. 켜면 원문도 ‘영상이름 (jap).srt’처럼 옆에 남아요. 번역을 다 하지 못했을 때는 꺼 두어도 원문을 남겨서, 다시 누르면 음성 인식을 또 하지 않고 이어서 해요.",
+            "Off: only ‘video name.srt’ is left once the translation is done. On: the original is kept beside it, such as ‘video name (jap).srt’. If the translation could not be finished, the original is kept even when this is off, so pressing again goes on without paying for speech recognition twice."),
+        Default = false,
+    };
+
+    public const string SubSizeAuto = "auto", SubSizeAdaptive = "adaptive", SubSizeFixed = "fixed";
+    public static readonly ChoiceSetting SubPieceMode = new() {
+        Key = "subPieceMode", Default = SubSizeAuto,
+        Title = new LocalText("번역할 때 보낼 음성 길이", "Audio length for translated subtitles"),
+        Description = new LocalText("자동은 앞부분을 짧게 듣고 재생 배속과 번역 속도에 맞춥니다. 분 단위로 지정할 때만 아래 값을 씁니다.",
+            "Auto starts with a short clip and adapts to playback and translation speed. Only fixed mode uses the minute values below."),
+        Choices = [
+            new(SubSizeAuto, new LocalText("자동", "Auto"), Lags.None),
+            new(SubSizeAdaptive, new LocalText("재생에 맞추기", "Adapt to playback"), Lags.None),
+            new(SubSizeFixed, new LocalText("한 번에 들을 길이를 분 단위로 직접 정하기", "Set clip lengths in minutes"), Lags.None),
+        ],
+    };
+
+    public static readonly NumberSetting SubOpeningSeconds = new() {
+        Key = "subOpeningSeconds", Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("말이 이어질 때 처음 들을 최대 길이", "Maximum opening length without a pause"),
+        Description = new LocalText("첫 대사 뒤에 쉼이 있으면 그곳에서 나눕니다. 소리가 계속되면 소리가 시작된 때부터 이 길이까지만 듣습니다. 앞의 조용한 부분도 함께 보냅니다.",
+            "Split at the first pause. If sound continues, listen for at most this long from its onset. Any quiet lead-in is included."),
+        Min = 1, Max = 60, Default = 10, Step = 1,
+        Unit = new LocalText("초", "s"),
+    };
+
+    public static readonly ToggleSetting SubReview = new() {
+        Key = "subReview", On = Lags.None, Off = Lags.None, Default = true,
+        Title = new LocalText("번역을 마친 뒤 전체 문맥에 맞게 교정하기", "Review the full translation in context"),
+        Description = new LocalText("원문과 초벌 번역을 선택한 번역 서비스에 다시 보내므로 추가 요금이 들 수 있습니다. 이어 만들 때도 번역이 끝나면 전체를 한 번 교정합니다.",
+            "Sends the original and draft to the selected translator again. Extra charges may apply. Resumed translations also get one full review."),
+    };
+
+    public static readonly NumberSetting SttFirstPieceMinutes = new() {
+        Key = "sttFirstPieceMinutes",
+        Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("처음 들을 길이", "First clip in fixed mode"),
+        Description = new LocalText(
+            "원문만 만들거나 분 단위로 지정하면 선택한 위치부터 이만큼 먼저 듣습니다.",
+            "Used for transcription without translation and for fixed-length clips."),
+        Min = 1, Max = 40, Default = 10, Step = 1,
+        Unit = new LocalText("분", "min"),
+    };
+
+    public static readonly NumberSetting SttPieceMinutes = new() {
+        Key = "sttPieceMinutes",
+        Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("그다음부터 들을 길이", "Length of subsequent clips"),
+        Description = new LocalText(
+            "원문만 만들거나 분 단위로 지정할 때 씁니다. 중간부터 시작하면 끝까지 만든 뒤 앞부분도 채웁니다.",
+            "Used for transcription alone or in fixed mode. Starting partway through also fills the beginning after reaching the end."),
+        Min = 1, Max = 40, Default = 15, Step = 1,
+        Unit = new LocalText("분", "min"),
+    };
+
+    public static readonly NumberSetting SubAtOnce = new() {
+        Key = "subAtOnce",
+        Lag = Lags.None, Heavier = Heavier.Neither,
+        Title = new LocalText("자막을 동시에 만들 영상 수", "Videos to make subtitles for at once"),
+        Description = new LocalText(
+            "움짤·영상 만들기와 별도로 동시에 처리할 영상 수입니다. Groq와 직접 입력한 음성 인식 서버에는 한 편씩 차례로 보냅니다.",
+            "Number of videos to process separately from GIF and video creation. Groq and custom speech servers receive one video at a time."),
+        Min = 1, Max = 20, Default = 3, Step = 1,
+        Unit = new LocalText("편", "videos"),
     };
 
     public static string DefaultSttModelFor(string provider) => provider switch {
@@ -2262,25 +2567,25 @@ public static class AppSettings {
         Key = "mathShadowsPos", Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("어두운 곳 올리기 세기", "Dark-area lift strength"),
         Description = new LocalText("어두운 곳(그림자)을 양수로 올릴 때의 계수 배수예요. 기본 2는 어두운 곳 ÷ 50과 같아요.", "Multiplier when lifting shadows (positive). Default 2 equals shadows ÷ 50."),
-        Min = 0.2, Max = 4, Default = 2, Step = 0.1, Digits = 2,
+        Min = 0.2, Max = 3, Default = 2, Step = 0.1, Digits = 2,
     };
     public static readonly DecimalSetting MathShadowsNeg = new() {
         Key = "mathShadowsNeg", Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("어두운 곳 내리기 세기", "Dark-area deepen strength"),
         Description = new LocalText("어두운 곳(그림자)을 음수로 내릴 때의 계수 배수예요. 기본 1은 어두운 곳 ÷ 100과 같아요.", "Multiplier when deepening shadows (negative). Default 1 equals shadows ÷ 100."),
-        Min = 0.2, Max = 4, Default = 1, Step = 0.1, Digits = 2,
+        Min = 0.2, Max = 1, Default = 1, Step = 0.1, Digits = 2,
     };
     public static readonly DecimalSetting MathHighlightsNeg = new() {
         Key = "mathHighlightsNeg", Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("밝은 곳 내리기 세기", "Bright-area recover strength"),
         Description = new LocalText("밝은 곳(하이라이트)을 음수로 내릴 때의 계수 배수예요. 기본 2는 밝은 곳 ÷ 50과 같아요.", "Multiplier when pulling down highlights (negative). Default 2 equals highlights ÷ 50."),
-        Min = 0.2, Max = 4, Default = 2, Step = 0.1, Digits = 2,
+        Min = 0.2, Max = 3, Default = 2, Step = 0.1, Digits = 2,
     };
     public static readonly DecimalSetting MathHighlightsPos = new() {
         Key = "mathHighlightsPos", Lag = Lags.None, Heavier = Heavier.Neither,
         Title = new LocalText("밝은 곳 올리기 세기", "Bright-area lift strength"),
         Description = new LocalText("밝은 곳(하이라이트)을 양수로 올릴 때의 계수 배수예요. 기본 1은 밝은 곳 ÷ 100과 같아요.", "Multiplier when lifting highlights (positive). Default 1 equals highlights ÷ 100."),
-        Min = 0.2, Max = 4, Default = 1, Step = 0.1, Digits = 2,
+        Min = 0.2, Max = 1, Default = 1, Step = 0.1, Digits = 2,
     };
 
     // ③ 생동감 · 대비 · 채도 · 선명하게
@@ -2860,18 +3165,18 @@ public static class AppSettings {
     /// <summary>Every setting, in the order the options show them (chapter by chapter).</summary>
     public static readonly IReadOnlyList<SettingDef> All = [
         DropAcross, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds,
-        MakeWhen, MakeCpu, MakeRestAbove, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes,
+        MakeWhen, PressCpu, MakeCpu, MakeRestAbove, CloseWhileWorking, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes,
         UncoveredRange, UncoveredRemovable, UncoveredNetwork, UncoveredHidden, UncoveredSkipSystem, UncoveredMinSizeKb, UncoveredDrives, UncoveredWorkers, UncoveredRecheckMinutes,
         CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel, AutoCoverCount, AutoCoverShape,
-        NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, DiscardOriginal, NewFileOriginal, MadeColumn, DragOut, MadeMarks,
+        ShowHideThumbnail, DragOut, ShareLimit, ShareSeconds, NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, NewSoundEven, NewSoundEvenTarget, NewSoundQuiet, NewSoundQuietStrength, NewSubtitlesBurn, DiscardOriginal, NewFileOriginal, MadeColumn, CoverExport, CoverReplace, MadeMarks,
         MadeShown, MadeInEverything, MadeInCovered, MadeInUncovered, MadeInScope, MadeInFolder, MadeInSimilar, OldCoverTiles,
         PictureStep, SceneStep,
         SkipCount, .. SkipTimes,
         MovingFormat, MovingQuality, MovingRate, MovingSide, MovingHighRate, MovingLargeSide, MovingAround, MovingStripSeconds, MovingLimit, MovingReal, MovingDelay, MovingPreviewStep, MovingStripHeight, MovingWebpWork,
-        VideoEnd, GifEnd, GifUnder, LookOnOpen, LookTurn, LookZoom, LookOnNext, PlainCard, BrightnessStep, LightRule, LightKey, LightCycle, RotateStep, ViewWheel, OpenBy, OpenPhotoView, OpenMotionView, SubtitleScale, SubtitleExplorerFontSize, LightDrawing, DrawSize, DrawSizePercent, DrawScaler, PlayFps, PlayFpsLeast, PlayCopy, PlayCopyRoom, PlayCopySize, PlayKinds, RestOthers, TwoVideos, LagAutoHint, EaseWhenBusy, EaseFloor, EaseAhead, SoundAhead, SoundAheadMost, VideoFirst, GiveWay, GiveWayPrograms, AheadWhilePaused, PausedAheadSeconds, BackSeconds, MemoryHoldOn, MemorySafety, WakeOnMouse, ReadAroundScenes, LeadSeek, SeekPreviewWidth, LetGoUnderFullScreen,
+        HdrCurve, HdrTarget, HdrPeak, HdrMeasure, GapDb, GapQuiet, GapBlack, GapDark, GapChange, MenuRows, IdlePointer, VideoEnd, GifEnd, GifUnder, LookOnOpen, LookTurn, LookZoom, LookOnNext, PlainCard, BrightnessStep, LightRule, LightKey, LightCycle, RotateStep, ViewWheel, OpenBy, OpenPhotoView, OpenMotionView, SubtitleScale, SubtitleExplorerFontSize, SubtitleExplorerFollowPause, LightDrawing, DrawSize, DrawSizePercent, DrawScaler, PlayFps, PlayFpsLeast, PlayCopy, PlayCopyRoom, PlayCopySize, PlayKinds, RestOthers, TwoVideos, LagAutoHint, EaseWhenBusy, EaseFloor, EaseAhead, SoundAhead, SoundAheadMost, VideoFirst, GiveWay, GiveWayPrograms, AheadWhilePaused, PausedAheadSeconds, BackSeconds, MemoryHoldOn, MemorySafety, WakeOnMouse, ReadAroundScenes, LeadSeek, SeekPreviewWidth, LetGoUnderFullScreen,
         Theme, ViewerTheme, Language, UiScale, FirstTips, CheckUpdates,
         AiProvider, AiModel, AiEndpoint, AiEffort, SubAiProvider, SubAiModel, SubAiEndpoint, SubAiEffort, SubPreScan, SubChunkLines,
-        SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds, ImgEditProvider, ImgEditUpscaleModel, ImgEditEraseModel,
+        SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds, SubStart, SubAfterMake, SubKeepOriginal, SubReview, SubPieceMode, SubOpeningSeconds, SttFirstPieceMinutes, SttPieceMinutes, SubAtOnce, ImgEditProvider, ImgEditUpscaleModel, ImgEditEraseModel,
         MathShadowsPos, MathShadowsNeg, MathHighlightsNeg, MathHighlightsPos,
         MathVibranceSkin, MathContrastCoeff, MathSaturationCoeff, MathSharpnessCoeff,
         MathDrawRoom, MathDrawLookWork, MathDrawTurnWork,
@@ -2896,6 +3201,7 @@ public static class AppSettings {
         MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
         MathSearchHalfLifeDays, MathSearchRecencyWeight,
         MathVideoEraseWindow, MathVideoEraseFeather,
+        MathQuickCutQuality, MathQuickCutReach,
         MathSharpSearchRadius, MathSharpMaxSamples,
         MathSharpStackCount, MathSharpGhostThreshold, MathSharpAlignRadius,
     ];
@@ -2904,18 +3210,21 @@ public static class AppSettings {
     /// to: the large view's keys and wheel in "Large view", how a tile moves in "Making a cover").</summary>
     public static readonly IReadOnlyList<(LocalText Heading, IReadOnlyList<SettingDef> Settings)> Sections = [
         (new LocalText("파일 둘러보기", "Browsing files"), [DropAcross, ExplorerMenuStyle, FoldersBelow, TileNames, TileMark, TileShape, FillTiles, WideTiles, FillGaps, GapLook, GapDateUnit, ShuffleTogether, TogetherDeep, ResumeOn, ResumePlaces, RecentOn, RecentCount, TileCacheMb, PremakeTiles, LeadScroll, WakeOnHover, WakeHoverSeconds]),
-        (new LocalText("대기열", "Queue"), [MakeWhen, MakeCpu, MakeRestAbove, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes]),
+        (new LocalText("대기열", "Queue"), [MakeWhen, PressCpu, MakeCpu, MakeRestAbove, CloseWhileWorking, VerifyCopies, CoolDrive, CoolStartTemp, CoolTargetTemp, CoolTauMinutes]),
         (new LocalText("썸네일 X 모음", "No-thumbnail collection"),
             [UncoveredRange, UncoveredRemovable, UncoveredNetwork, UncoveredHidden, UncoveredSkipSystem, UncoveredMinSizeKb, UncoveredDrives, UncoveredWorkers, UncoveredRecheckMinutes]),
         (new LocalText("썸네일 및 새 파일 만들기", "Making thumbnails & new files"), [CoverFull, CoverTimes, HoverPlay, HoverVideoSeconds, ClipSeconds, SnapPixels, FrameWheel, PinTopOnWheel, AutoCoverCount, AutoCoverShape]),
-        (new LocalText("새로 만든 파일 저장하기", "Saving new files"), [NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, DiscardOriginal, NewFileOriginal, MadeColumn, DragOut, MadeMarks, MadeShown, MadeInEverything, MadeInCovered, MadeInUncovered, MadeInScope, MadeInFolder, MadeInSimilar, OldCoverTiles]),
+        (new LocalText("정리하기", "Tidying up"), [ShowHideThumbnail]),
+        (new LocalText("공유하기", "Sharing"), [DragOut, ShareLimit, ShareSeconds]),
+        (new LocalText("새로 만든 파일 저장하기", "Saving new files"), [NewFilePlace, NewFilesFolder, SaveAsShown, SaveFormat, CutWay, NewSoundEven, NewSoundEvenTarget, NewSoundQuiet, NewSoundQuietStrength, NewSubtitlesBurn, DiscardOriginal, NewFileOriginal, MadeColumn, CoverExport, CoverReplace, MadeMarks, MadeShown, MadeInEverything, MadeInCovered, MadeInUncovered, MadeInScope, MadeInFolder, MadeInSimilar, OldCoverTiles]),
         (new LocalText("영상에서 장면 고르기", "Scenes from videos"), [PictureStep, SceneStep]),
         (new LocalText("건너뛰기", "Skipping"), [SkipCount, .. SkipTimes]),
         (new LocalText("움짤 만들기", "Making GIFs"), [MovingFormat, MovingQuality, MovingRate, MovingSide, MovingHighRate, MovingLargeSide, MovingAround, MovingStripSeconds, MovingLimit, MovingReal, MovingDelay, MovingPreviewStep, MovingStripHeight, MovingWebpWork]),
-        (new LocalText("뷰어창", "Viewer"), [VideoEnd, GifEnd, GifUnder, LookOnOpen, LookTurn, LookZoom, LookOnNext, PlainCard, BrightnessStep, LightRule, LightKey, LightCycle, RotateStep, ViewWheel, OpenBy, OpenPhotoView, OpenMotionView, SubtitleScale, SubtitleExplorerFontSize, LightDrawing, DrawSize, DrawSizePercent, DrawScaler, PlayFps, PlayFpsLeast, PlayCopy, PlayCopyRoom, PlayCopySize, PlayKinds, RestOthers, TwoVideos, LagAutoHint, EaseWhenBusy, EaseFloor, EaseAhead, SoundAhead, SoundAheadMost, VideoFirst, GiveWay, GiveWayPrograms, AheadWhilePaused, PausedAheadSeconds, BackSeconds, MemoryHoldOn, MemorySafety, WakeOnMouse, ReadAroundScenes, LeadSeek, SeekPreviewWidth, LetGoUnderFullScreen]),
+        (new LocalText("뷰어창", "Viewer"), [HdrCurve, HdrTarget, HdrPeak, HdrMeasure, GapDb, GapQuiet, GapBlack, GapDark, GapChange, MenuRows, IdlePointer, VideoEnd, GifEnd, GifUnder, LookOnOpen, LookTurn, LookZoom, LookOnNext, PlainCard, BrightnessStep, LightRule, LightKey, LightCycle, RotateStep, ViewWheel, OpenBy, OpenPhotoView, OpenMotionView, SubtitleScale, SubtitleExplorerFontSize, SubtitleExplorerFollowPause, LightDrawing, DrawSize, DrawSizePercent, DrawScaler, PlayFps, PlayFpsLeast, PlayCopy, PlayCopyRoom, PlayCopySize, PlayKinds, RestOthers, TwoVideos, LagAutoHint, EaseWhenBusy, EaseFloor, EaseAhead, SoundAhead, SoundAheadMost, VideoFirst, GiveWay, GiveWayPrograms, AheadWhilePaused, PausedAheadSeconds, BackSeconds, MemoryHoldOn, MemorySafety, WakeOnMouse, ReadAroundScenes, LeadSeek, SeekPreviewWidth, LetGoUnderFullScreen]),
         (new LocalText("화면·언어", "Screen, language"), [Theme, ViewerTheme, Language, UiScale, FirstTips, CheckUpdates]),
-        (new LocalText("AI 연결 (선택)", "AI connection (optional)"), [AiProvider, AiModel, AiEndpoint, AiEffort, SubAiProvider, SubAiModel, SubAiEndpoint, SubAiEffort, SubPreScan, SubChunkLines, SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds, ImgEditProvider, ImgEditUpscaleModel, ImgEditEraseModel]),
-        (new LocalText("수학 (계산식 수치)", "Math (Formula constants)"), [
+        (new LocalText("자막 만들기·번역", "Make & translate subtitles"), [SubStart, SubAfterMake, SubKeepOriginal, SubReview, SubPieceMode, SubOpeningSeconds, SttFirstPieceMinutes, SttPieceMinutes, SubAtOnce, SttProvider, SttModel, SttEndpoint, SttLanguage, SttMaxChars, SttMaxSeconds, SttPauseSeconds, SubAiProvider, SubAiModel, SubAiEndpoint, SubAiEffort, SubPreScan, SubChunkLines]),
+        (new LocalText("AI 연결 (선택)", "AI connection (optional)"), [AiProvider, AiModel, AiEndpoint, AiEffort, ImgEditProvider, ImgEditUpscaleModel, ImgEditEraseModel]),
+        (new LocalText("계산식", "Formulas"), [
             MathShadowsPos, MathShadowsNeg, MathHighlightsNeg, MathHighlightsPos,
             MathVibranceSkin, MathContrastCoeff, MathSaturationCoeff, MathSharpnessCoeff,
             MathDrawRoom, MathDrawLookWork, MathDrawTurnWork,
@@ -2940,6 +3249,7 @@ public static class AppSettings {
             MathMakeCpuTargetMargin, MathMakePiKp, MathMakePiKi,
             MathSearchHalfLifeDays, MathSearchRecencyWeight,
             MathVideoEraseWindow, MathVideoEraseFeather,
+            MathQuickCutQuality, MathQuickCutReach,
             MathSharpSearchRadius, MathSharpMaxSamples,
             MathSharpStackCount, MathSharpGhostThreshold, MathSharpAlignRadius,
         ]),
@@ -2975,6 +3285,7 @@ public sealed class SettingsSnapshot {
     public bool Get(ToggleSetting setting) => Text(setting) == "1";
     public string Get(TextSetting setting) => Text(setting);
     public bool IsChanged(SettingDef setting) => Text(setting) != setting.DefaultText;
+    public bool AdaptiveSubtitles => Get(AppSettings.SubPieceMode) != AppSettings.SubSizeFixed;
 
     /// <summary>A new snapshot with this value. A value equal to the first one is not kept.</summary>
     public SettingsSnapshot With(SettingDef setting, string value) {

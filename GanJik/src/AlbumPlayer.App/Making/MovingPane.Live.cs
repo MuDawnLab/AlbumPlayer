@@ -68,6 +68,10 @@ public sealed partial class MovingPane {
     internal void AttachLivePlayer(ViewerEngine engine) {
         if (!liveMounted || liveEngine == engine || gone) return;
         liveEngine = engine;
+        // A draft started while the player was opening must not replace a later live result.
+        draftWork?.Cancel();
+        draftOwed = draftOn = false;
+        if (ready) ReadyForChecks = true;
         engine.MovingPausedChanged += OnLivePausedChanged;
         engine.MovingTextMoved += OnLiveTextMoved;
         engine.MovingTextMoveEnded += OnLiveTextMoveEnded;
@@ -108,15 +112,21 @@ public sealed partial class MovingPane {
 
     void OnLiveSizeChanged(object? sender, SizeChangedEventArgs e) => Fit();
 
+    // A queued position update can predate a keyboard seek. While paused, keep the
+    // exact cursor selected by the user for the next step and the range handles.
+    bool steppedFrame;
+
     void OnLiveStatus(ViewerStatus status) {
         if (!LiveVideoOn || gone || !ready || !status.Motion) return;
+        if (held && steppedFrame) return;
         atMs = status.PositionMs;
         strip.MarkAnywhere = false;
         strip.PlayAt(atMs);
     }
 
     void OnLivePausedChanged(bool pausedNow) => Dispatcher.UIThread.Post(() => {
-        if (!liveMounted || gone) return;
+        if (!liveMounted || gone || liveShowingReal) return;
+        if (!pausedNow) steppedFrame = false;
         held = pausedNow;
         SetStatus();
     });
@@ -141,13 +151,14 @@ public sealed partial class MovingPane {
         Spots = spots,
         Crop = crop,
         Turn = turn,
-        Paused = held,
+        Paused = held || liveShowingReal,
         TextOptions = options,
         FontsFolder = FontsFolder,
     };
 
     void SyncLive(bool begin = false, bool seekToStart = false) {
         if (!LiveActive || gone) return;
+        if (begin || seekToStart) steppedFrame = false;
         var state = BuildLiveState();
         if (begin) liveEngine!.BeginMoving(state);
         else liveEngine!.UpdateMoving(state, seekToStart: seekToStart);

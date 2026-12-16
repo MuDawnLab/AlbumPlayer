@@ -176,7 +176,10 @@ public class DriveUiTests(HeadlessFixture app) {
                 string Drives() => string.Concat(tree.Rows.Where(x => x.DriveHeading).Select(x => x.Path![0]));
                 int IndexOf(string letter) => tree.Rows.ToList().FindIndex(x => x.DriveHeading && x.Path == letter + @":\");
                 int Under(string letter) => tree.Rows.Skip(IndexOf(letter) + 1).TakeWhile(x => x.Depth > 1).Count();
-                Point At(int index, double x, double part = 0.5) => tree.List.TranslatePoint(new Point(x, 4 + 26 * (index + part)), window)!.Value;
+                Point At(int index, double x, double part = 0.5) {
+                    var row = tree.List.ContainerFromIndex(index)!;
+                    return row.TranslatePoint(new Point(x, row.Bounds.Height * part), window)!.Value;
+                }
                 void Press(Point p) { window.MouseMove(p); window.MouseDown(p, MouseButton.Left); Frames(); window.MouseUp(p, MouseButton.Left); Frames(); }
                 void Drag(Point from, Point to) {
                     window.MouseMove(from); window.MouseDown(from, MouseButton.Left); Frames();

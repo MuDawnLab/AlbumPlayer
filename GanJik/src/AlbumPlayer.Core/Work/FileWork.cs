@@ -46,9 +46,10 @@ public static class OriginalRules {
     /// been saved again where it is.
     /// </summary>
     public static bool LooksSame(ItemRecord record, long size, long modifiedFt, long createdFt, ulong fileId) =>
-        fileId != 0 && record.FileId == fileId && record.CreatedFt == createdFt ||
-        record.Size == size && record.ModifiedFt == modifiedFt ||
-        record is { Size: 0, ModifiedFt: 0, FileId: 0 };
+        fileId != 0 && record.FileId != 0
+            ? record.FileId == fileId && (record.CreatedFt == createdFt || record.Size == size && record.ModifiedFt == modifiedFt)
+            : record.Size == size && record.ModifiedFt == modifiedFt && (record.CreatedFt == 0 || createdFt == 0 || record.CreatedFt == createdFt) ||
+              record is { Size: 0, ModifiedFt: 0, FileId: 0 };
 
     /// <summary>The same where nothing can be looked at: without numbers, a file of nearly the record's size passes too. One
     /// this says no to is not tied to anything by a guess.</summary>
@@ -86,6 +87,7 @@ public sealed record JobOptions {
     /// there later is not replaced. -1 when nothing was seen.</summary>
     public long SeenSize { get; init; } = -1;
     public long SeenModifiedFt { get; init; }
+    public ulong SeenFileId { get; init; }
     /// <summary>Undo only: the name the file had before the move that is being undone gave it another one.</summary>
     public string RestoreName { get; init; } = "";
     /// <summary>This job puts files back (Ctrl+Z).</summary>
@@ -116,6 +118,7 @@ public sealed record JobOptions {
         var culture = CultureInfo.InvariantCulture;
         if (Decided != null) Add("d", ((int)Decided.Value).ToString(culture));
         if (SeenSize >= 0) { Add("ss", SeenSize.ToString(culture)); Add("sm", SeenModifiedFt.ToString(culture)); }
+        if (SeenFileId != 0) Add("si", SeenFileId.ToString(culture));
         if (RestoreName.Length > 0) Add("r", RestoreName);
         if (Undo) Add("u", "1");
         if (Verify) Add("v", "1");
@@ -141,6 +144,7 @@ public sealed record JobOptions {
                     break;
                 case "ss": if (long.TryParse(value, NumberStyles.Integer, culture, out long size)) options = options with { SeenSize = size }; break;
                 case "sm": if (long.TryParse(value, NumberStyles.Integer, culture, out long time)) options = options with { SeenModifiedFt = time }; break;
+                case "si": if (ulong.TryParse(value, NumberStyles.Integer, culture, out ulong id)) options = options with { SeenFileId = id }; break;
                 case "r": options = options with { RestoreName = value }; break;
                 case "u": options = options with { Undo = value == "1" }; break;
                 case "v": options = options with { Verify = value == "1" }; break;
@@ -156,4 +160,7 @@ public sealed record JobOptions {
 }
 
 /// <summary>What a file looked like when it was looked at: enough to tell later whether it is still that file.</summary>
-public readonly record struct FileFacts(long Size, long ModifiedFt, long CreatedFt, ulong FileId);
+public readonly record struct FileFacts(long Size, long ModifiedFt, long CreatedFt, ulong FileId) {
+    public static FileFacts Of(ItemRecord item) => new(item.Size, item.ModifiedFt, item.CreatedFt, item.FileId);
+    public static FileFacts Of(FileEntry file) => new(file.Size, file.ModifiedFt, file.CreatedFt, file.FileId);
+}

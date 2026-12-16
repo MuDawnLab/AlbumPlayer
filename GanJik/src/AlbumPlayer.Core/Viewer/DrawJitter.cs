@@ -50,8 +50,8 @@ public static class DrawJitter {
     /// <summary>The sound buffer for a speaker opened now: SoundJumpMult × jump, at least LeastSoundSecs, at most <paramref name="mostSecs"/>.</summary>
     public static double SoundSecs(double mostSecs) {
         double jump = JumpMs;
-        double least = LeastSoundSecs;
-        double most = Math.Max(least, mostSecs);
+        double most = mostSecs;
+        double least = Math.Min(LeastSoundSecs, most);
         return jump <= 0 ? least : Math.Clamp(MathParams.Current.SoundJumpMult * jump / 1000, least, most);
     }
 

@@ -21,8 +21,8 @@ public static class KeyWords {
 
     /// <summary>Writes the words and the key into the text; nothing is made again while both are what it shows.
     /// <paramref name="pale"/>: false on a button filled with the accent color, where the key keeps the words' color.</summary>
-    public static void Write(TextBlock text, string words, string key, bool pale = true) {
-        string behind = KeyNames.Behind(key);
+    public static void Write(TextBlock text, string words, string key, bool pale = true, bool compact = false) {
+        string behind = compact && key.Length > 0 ? "  " + key : KeyNames.Behind(key);
         if (text.Tag is Shown was && was.Words == words && was.Behind == behind) return;
         text.Tag = new Shown(words, behind);
         var inlines = text.Inlines!;
@@ -30,6 +30,7 @@ public static class KeyWords {
         inlines.Add(new Run(words));
         if (behind.Length == 0) return;
         var run = new Run(behind);
+        if (compact) run.FontSize = 10;
         // (The pale color of the theme in force, also when it changes.)
         if (pale) run[!TextElement.ForegroundProperty] = text.GetResourceObservable("Subtle").ToBinding();
         inlines.Add(run);

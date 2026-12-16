@@ -102,7 +102,7 @@ public sealed partial class ViewerWindow {
         // (A cover's picture that was still being looked at behind is not put on after this.)
         coverAsked++;
         string name = PathText.NameOf(file.Path!);
-        engine.ShowMade(new ViewerItem(file.Path!, name, FileKinds.Of(name), file.Item?.Size ?? 0));
+        engine.ShowMade(new ViewerItem(file.Path!, name, FileKinds.Of(name), file.Item?.Size ?? 0) { Seen = file.Item == null ? null : FileFacts.Of(file.Item) });
     }
 
     void BackToOriginal() {
@@ -125,6 +125,7 @@ public sealed partial class ViewerWindow {
     }
 
     bool madeMenuOpen;
+    ContextMenu? madeMenu;
     internal IReadOnlyList<MenuEntry>? LastMadeMenuForChecks { get; private set; }
 
     void MadeMenu(MadeFile file, Control at) {
@@ -132,12 +133,12 @@ public sealed partial class ViewerWindow {
         string? why = WhyNot(file);
         var row = file.Row;
         var entries = new List<MenuEntry> {
-            new(MadeTexts.MenuCopy.Now, () => _ = CopyMade(file)) { About = why ?? MadeTexts.AboutCopy.Now, Enabled = why == null },
+            new(MadeTexts.MenuCopy.Now, () => _ = SendMade(file, true)) { About = why ?? MadeTexts.AboutCopy.Now, Enabled = why == null },
             new(MadeTexts.MenuShow.Now, () => _ = Feedback.ShowFile(file.Path!)) { About = why ?? MadeTexts.AboutShow.Now, Enabled = why == null },
-            new(WorkTexts.ShareWindows.Now, () => _ = Covers.CoverMenu.ShareFiles(this, [file.Path!], notice => { if (!gone) Notices.Show(notice); }, () => gone)) { About = why ?? WorkTexts.AboutShareFile.Now, Enabled = why == null },
+            new(WorkTexts.ShareWindows.Now, () => _ = SendMade(file, false)) { About = why ?? WorkTexts.AboutShareFile.Now, Enabled = why == null },
             new(MadeTexts.MenuSource.Now, () => GoToSource(row)) { About = MadeTexts.AboutSource.Now },
             MenuEntry.Divider,
-            new(MadeTexts.MenuRecycle.Now, () => _ = RecycleMade(file.Path!)) { About = why ?? MadeTexts.AboutRecycle.Now, Enabled = why == null },
+            new(MadeTexts.MenuRecycle.Now, () => _ = RecycleMade(file.Path!, FileFacts.Of(file.Item!))) { About = why ?? MadeTexts.AboutRecycle.Now, Enabled = why == null && file.Item != null },
             new(MadeTexts.MenuDetach.Now, () => {
                 if (Status.MadeView is { } on && file.Path != null && PathText.Same(on, file.Path)) BackToOriginal();
                 catalog.DetachMade(row.Id, true);
@@ -146,7 +147,7 @@ public sealed partial class ViewerWindow {
         };
         madeMenuOpen = true;
         LastMadeMenuForChecks = entries;
-        MenuFrame.Show(at, entries, closed: () => {
+        madeMenu = MenuFrame.Show(at, entries, closed: () => {
             madeMenuOpen = false;
             if (gone) return;
             if (IsFullScreen) { floatSleep.Stop(); floatSleep.Start(); }
@@ -168,18 +169,16 @@ public sealed partial class ViewerWindow {
         ShowStrip();
     }
 
-    async Task CopyMade(MadeFile file) {
-        try {
-            if (file.Path is not { } path) return;
-            bool done = await Task.Run(() => FileClipboard.SetFiles([path], false));
-            if (!gone) engine?.Say((done ? MadeTexts.Copied : WorkTexts.ClipboardBusy).Now);
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
+    Task SendMade(MadeFile file, bool copy) {
+        if (file.Path is not { } path) return Task.CompletedTask;
+        return Covers.Sharing.Send(this, catalog, [new Covers.ShareItem(path, FileKinds.Of(path), null)],
+            AppSettings.DragOriginal, copy, false, notice => { if (!gone) engine?.Say(notice.Title); }, () => gone);
     }
 
     // A made file goes to the Windows Recycle Bin, the way an original does from here (nothing is asked for one file; it
     // can be taken out of the bin again, and its tie is there again with it). The original is not touched. When the
     // file is the one on screen, the original comes back first, so the player has let go of it.
-    async Task RecycleMade(string path) {
+    async Task RecycleMade(string path, FileFacts seen) {
         if (catalog.Files == null || recycling || gone) return;
         recycling = true;
         try {
@@ -188,7 +187,7 @@ public sealed partial class ViewerWindow {
             AlbumPlayer.Files.RecycleReport? report = null;
             for (int attempt = 0; attempt < 4; attempt++) {
                 if (attempt > 0 || on) await Task.Delay(attempt == 0 ? 150 : 400);
-                report = await catalog.RecycleOriginals([path]);
+                report = await catalog.RecycleOriginals([path], new Dictionary<string, FileFacts> { [path] = seen });
                 if (report == null || report.Recycled.Count > 0 || report.Held > 0) break;
             }
             if (gone) return;

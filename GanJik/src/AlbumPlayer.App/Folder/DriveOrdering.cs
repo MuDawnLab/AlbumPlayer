@@ -80,17 +80,22 @@ sealed class TreeBody : Panel {
     // Rows that come where the list had none before (a folder unfolded, the way to a folder) are not made by the toolkit until
     // the list is scrolled: it took its part in sight for as high as its rows were. Scrolled a hair and back, it makes them.
     bool filling;
+    (Vector Offset, Size Viewport, Size Extent, int Count)? lastFill;
     bool Short => list.ItemsPanelRoot is VirtualizingStackPanel panel && list.Scroll is { } scroll && list.ItemCount > 0 &&
         panel.LastRealizedIndex < Math.Min(list.ItemCount - 1, (int)((scroll.Offset.Y + list.Bounds.Height - Edge - 1) / Math.Max(1, height)));
 
     void Fill() {
-        filling = false;
-        if (!Short || list.Scroll is not { } scroll) return;
-        var at = scroll.Offset;
-        scroll.Offset = at.WithY(at.Y + 1 <= scroll.Extent.Height - scroll.Viewport.Height ? at.Y + 1 : Math.Max(0, at.Y - 1));
-        list.UpdateLayout();
-        scroll.Offset = at;
-        InvalidateArrange();
+        try {
+            if (!Short || list.Scroll is not { } scroll) return;
+            var at = scroll.Offset;
+            // The footer alone may fill the viewport. Repeating the same nudge cannot realize any more rows.
+            if (at.Y >= list.ItemCount * height + Edge || lastFill == (at, scroll.Viewport, scroll.Extent, list.ItemCount)) return;
+            lastFill = (at, scroll.Viewport, scroll.Extent, list.ItemCount);
+            scroll.Offset = at.WithY(at.Y + 1 <= scroll.Extent.Height - scroll.Viewport.Height ? at.Y + 1 : Math.Max(0, at.Y - 1));
+            list.UpdateLayout();
+            scroll.Offset = at;
+            InvalidateArrange();
+        } finally { filling = false; }
     }
 
     /// <summary>The row dragged files would go into, by its number (-1: none). It is marked over the list, so it stays marked
@@ -127,6 +132,7 @@ sealed class TreeBody : Panel {
     protected override Size ArrangeOverride(Size size) {
         list.Arrange(new Rect(size));
         height = RowHeight;
+        if (!Short && !filling) lastFill = null;
         if (Short && !filling) { filling = true; Dispatcher.UIThread.Post(Fill, DispatcherPriority.Loaded); }
         if (after != null) {
             double high = after.DesiredSize.Height, rows = list.ItemCount * height + 2 * Edge;

@@ -22,6 +22,12 @@ namespace AlbumPlayer.App.Windows;
 /// collection's bar (FolderWindow.Similar.cs).
 /// </summary>
 public sealed partial class FolderWindow : AppWindow {
+    // The last window while work goes on: kept in the tray, stopped, or asked about first.
+    protected override void OnClosing(WindowClosingEventArgs e) {
+        if (AlbumPlayer.App.Shell.LastWindowGuard.Holds(this, e)) return;
+        base.OnClosing(e);
+    }
+
     readonly Catalog catalog;
     readonly FolderView view;
     readonly TileGrid grid = new();
@@ -44,6 +50,8 @@ public sealed partial class FolderWindow : AppWindow {
     readonly Button tagsButton = new() { Classes = { "flat" } };
     readonly StackPanel left = new() { Orientation = Orientation.Horizontal, Spacing = 3 }, middle = new() { Orientation = Orientation.Horizontal, Spacing = 3 },
         right = new() { Orientation = Orientation.Horizontal, Spacing = 3, HorizontalAlignment = HorizontalAlignment.Right };
+    readonly ThumbnailDiagram firstAlbum = new();
+    readonly Button firstNews = new() { Classes = { "plain" }, HorizontalAlignment = HorizontalAlignment.Center };
     readonly StackPanel message = new() { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, MaxWidth = 460, Spacing = 6, IsVisible = false };
     readonly TextBlock messageTitle = new() { FontSize = 16, FontWeight = FontWeight.SemiBold, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap },
         messageBody = new() { FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, LineHeight = 20, Classes = { "subtle" } };
@@ -61,8 +69,11 @@ public sealed partial class FolderWindow : AppWindow {
         pane.AskAgain();
     }
 
-    public FolderWindow(Catalog catalog, Place start) {
+    public FolderWindow(Catalog catalog, Place start) : this(catalog, start, null, false) { }
+
+    internal FolderWindow(Catalog catalog, Place start, Viewer.PlaylistWindow? destination, bool pickFolders) {
         this.catalog = catalog;
+        playlistTarget = destination;
         view = new FolderView(catalog);
         SetBaseSize(1100, 680, 420, 320);
         // While a large view is in front, a notice of this window is said in its corner instead (nothing covers a video).
@@ -111,6 +122,7 @@ public sealed partial class FolderWindow : AppWindow {
         // ----- the bottom row -----
         bottom.ColumnDefinitions = new ColumnDefinitions("*,Auto,*");
         bottom.Margin = new Thickness(5, 1, 5, 3);
+        bottom.SizeChanged += (_, e) => Notices.Margin = new Thickness(12, 12, 12, e.NewSize.Height + 16);
         for (int i = 0; i < 3; i++) {
             var filter = (CoverFilter)i;
             filters[i] = new Button { Classes = { "flat" } };
@@ -135,6 +147,10 @@ public sealed partial class FolderWindow : AppWindow {
         size.Click += (_, _) => OpenSizes();
         tagsButton.Click += (_, _) => OpenTags();
         middle.Children.Add(tagsButton);
+        if (destination == null) {
+            playlistButton.Click += (_, _) => OpenPlaylist();
+            middle.Children.Add(playlistButton);
+        }
         foreach (var button in new[] { jobs, queue, select, sort, size }) right.Children.Add(button);
         foreach (var button in (Button[])[.. filters, rangeButton, .. collections, tagsButton, jobs, queue, select, sort, size]) button.Classes.Add("edge");
         Avalonia.Controls.Grid.SetColumn(middle, 1);
@@ -151,9 +167,12 @@ public sealed partial class FolderWindow : AppWindow {
         center.Children.Add(pane);
         // (The words let the mouse through to the tiles' room under them: a right click on them is one on empty space.)
         messageTitle.IsHitTestVisible = messageBody.IsHitTestVisible = false;
+        message.Children.Add(firstAlbum);
         message.Children.Add(messageTitle);
         message.Children.Add(messageBody);
         message.Children.Add(messageButton);
+        message.Children.Add(firstNews);
+        firstNews.Click += (_, _) => NewsWindow.Open(this);
         messageButton.Click += (_, _) => messageAction?.Invoke();
         center.Children.Add(message);
         body.ColumnDefinitions = new ColumnDefinitions { treeColumn, splitColumn, new ColumnDefinition(1, GridUnitType.Star) };
@@ -176,6 +195,7 @@ public sealed partial class FolderWindow : AppWindow {
         whole.Children.Add(bottom);
         whole.Children.Add(body);
         Body = whole;
+        if (destination != null) PreparePlaylistPicker(whole, destination, pickFolders);
         OldAppScreens.Follow(catalog);
 
         // ----- what happens -----
@@ -203,12 +223,6 @@ public sealed partial class FolderWindow : AppWindow {
         // and its line in the tree comes and goes with its setting.)
         view.ShuffleOf = place => catalog.Watched.ResumeOf(place)?.Seed;
         catalog.Watched.Cleared += RecentCleared;
-        recentInTree = AppState.Settings.Get(AppSettings.RecentOn);
-        AppState.Follow(this, () => {
-            if (gone || recentInTree == AppState.Settings.Get(AppSettings.RecentOn)) return;
-            recentInTree = !recentInTree;
-            tree.Show(view.Place);
-        });
         catalog.JobsChanged += JobsChanged;
         catalog.FileWorkChanged += JobsChanged;
         catalog.ComputerChanged += ComputerChanged;
@@ -217,7 +231,7 @@ public sealed partial class FolderWindow : AppWindow {
         catalog.ModelChanged += address.KeptChanged;
         AppState.Follow(this, ShowOldOffer);
         ShowOldOffer();
-        center.SizeChanged += (_, _) => PlacePane();
+        center.SizeChanged += (_, _) => { PlacePane(); ShowMessage(); };
         bottom.SizeChanged += (_, e) => { if (e.WidthChanged) FitRows(); };
         top.SizeChanged += (_, e) => { if (e.WidthChanged) FitRows(); };
         AppState.Follow(this, PlacePane);
@@ -321,7 +335,6 @@ public sealed partial class FolderWindow : AppWindow {
     string? resumeFile;
     Place? resumePlace;
     long resumeUntil;
-    bool recentInTree;
 
     void ResumeAt(Place place) {
         resumeFile = null;
@@ -332,7 +345,7 @@ public sealed partial class FolderWindow : AppWindow {
     }
 
     void TryResume() {
-        if (resumeFile == null) return;
+        if (playlistTarget != null || resumeFile == null) return;
         if (gone || Environment.TickCount64 > resumeUntil || !view.Place.Equals(resumePlace)) { resumeFile = null; return; }
         var tiles = grid.Tiles;
         for (int i = 0; i < tiles.Count; i++) {
@@ -392,8 +405,10 @@ public sealed partial class FolderWindow : AppWindow {
         Title = view.Place.Title;
         address.Show(view.Place);
         tree.Show(view.Place);
-        AppState.Remember("lastPlace", view.Place.ToStored());
-        AppState.Remember("lastPlaceVolume", Math.Max(0, view.History.Current?.VolumeId ?? 0).ToString(CultureInfo.InvariantCulture));
+        if (playlistTarget == null) {
+            AppState.Remember("lastPlace", view.Place.ToStored());
+            AppState.Remember("lastPlaceVolume", Math.Max(0, view.History.Current?.VolumeId ?? 0).ToString(CultureInfo.InvariantCulture));
+        }
         if (!string.IsNullOrEmpty(search.Text) && view.Query.Search.Length == 0) { search.Text = ""; EndSearch(); }
         else if (view.Query.Search.Length > 0 && search.Text != view.Query.Search) {
             searchButton.IsVisible = false;
@@ -409,11 +424,26 @@ public sealed partial class FolderWindow : AppWindow {
 
     // ----- the page -----
 
+    bool showingSubtitles;
+    ViewQuery? displayedQuery;
+    static readonly LocalText PartialMatches = new("검색 결과 일부만 확인했습니다.", "Only some results were checked.");
+    static readonly LocalText NarrowSearch = new("검색어를 더 입력해 범위를 좁혀 보세요.", "Type more to narrow your search.");
+    static readonly LocalText MissingSubtitleMatch = new("검색어와 자막 조건에 모두 맞는 영상이 없습니다.", "No videos match both the search and subtitle filter.");
+    int displayedVisit;
+    string? beforeSubtitleFilter;
     void ViewChanged(bool fromTop, string? topTile) {
         using var doing = LagWatch.Doing("folder window: new tiles");
         if (view.TopAsked) grid.InUse();
+        var updated = view.Result.Query;
+        bool filterChanged = displayedVisit == view.Visits && displayedQuery is { } last && last.Scope == updated.Scope && last.Search == updated.Search &&
+            (last.Filter != updated.Filter || last.Formats != updated.Formats || last.SubtitlesOnly != updated.SubtitlesOnly);
+        displayedVisit = view.Visits;
+        displayedQuery = updated;
+        if (filterChanged) topTile ??= grid.TopTileIfScrolled;
         grid.SetTiles(view.Result.Tiles, fromTop, topTile, shuffle: view.Result.Query.ShuffleSeed != null, place: view.Visits,
-            byDate: view.Result.Query is { Sort: SortKind.Modified, ShuffleSeed: null });
+            byDate: view.Result.Query is { Sort: SortKind.Modified, ShuffleSeed: null },
+            keepSelection: filterChanged || showingSubtitles || view.Result.Query.NeedsSubtitles);
+        showingSubtitles = view.Result.Query.NeedsSubtitles;
         FolderListing? listing = view.Place.IsFolder ? catalog.Listings.Find(view.Place.Path) : null;
         bool noFiles = view.Result.InSource == 0 || (view.FoundFolders.Count > 0 && view.Result.Tiles.Count == 0);
         pane.Show(view.Subfolders, noFiles: noFiles, view.Place.ToStored(), listing, view.FoundFolders);
@@ -446,6 +476,14 @@ public sealed partial class FolderWindow : AppWindow {
                 Similar.Busy ? null : FolderTexts.ChooseSimilarFolders,
                 Similar.Busy ? null : (Action)OpenSimilarList),
             PageState.Empty => (view.Place.Gathers ? FolderTexts.EmptyCollection : FolderTexts.Empty, null, null, null),
+            PageState.NothingFound when view.WholePcTruncated => (
+                PartialMatches, NarrowSearch, null, null),
+            PageState.NothingFound when view.Query.SubtitlesOnly && view.Query.Search.Trim().Length > 0 => (
+                view.CheckingTracks ? FolderTexts.CheckingTracks : MissingSubtitleMatch,
+                null, FolderTexts.ClearSubtitleFilter, (Action)ToggleSubtitles),
+            PageState.NothingFound when view.Query.SubtitlesOnly => (
+                view.CheckingTracks ? FolderTexts.CheckingTracks : FolderTexts.NoSubtitles,
+                null, FolderTexts.ClearSubtitleFilter, (Action)ToggleSubtitles),
             // Nothing is left by [Cover O] or [Cover X] alone: nothing was searched for.
             PageState.NothingFound when view.Query.Search.Trim().Length == 0 => (
                 view.Query.Filter == CoverFilter.Uncovered ? FolderTexts.AllCovered : FolderTexts.NoneCovered,
@@ -473,6 +511,11 @@ public sealed partial class FolderWindow : AppWindow {
         bool folded = view.Result.Tiles.Count == 0 && view.Subfolders.Count > 0 && pane.IsFolded && (state is PageState.Empty or PageState.NothingFound or PageState.Drives);
         // (The same when a search found folders and nothing else.)
         bool silent = !folded && (title == null || (state == PageState.Empty || state == PageState.NothingFound && view.Query.Search.Trim().Length > 0) && view.Subfolders.Count > 0);
+        bool first = !silent && !folded && title == FolderTexts.NoFoldersAdded;
+        firstAlbum.IsVisible = first && center.Bounds.Height >= 310 && center.Bounds.Width >= 330;
+        firstNews.IsVisible = first && center.Bounds.Height >= 220;
+        firstNews.Content = GuideTexts.NewsSee.Now;
+        messageButton.Classes.Set("chosen", first);
         message.IsVisible = !silent;
         if (silent) return;
         if (folded) {
@@ -485,7 +528,8 @@ public sealed partial class FolderWindow : AppWindow {
             return;
         }
         messageTitle.Text = TextRules.KeepWords(title == FolderTexts.NothingFound ? title!.Format(view.Query.Search.Trim()) : title!.Now);
-        messageBody.Text = TextRules.KeepWords(body?.Now);
+        messageBody.Text = TextRules.KeepWords(first ? body!.Now + "\n" +
+            L.P("등록 없이 보려면 Ctrl+O를 누르거나 왼쪽에서 폴더를 고르세요.", "To browse without adding, select a folder on the left or press Ctrl+O.") : body?.Now);
         messageBody.IsVisible = body != null;
         messageButton.Content = button?.Now;
         messageButton.IsVisible = button != null;
@@ -528,6 +572,7 @@ public sealed partial class FolderWindow : AppWindow {
     // The large view opens on the tile, with everything on the page to go through with K and L (each original once,
     // in the order on screen). It is a window of its own; this one stays usable behind it.
     void OpenTile(Tile tile) {
+        if (playlistTarget != null) { AcceptPlaylistSelection(tile); return; }
         if (OnSimilar && SimilarOpen(tile)) return;
         if (tile.ItemId != 0 && catalog.Model.Item(tile.ItemId) is { RecycledUtc: not 0 }) { OpenRestored(tile); return; }
         if (tile.ItemId != 0 && catalog.Model.Item(tile.ItemId) is { MissingSinceUtc: not 0, Signature: not null }) { OpenMoved(tile); return; }
@@ -541,7 +586,7 @@ public sealed partial class FolderWindow : AppWindow {
             await Task.WhenAny(catalog.LookForMoved([tile.ItemId]), Task.Delay(4000));
             if (gone) return;
             if (catalog.Model.Item(tile.ItemId) is { RecycledUtc: 0 } item && catalog.Model.PathOf(item) is { } full && !PathText.Same(full, AlbumPlayer.Windows.Volumes.RealPath(tile.Path)))
-                Opener(catalog, [new AlbumPlayer.Media.Mpv.ViewerItem(full, PathText.NameOf(full), tile.File.Kind, tile.File.Size) { StartMs = tile.Cover?.SceneMs, CoverId = tile.Cover?.Id ?? 0 }], 0, this);
+                Opener(catalog, [new AlbumPlayer.Media.Mpv.ViewerItem(full, PathText.NameOf(full), tile.File.Kind, tile.File.Size) { Seen = FileFacts.Of(tile.File), StartMs = tile.Cover?.SceneMs, CoverId = tile.Cover?.Id ?? 0 }], 0, this);
             else OpenLargeAt(tile);
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
@@ -558,7 +603,7 @@ public sealed partial class FolderWindow : AppWindow {
                     Folder = PathText.Parent(full) ?? full, File = tile.File with { Name = PathText.NameOf(full) }, Cover = tile.Cover, CoverNumber = tile.CoverNumber,
                     CoverCount = tile.CoverCount, ItemId = tile.ItemId, Family = tile.Family, CaseExact = tile.CaseExact, Tags = tile.Tags,
                 };
-                Opener(catalog, [new AlbumPlayer.Media.Mpv.ViewerItem(tile.Path, tile.Name, tile.File.Kind, tile.File.Size) { StartMs = tile.Cover?.SceneMs, CoverId = tile.Cover?.Id ?? 0 }], 0, this);
+                Opener(catalog, [new AlbumPlayer.Media.Mpv.ViewerItem(tile.Path, tile.Name, tile.File.Kind, tile.File.Size) { Seen = FileFacts.Of(tile.File), StartMs = tile.Cover?.SceneMs, CoverId = tile.Cover?.Id ?? 0 }], 0, this);
             } else OpenLargeAt(tile);
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
@@ -593,10 +638,11 @@ public sealed partial class FolderWindow : AppWindow {
             if (opened) index = items.Count;
             // A video opened from one of its covers starts at that cover's scene, with that cover marked.
             items.Add(new AlbumPlayer.Media.Mpv.ViewerItem(other.Path, other.Name, other.File.Kind, other.File.Size) {
+                Seen = FileFacts.Of(opened ? tile.File : other.File),
                 StartMs = opened ? tile.Cover?.SceneMs : null, CoverId = opened ? tile.Cover?.Id ?? 0 : 0,
             });
         }
-        if (items.Count == 0) items.Add(new AlbumPlayer.Media.Mpv.ViewerItem(tile.Path, tile.Name, tile.File.Kind, tile.File.Size));
+        if (items.Count == 0) items.Add(new AlbumPlayer.Media.Mpv.ViewerItem(tile.Path, tile.Name, tile.File.Kind, tile.File.Size) { Seen = FileFacts.Of(tile.File) });
         Opener(catalog, items, index, this);
     }
 
@@ -673,6 +719,10 @@ public sealed partial class FolderWindow : AppWindow {
     }
 
     void TreeMenu(TreeRow row, Control at) {
+        if (playlistTarget != null) {
+            if (row.Place is { } target) MenuFrame.Show(at, [new MenuEntry(FolderTexts.Open.Now, () => Go(target))]);
+            return;
+        }
         if (row.Set is { } set) { SetMenu(set, at); return; }
         var entries = new List<MenuEntry>();
         if (row.Place != null) {
@@ -700,7 +750,10 @@ public sealed partial class FolderWindow : AppWindow {
                 entries.Add(new MenuEntry(FolderTexts.RemoveFromGanJik.Now, () => RemoveFromGanJik(shelf, PathText.NameOf(path))));
             }
             entries.Add(new MenuEntry(SimilarTexts.FindHere.Now, () => FindSimilar(path)));
-            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverFolder(path)) { About = CoverTexts.AutoAbout.Now });
+            entries.Add(AiEntry([path], true));
+            entries.Add(PrepareAiEntry([path], true));
+            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverFolder(path)) { About = CoverTexts.AutoAbout.Now, Advanced = true });
+            entries.AddRange(PlaylistEntries(new([], [path])));
             entries.AddRange(FolderFileEntries(path, chosenInPane: false));
             entries.AddRange(BinEntries(path));
             entries.AddRange(EjectEntries(path));
@@ -828,6 +881,11 @@ public sealed partial class FolderWindow : AppWindow {
     }
 
     void PaneMenu(string? path, Control at) {
+        if (playlistTarget != null) {
+            if (path != null) MenuFrame.Show(at, [new MenuEntry(FolderTexts.Open.Now, () => Go(Place.Folder(path))),
+                .. PlaylistEntries(pane.Chosen.Contains(path) ? PlaylistSelection() : new Viewer.PlaylistBatch([], [path], recursive?.IsChecked == true))]);
+            return;
+        }
         var entries = new List<MenuEntry>();
         if (path != null) {
             if (pane.FoundOf(path) is { Offline: true } offlineHit) {
@@ -837,6 +895,7 @@ public sealed partial class FolderWindow : AppWindow {
             }
             entries.Add(new MenuEntry(FolderTexts.Open.Now, () => Go(Place.Folder(path))));
             entries.Add(new MenuEntry(FolderTexts.OpenInNewWindow.Now, () => FolderWindows.Open(Place.Folder(path), this)));
+            entries.AddRange(PlaylistEntries(PlaylistSelection()));
             entries.Add(MenuEntry.Divider);
             var model = catalog.Model;
             if (model.IsKept(path)) entries.Add(new MenuEntry(FolderTexts.ScopeHere.Now, () => Go(Place.Scope(path))));
@@ -844,13 +903,17 @@ public sealed partial class FolderWindow : AppWindow {
                 entries.Add(new MenuEntry(FolderTexts.RemoveFromGanJik.Now, () => RemoveFromGanJik(shelf, PathText.NameOf(path))));
             else entries.Add(new MenuEntry(FolderTexts.AddToGanJik.Now, () => AddToGanJik(path)));
             entries.Add(new MenuEntry(SimilarTexts.FindHere.Now, () => FindSimilar(path)));
-            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverFolder(path)) { About = CoverTexts.AutoAbout.Now });
+            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverFolder(path)) { About = CoverTexts.AutoAbout.Now, Advanced = true });
             entries.AddRange(FolderFileEntries(path, chosenInPane: true));
             entries.AddRange(EjectEntries(path));
             entries.AddRange(DriveLockEntries(path));
         } else entries.AddRange(PageEntries());
         // File Explorer's own menu for the folder (or for the empty space of the folder on screen) joins when it is ready.
         var chosenFolders = path == null ? [] : pane.Chosen.Contains(path, StringComparer.OrdinalIgnoreCase) ? pane.Chosen : (IReadOnlyList<string>)[path];
+        if (path != null) {
+            entries.Add(AiEntry(chosenFolders, true));
+            entries.Add(PrepareAiEntry(chosenFolders, true));
+        }
         var (more, closed) = path != null ? ExplorerLines(chosenFolders, null, folders: true) : FolderOnScreen is { } here ? ExplorerLines([], here) : (null, () => { });
         MenuFrame.Show(at, entries, more, closed);
     }
@@ -866,6 +929,11 @@ public sealed partial class FolderWindow : AppWindow {
         Action? closed = null;
         MenuEntry? footer = null;
         lastMenuPoint = grid.TranslatePoint(at, this) ?? at;
+        if (playlistTarget != null) {
+            var batch = PlaylistSelection(tile);
+            if (!batch.Empty) MenuFrame.Show(grid, PlaylistEntries(batch).ToList());
+            return;
+        }
         if (tile != null && view.Place.Kind == PlaceKind.CoverBin) {
             // In the cover bin a cover can only come back or go for good.
             var ids = grid.Selected.Where(t => t.Cover != null).Select(t => t.Cover!.Id).ToList();
@@ -883,12 +951,21 @@ public sealed partial class FolderWindow : AppWindow {
             entries.Add(new MenuEntry(FolderTexts.Open.Now, () => OpenTile(tile)));
             entries.Add(new MenuEntry(FolderTexts.Details.Now, () => DetailsWindow.Open(this, catalog, tile)));
             // ([내 컴퓨터에서 재 보기] with a video chosen here. Only on a video.)
-            if (tile.IsVideo) { string video = tile.Path; entries.Add(new MenuEntry(FolderTexts.MeasureLag.Now, () => OptionsWindow.MeasureWith(this, video)) { About = FolderTexts.MeasureLagAbout.Now }); }
+            if (tile.IsVideo) { string video = tile.Path; entries.Add(new MenuEntry(FolderTexts.MeasureLag.Now, () => OptionsWindow.MeasureWith(this, video)) { About = FolderTexts.MeasureLagAbout.Now, Advanced = true }); }
             entries.Add(new MenuEntry(WorkTexts.ShowInExplorer.Now, () => ShowInExplorer(tile)));
             if (view.Place.Gathers || view.IsCrossFolderSearch) entries.Add(new MenuEntry(FolderTexts.OpenItsFolder.Now, () => Go(Place.Folder(catalog.FolderOf(tile)))));
             var chosen = grid.Selected;
             entries.AddRange(CoverEntries(tile, chosen));
-            entries.AddRange(FileEntries(tile, chosen));
+            var files = FileEntries(tile, chosen);
+            var open = entries.First(e => e.Label == FolderTexts.Open.Now);
+            entries.Remove(open);
+            entries.Insert(0, open);
+            if (files.FirstOrDefault(e => e.Label?.EndsWith("\tDelete") == true) is { } recycle) {
+                files.Remove(recycle);
+                entries.Insert(1, recycle);
+            }
+            entries.InsertRange(1, PlaylistEntries(PlaylistSelection(tile)));
+            entries.AddRange(files);
             if (MoreForTiles is { } ask) more = () => ask(chosen);
             else (more, closed) = ExplorerLines(OriginalsOf(TargetsOf(tile)), null);
             footer = new MenuEntry(FolderTexts.RangeLine.Now) { Enabled = false };
@@ -909,11 +986,19 @@ public sealed partial class FolderWindow : AppWindow {
             entries.AddRange(HideEntries(tile, [tile]));
             entries.Add(new MenuEntry(FolderTexts.Open.Now));
             entries.Add(new MenuEntry(FolderTexts.Details.Now));
-            if (tile.IsVideo) entries.Add(new MenuEntry(FolderTexts.MeasureLag.Now));
+            if (tile.IsVideo) entries.Add(new MenuEntry(FolderTexts.MeasureLag.Now) { Advanced = true });
             entries.Add(new MenuEntry(WorkTexts.ShowInExplorer.Now));
             if (view.Place.Gathers || view.IsCrossFolderSearch) entries.Add(new MenuEntry(FolderTexts.OpenItsFolder.Now));
             entries.AddRange(CoverEntries(tile, [tile]));
-            entries.AddRange(FileEntries(tile, [tile]));
+            var files = FileEntries(tile, [tile]);
+            var open = entries.First(e => e.Label == FolderTexts.Open.Now);
+            entries.Remove(open);
+            entries.Insert(0, open);
+            if (files.FirstOrDefault(e => e.Label?.EndsWith("\tDelete") == true) is { } recycle) {
+                files.Remove(recycle);
+                entries.Insert(1, recycle);
+            }
+            entries.AddRange(files);
         } else entries.AddRange(PageEntries());
         entries.Add(MenuEntry.Divider);
         entries.Add(new MenuEntry(FolderTexts.ExplorerMenuSubmenu.Now) { Under = [new MenuEntry(FolderTexts.MoreLoading.Now) { Enabled = false }] });
@@ -944,6 +1029,8 @@ public sealed partial class FolderWindow : AppWindow {
     void DeleteCovers(IReadOnlyList<long> coverIds) {
         var went = catalog.TrashCovers(coverIds);
         if (went.Count == 0) return;
+        var leaving = went.ToHashSet();
+        grid.ChooseNextAfter(t => t.Cover != null && leaving.Contains(t.Cover.Id));
         // Three seconds to take it back; after that it is still in the cover bin.
         Notices.Show(new Notice(went.Count == 1 ? CoverTexts.Deleted.Now : CoverTexts.DeletedMany.Format(went.Count)) {
             Actions = [new NoticeAction(CoverTexts.Undo.Now, () => catalog.RestoreCovers(went))], Seconds = 3,
@@ -960,7 +1047,7 @@ public sealed partial class FolderWindow : AppWindow {
         try {
             if (string.IsNullOrEmpty(folderPath) || gone) return;
             var chosen = await Covers.AutoCoverWindow.AskForFolder(this, catalog, folderPath);
-            if (chosen is not { } c || gone) return;
+            if (chosen is not { } c) return;
             StartAutoCovers(c.Videos, c.CountPerVideo, c.SkipExisting, c.Straight);
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
@@ -1050,11 +1137,13 @@ public sealed partial class FolderWindow : AppWindow {
         bool many = chosen.Count > 1 && chosen.Any(t => SameTile(t, tile));
         var covers = (many ? chosen : [tile]).Where(t => t.Cover != null).Select(t => t.Cover!.Id).Distinct().ToList();
         if (covers.Count > 0) {
-            entries.Add(new MenuEntry(covers.Count > 1 ? CoverTexts.MenuHideMany.Format(covers.Count) : CoverTexts.MenuHide.Now, () => {
-                catalog.HideCovers(covers, true);
-                if (many) grid.ClearSelection();
-                Notices.Show(new Notice(CoverTexts.Hidden.Now, CoverTexts.HiddenBody.Now));
-            }) { About = (covers.Count > 1 ? CoverTexts.AboutHideMany : CoverTexts.AboutHide).Now });
+            if (AppState.Settings.Get(AppSettings.ShowHideThumbnail)) {
+                entries.Add(new MenuEntry(covers.Count > 1 ? CoverTexts.MenuHideMany.Format(covers.Count) : CoverTexts.MenuHide.Now, () => {
+                    catalog.HideCovers(covers, true);
+                    if (many) grid.ClearSelection();
+                    Notices.Show(new Notice(CoverTexts.Hidden.Now, CoverTexts.HiddenBody.Now));
+                }) { About = (covers.Count > 1 ? CoverTexts.AboutHideMany : CoverTexts.AboutHide).Now, Advanced = true });
+            }
             if (!many) entries.Add(new MenuEntry(CoverTexts.MenuDelete.Now, () => DeleteCovers(covers)) { About = CoverTexts.AboutDelete.Now });
         }
         if (!many && tile.ItemId != 0 && catalog.Model.HiddenCoversOf(tile.ItemId) is > 0 and var hidden) {
@@ -1063,6 +1152,33 @@ public sealed partial class FolderWindow : AppWindow {
         }
         if (entries.Count > 0) entries.Add(MenuEntry.Divider);
         return entries;
+    }
+
+    static (string Path, ClipRange Part)[] MarkedRanges(IEnumerable<Tile> selected) =>
+        selected.Where(t => t.Cover is { ClipMs: > 0 } c && (c.ClipFromMs ?? c.SceneMs) != null)
+            .Select(t => {
+                var c = t.Cover!;
+                var from = (c.ClipFromMs ?? c.SceneMs)!.Value;
+                return (t.Path, ClipRange.FromMs(from, from + c.ClipMs));
+            }).ToArray();
+    internal AiTaskChatWindow OpenTaskChat() {
+        var selected = grid.Selected.ToArray();
+        var window = new AiTaskChatWindow(catalog, selected.Select(t => t.Path).ToArray(), marks: MarkedRanges(selected));
+        window.Show();
+        return window;
+    }
+    MenuEntry AiEntry(IEnumerable<string> paths, bool folders, (string Path, ClipRange Part)[]? marks = null) {
+        var roots = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new MenuEntry(AiConnectTexts.Work.Now, () => new AiWorkWindow(catalog, roots, folders, marks: marks).Show(this));
+    }
+    internal MenuEntry PrepareAiEntry(IEnumerable<string> paths, bool folders) {
+        var roots = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        return new MenuEntry(QueueWindow.AddLabel, () => QueueWindow.Prepare(catalog, roots, folders)) {
+            Under = QueueWindow.WorkChoices(roots, folders, task => QueueWindow.Prepare(catalog, roots, folders, task)),
+            About = L.P("목록에만 담습니다. 대기열에서 고른 파일을 확인한 뒤 작업을 시작할 수 있습니다.",
+                "Saves a list only. Review your selection in the queue before starting."),
+            Advanced = true,
+        };
     }
 
     List<MenuEntry> CoverEntries(Tile tile, IReadOnlyList<Tile> chosen) {
@@ -1075,16 +1191,18 @@ public sealed partial class FolderWindow : AppWindow {
             // (this thumbnail's adjustments kept, or the ones kept put on every chosen one.)
             entries.AddRange(Covers.CoverMenu.LookLines(catalog, cover, LookTargets(tile), TellFromCover, () => gone, from: this, copyKey: "\tShift+C", pasteKey: "\tShift+V", pasted: MarkPaste));
         } else entries.Add(new MenuEntry(CoverTexts.MenuMake.Now, () => OpenCoverWindow(tile, null)));
+        entries.Add(AiEntry(TargetsOf(tile).Select(t => t.Path), false, MarkedRanges(TargetsOf(tile))));
+        entries.Add(PrepareAiEntry(TargetsOf(tile).Select(t => t.Path), false));
         var autoVideos = VideosOf(TargetsOf(tile));
         if (autoVideos.Count > 0)
-            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverVideos(autoVideos)) { About = CoverTexts.AutoAbout.Now });
+            entries.Add(new MenuEntry(CoverTexts.AutoMenu.Now, () => _ = AutoCoverVideos(autoVideos)) { About = CoverTexts.AutoAbout.Now, Advanced = true });
         if (tile.File.Kind == MediaKind.Photo && !string.IsNullOrEmpty(tile.Path)) {
             entries.Add(new MenuEntry(PhotoAiTexts.MenuUpscale.Now, () => new Viewer.PhotoAiEditWindow(catalog, tile.Path, Viewer.PhotoAiMode.Upscale, msg => {
                 if (!gone) Notices.Show(new Notice(msg, null, NoticeKind.Done) { Seconds = 5 });
-            }).Show(this)) { About = PhotoAiTexts.MenuUpscaleTip.Now });
+            }).Show(this)) { About = PhotoAiTexts.MenuUpscaleTip.Now, Advanced = true });
             entries.Add(new MenuEntry(PhotoAiTexts.MenuErase.Now, () => new Viewer.PhotoAiEditWindow(catalog, tile.Path, Viewer.PhotoAiMode.Erase, msg => {
                 if (!gone) Notices.Show(new Notice(msg, null, NoticeKind.Done) { Seconds = 5 });
-            }).Show(this)) { About = PhotoAiTexts.MenuEraseTip.Now });
+            }).Show(this)) { About = PhotoAiTexts.MenuEraseTip.Now, Advanced = true });
         }
         if (CanMove(tile.File.Kind, tile.Name))
             entries.Add(new MenuEntry(ViewerTexts.MovingOpen.Now, () => AlbumPlayer.App.Viewer.ViewerWindows.MakeMoving(catalog, MovingFrom(tile), this)));
@@ -1197,7 +1315,10 @@ public sealed partial class FolderWindow : AppWindow {
         string shape = AppState.Settings.Get(AppSettings.TileShape);
         bool wide = AppState.Settings.Get(AppSettings.WideTiles), below = AppState.Settings.Get(AppSettings.FoldersBelow);
         var entries = new List<MenuEntry> {
+            new(SlideTexts.Title.Now + "\tCtrl+P", OpenPlaylist),
             new(FolderTexts.View.Now) { Under = [
+                new(FolderTexts.WithSubtitles.Now, ToggleSubtitles) { Marked = view.Query.SubtitlesOnly, Enabled = !OnSimilar },
+                MenuEntry.Divider,
                 .. SizeNames.Select(s => new MenuEntry(s.Name.Now + "  " + s.Size + " px", () => grid.TileSize = s.Size) { Marked = grid.TileSize == s.Size }),
                 MenuEntry.Divider,
                 new(AppSettings.TileShape.Title.Now) { Under = [
@@ -1233,6 +1354,10 @@ public sealed partial class FolderWindow : AppWindow {
                 entries.Add(new MenuEntry(FolderTexts.RemoveFromGanJik.Now, () => RemoveFromGanJik(shelf, PathText.NameOf(path))));
             else if (!model.IsKept(path)) entries.Add(new MenuEntry(FolderTexts.AddToGanJik.Now, () => AddToGanJik(path)));
             if (model.IsKept(path)) entries.Add(new MenuEntry(FolderTexts.ScopeHere.Now, () => Go(Place.Scope(path))));
+        }
+        if (FolderOnScreen is { } folderPath) {
+            entries.Add(AiEntry([folderPath], true));
+            entries.Add(PrepareAiEntry([folderPath], true));
         }
         AddTogetherPageEntries(entries);
         entries.AddRange(PageFileEntries());
@@ -1277,21 +1402,16 @@ public sealed partial class FolderWindow : AppWindow {
         Notices.ShowingChanged += ShowRangeNote;
         // Choosing several one by one: once in a run.
         grid.SelectionChanged += () => {
+            ShowRangeNote();
             if (grid.SelectedCount < 2 || grid.DrawingRange || rangeTipSaid || RangesDrawn >= 3 || !IsVisible) return;
             rangeTipSaid = true;
             RangeTip();
-        };
-        // The first time the program is there: once, a little after the window came up.
-        Opened += (_, _) => {
-            if (AppState.Settings.UiFlag("marqueeTip") || RangesDrawn > 0) return;
-            AppState.Remember("marqueeTip", "1");
-            Soon(RangeTip, TimeSpan.FromSeconds(3));
         };
     }
 
     void ShowRangeNote() {
         // (A notice comes up in the same corner.)
-        bool shows = RangesDrawn < 3 && !rangeNoteClosed && grid.Tiles.Count > 1 && Notices.Showing == null;
+        bool shows = RangesDrawn < 3 && !rangeNoteClosed && grid.SelectedCount > 1 && grid.Tiles.Count > 1 && Notices.Showing == null;
         if (shows == rangeNote.IsVisible) return;
         rangeNote.IsVisible = shows;
         if (shows) Layouts.Renew(rangeNote);
@@ -1391,6 +1511,14 @@ public sealed partial class FolderWindow : AppWindow {
 
     // ----- formats -----
 
+    void ToggleSubtitles() {
+        bool enable = !view.Query.SubtitlesOnly;
+        if (enable) beforeSubtitleFilter = grid.TopTileIfScrolled;
+        view.SetQuery(view.Query with { SubtitlesOnly = enable }, grid.TopTileIfScrolled ?? beforeSubtitleFilter);
+        if (!enable) beforeSubtitleFilter = null;
+        Texts();
+    }
+
     void OpenFormats() {
         var rows = new StackPanel { MinWidth = 190 };
         formatList = new Flyout { Content = new ScrollViewer { Content = rows, MaxHeight = 460 }, Placement = PlacementMode.BottomEdgeAlignedRight };
@@ -1398,6 +1526,10 @@ public sealed partial class FolderWindow : AppWindow {
             rows.Children.Clear();
             var counts = view.Result.Formats;
             var chosen = view.Query.Formats;
+            if (!OnSimilar) {
+                rows.Children.Add(Icons.Row(FolderTexts.WithSubtitles.Now, () => { formatList.Hide(); ToggleSubtitles(); }, marked: view.Query.SubtitlesOnly));
+                rows.Children.Add(Divider());
+            }
             rows.Children.Add(Icons.Row(FolderTexts.AllFormats.Now, () => { view.SetQuery(view.Query with { Formats = null }); }, marked: chosen is not { Count: > 0 },
                 note: view.Result.BeforeFormats.ToString("N0", L.Culture)));
             foreach (bool videos in new[] { false, true }) {
@@ -1470,7 +1602,7 @@ public sealed partial class FolderWindow : AppWindow {
 
     static readonly (SortKind Kind, LocalText Name)[] SortNames = [
         (SortKind.Name, FolderTexts.SortName), (SortKind.Modified, FolderTexts.SortModified), (SortKind.Size, FolderTexts.SortSize),
-        (SortKind.Type, FolderTexts.SortType), (SortKind.CoverOrder, FolderTexts.SortCover), (SortKind.Relevance, FolderTexts.SortRelevance),
+        (SortKind.Type, FolderTexts.SortType), (SortKind.CoverOrder, FolderTexts.SortCover), (SortKind.SubtitleOrder, FolderTexts.SortSubtitle), (SortKind.RecentlyViewed, FolderTexts.SortRecent), (SortKind.Relevance, FolderTexts.SortRelevance),
     ];
 
     internal static (SortKind Sort, bool Descending) ReadSort() {
@@ -1580,6 +1712,7 @@ public sealed partial class FolderWindow : AppWindow {
     List<MenuEntry> SortEntries() {
         var q = view.Query;
         var entries = new List<MenuEntry>();
+        entries.Add(new MenuEntry(L.P("다시 정렬", "Sort again"), view.SortAgain));
         // (The page of files looked at has its own order first.)
         bool recent = view.Place.Kind == PlaceKind.Recent, recentOrder = recent && view.RecentOrder && q.ShuffleSeed == null;
         if (recent) {
@@ -1611,7 +1744,9 @@ public sealed partial class FolderWindow : AppWindow {
         sortList = new Flyout { Content = rows, Placement = PlacementMode.TopEdgeAlignedRight };
         foreach (var entry in SortEntries()) {
             if (entry.IsDivider) { rows.Children.Add(Divider()); continue; }
-            rows.Children.Add(Icons.Row(entry.Label, () => { sortList.Hide(); entry.Run?.Invoke(); }, entry.Marked));
+            var row = Icons.Row(entry.Label, () => { sortList.Hide(); entry.Run?.Invoke(); }, entry.Marked);
+            if (entry.Label == FolderTexts.SortSubtitle.Now) ToolTip.SetTip(row, TextRules.KeepWords(FolderTexts.SubtitleOrderTip.Now));
+            rows.Children.Add(row);
         }
         sortList.ShowAt(sort);
     }
@@ -1684,7 +1819,7 @@ public sealed partial class FolderWindow : AppWindow {
         if (gone) return;
         var all = catalog.Jobs.Snapshot().Where(j => j.Kind != JobKind2.Transfer).ToList();
         var open = all.Where(j => j.IsOpen).ToList();
-        var ended = all.Where(j => !j.IsOpen).ToList();
+        var ended = all.Where(j => !j.IsOpen && !catalog.AiHistory.HasResultNotice(j.Id)).ToList();
         long nowTick = Environment.TickCount64;
         long latestEnded = ended.Count > 0 ? ended.Max(j => j.EndedAt) : 0;
         bool showEnded = ended.Count > 0 && latestEnded > jobsAckEndedAt && (latestEnded == 0 || nowTick - latestEnded < 60_000);
@@ -1728,30 +1863,30 @@ public sealed partial class FolderWindow : AppWindow {
                 jobsShort = "Ⅱ " + making.ToString(CultureInfo.InvariantCulture);
                 jobsFull = MakeTexts.PausedChip.Format(making);
             } else if (!anyRunning) {
-                bool waitingForClose = lineEntries.Any(e => catalog.Line.WhyOf(e) == MakeTexts.WhileOpen.Now);
-                bool waitingForPlay = !waitingForClose && (catalog.Playing.Busy
-                    || lineEntries.Any(e => {
-                        string w = catalog.Line.WhyOf(e);
-                        return w == MakeTexts.WhilePlaying.Now || w == MakeTexts.While4K.Now || w == MakeTexts.SameDrive.Now;
-                    }));
+                bool allMaking = making == open.Count;
+                bool waitingForClose = allMaking && lineEntries.All(e => catalog.Line.WhyOf(e) == MakeTexts.WhileOpen.Now);
+                bool waitingForPlay = allMaking && lineEntries.All(e => {
+                    string w = catalog.Line.WhyOf(e);
+                    return w == MakeTexts.WhilePlaying.Now || w == MakeTexts.While4K.Now || w == MakeTexts.SameDrive.Now;
+                });
                 jobsShort = FolderTexts.JobsWaitingShort.Format(open.Count);
                 jobsFull = (waitingForClose ? FolderTexts.JobsAfterClose : waitingForPlay ? FolderTexts.JobsAfterPlay : FolderTexts.JobsWaiting).Format(open.Count);
             } else {
                 bool known = runningOpen.All(j => j.Progress >= 0);
-                jobsShort = known ? Percent(runningOpen.Average(j => j.Progress)) : "…";
+                jobsShort = known ? Percent(runningOpen.Average(j => j.Progress)) : FolderTexts.Jobs.Now;
                 var first = runningOpen[0];
                 // (Two or more files waiting to be made, or being made: how many,.)
                 jobsFull = making > 1 ? MakeTexts.Count.Format(making) + (open.Count > making ? " · " + FolderTexts.JobsMany.Format(open.Count) : "") + (known ? " · " + jobsShort : "")
                     : open.Count > 1 ? FolderTexts.JobsMany.Format(open.Count) + (known ? " · " + jobsShort : "")
-                    : first.Doing + (known ? " " : "") + jobsShort + (first.SecondsLeft is { } left ? " · " + LeftWords(left) : "");
+                    : first.Doing + (known ? " " + jobsShort : "…") + (first.SecondsLeft is { } left ? " · " + LeftWords(left) : "");
             }
 
             string JobTipLine(JobInfo j) {
                 if (entryById.TryGetValue(j.Id, out var entry)) {
-                    if (entry.ActivelyRunning)
-                        return j.Title + " · " + MakeTexts.Making.Now + (j.Progress >= 0 ? " " + Percent(j.Progress) : "");
                     string why = catalog.Line.WhyOf(entry);
-                    string state = catalog.Line.HeldAll ? MakeTexts.PausedNow.Now : why.Length > 0 ? why : MakeTexts.Waiting.Now;
+                    if (entry.ActivelyRunning)
+                        return j.Title + " · " + (why.Length > 0 ? why : MakeTexts.Making.Now) + (j.Progress >= 0 ? " " + Percent(j.Progress) : "");
+                    string state = catalog.Line.StoppedFor(entry) ? MakeTexts.PausedNow.Now : why.Length > 0 ? why : MakeTexts.Waiting.Now;
                     return j.Title + " · " + state;
                 }
                 if (j.Phase == JobPhase.Waiting)
@@ -1903,7 +2038,7 @@ public sealed partial class FolderWindow : AppWindow {
         var q = view.Query;
         bool collection = view.Place.Kind is PlaceKind.Covered or PlaceKind.Uncovered or PlaceKind.CoverBin or PlaceKind.Similar;
         SimilarTexts_();
-        tagsButton.Classes.Set("on", view.Place.Kind is PlaceKind.Tagged or PlaceKind.Everything or PlaceKind.Covered or PlaceKind.Uncovered);
+        tagsButton.Classes.Set("on", view.Place.Kind == PlaceKind.Tagged);
         // The two cover collections are one filter each: the choice is not offered there. Nor in Everything: there All, Cover
         // O and Cover X gave the pages of the three buttons beside them ([Everything], the thumbnails and the no-thumbnail
         // collection; the old app showed both), so one way to each page is left on the screen.
@@ -1917,28 +2052,39 @@ public sealed partial class FolderWindow : AppWindow {
         var places = new[] { PlaceKind.Everything, PlaceKind.Covered, PlaceKind.Uncovered };
         for (int i = 0; i < 3; i++) collections[i].Classes.Set("on", view.Place.Kind == places[i]);
         var result = view.Result;
-        choosing = grid.PickMode || grid.SelectedCount > 1;
+        pane.PickMode = grid.PickMode;
+        int chosenCount = grid.SelectedCount + pane.ChosenCount;
+        choosing = grid.PickMode || chosenCount > 1;
+        UpdatePlaylistPicker(chosenCount);
         // (This PC lists drives, not files: there is nothing to count unless searching across folders.)
-        countFull = choosing ? FolderTexts.SelectedCount.Format(grid.SelectedCount)
+        countFull = choosing ? FolderTexts.SelectedCount.Format(chosenCount)
             : view.Place.Kind == PlaceKind.ThisPc && !view.IsCrossFolderSearch ? ""
             : OnSimilar ? SimilarCount().Full
             : q.HasFormats ? FolderTexts.CountOf.Format(result.Originals, result.BeforeFormats)
             : FolderTexts.Count.Format(result.Originals);
-        countShort = choosing ? FolderTexts.SelectedShort.Format(grid.SelectedCount) : OnSimilar ? SimilarCount().Short : countFull;
+        countShort = choosing ? FolderTexts.SelectedShort.Format(chosenCount) : OnSimilar ? SimilarCount().Short : countFull;
+        if (!choosing && view.CheckingTracks) countFull += "  ·  " + FolderTexts.CheckingTracks.Now;
         // New files the settings leave out of this page are counted beside it (where there is room for the long words),
         // so none of them is lost sight of.
         bool hides = !choosing && !OnSimilar && view.HiddenMade > 0;
         if (hides) countFull += "  ·  " + MadeTexts.HiddenCount.Format(view.HiddenMade);
         bool fallback = !choosing && !OnSimilar && view.WholePcFallback;
         if (fallback) countFull += (countFull.Length > 0 ? "  ·  " : "") + FolderTexts.WholePcFallbackNote.Now;
+        bool truncated = !choosing && !OnSimilar && view.WholePcTruncated;
+        if (truncated) {
+            countFull += L.P(" · 일부 결과만 표시", " · Partial results");
+            countShort += L.P(" · 일부", " · Partial");
+        }
         count.Cursor = hides ? new Cursor(StandardCursorType.Hand) : null;
-        ToolTip.SetTip(count, hides ? MadeTexts.HiddenTip.Now : fallback ? FolderTexts.WholePcFallbackNote.Now : null);
+        ToolTip.SetTip(count, truncated ? L.P("결과가 많아 일부만 표시했습니다. 검색어를 더 입력해 범위를 좁혀 보세요.", "Showing some matches. Type more to narrow your search.") :
+            hides ? MadeTexts.HiddenTip.Now : fallback ? FolderTexts.WholePcFallbackNote.Now : null);
         select.Classes.Set("on", grid.PickMode);
         ToolTip.SetTip(select, FolderTexts.SelectTip.Now);
         back.IsEnabled = view.History.CanGoBack;
         forward.IsEnabled = view.History.CanGoForward;
         up.IsEnabled = view.Above != null;
-        formatButton.Classes.Set("on", q.HasFormats);
+        formatButton.Classes.Set("on", q.HasFormats || q.SubtitlesOnly);
+        ToolTip.SetTip(formatButton, (q.SubtitlesOnly ? FolderTexts.ClearSubtitleFilter : FolderTexts.FormatTip).Now);
         FitRows();
     }
 
@@ -1971,7 +2117,7 @@ public sealed partial class FolderWindow : AppWindow {
         // (Sizes are rounded to whole pixels of the monitor the window is on: another monitor's scale is another set. Whether
         // the filters show is part of the set too: a window can be laid out before its place has hidden them.)
         string now = string.Join("|", UiScale.Current, RenderScaling, L.Code, SortTitle(), choosing, filters[0].IsVisible, jobs.IsVisible ? Shape(jobsFull) : "", queue.IsVisible ? Shape(queueFull) : "",
-            countFull.Length, rangeFull.Length, view.Place.Kind,
+            countFull.Length, rangeFull.Length, view.Place.Kind, playlistTarget != null,
             view.Place.Kind == PlaceKind.Uncovered && catalog.UncoveredUsesComputer, view.WholePcFallback, similarWords);
         if (now != fitted) {
             fitted = now;
@@ -2025,18 +2171,25 @@ public sealed partial class FolderWindow : AppWindow {
         var q = view.Query;
         double topWidth = top.Bounds.Width > 0 ? top.Bounds.Width : width > 0 ? width : 1000;
         string full = q.HasFormats ? string.Join("·", q.Formats!.OrderBy(f => f, StringComparer.Ordinal)) + "  ▾" : FolderTexts.Format.Now + "  ▾";
+        if (q.SubtitlesOnly && !OnSimilar) full = FolderTexts.WithSubtitles.Now + (q.HasFormats ? " · " + FolderTexts.FormatCount.Format(q.Formats!.Count) : "") + "  ▾";
         // Words while there is room, then "2 formats", then the funnel alone. Set only when it changes.
         int step = topWidth >= 760 ? 0 : q.HasFormats && topWidth >= 560 ? 1 : 2;
         bool searching = search.IsVisible;
         bool narrowScope = topWidth < 920;
+        bool tagsOnly = q.Scope == SearchScope.WholePc && q.Search.TrimStart().StartsWith('#');
         string key = step + "|" + full + "|" + searching + "|" + q.Scope + "|" + narrowScope + "|" + L.Code + "|" + UiScale.Current + "|" + RenderScaling;
+        key += "|" + view.WholePcFallback + "|" + tagsOnly;
         if (key != topFitted) {
             topFitted = key;
-            formatButton.Content = step == 0 ? full : step == 1 ? FolderTexts.FormatCount.Format(q.Formats!.Count) : Icons.Draw(Icons.Funnel);
+            formatButton.Content = step == 0 ? full :
+                q.SubtitlesOnly && !OnSimilar ? L.P("자막만", "Subs") + (q.HasFormats ? " · " + q.Formats!.Count : "") + " ▾" :
+                step == 1 ? FolderTexts.FormatCount.Format(q.Formats!.Count) : Icons.Draw(Icons.Funnel);
             formatWidth = NaturalWidth(formatButton);
             if (searching) {
                 var (wideLabel, shortLabel, tipTitle, tipAbout) = q.Scope switch {
                     SearchScope.AddedAll => (FolderTexts.SearchScopeAdded, FolderTexts.SearchScopeAddedShort, FolderTexts.SearchScopeAddedMenu, FolderTexts.SearchScopeAddedAbout),
+                    SearchScope.WholePc when view.WholePcFallback || tagsOnly => (FolderTexts.SearchRemembered, FolderTexts.SearchRememberedShort, FolderTexts.SearchScopeWholePc,
+                        tagsOnly ? FolderTexts.SearchScopeWholePcAbout : FolderTexts.WholePcFallbackNote),
                     SearchScope.WholePc => (FolderTexts.SearchScopeWholePc, FolderTexts.SearchScopeWholePcShort, FolderTexts.SearchScopeWholePc, FolderTexts.SearchScopeWholePcAbout),
                     _ => (FolderTexts.SearchScopeCurrent, FolderTexts.SearchScopeCurrentShort, FolderTexts.SearchScopeCurrent, FolderTexts.SearchScopeCurrentAbout),
                 };
@@ -2052,7 +2205,7 @@ public sealed partial class FolderWindow : AppWindow {
         }
         double icon = back.DesiredSize.Width > 0 ? back.DesiredSize.Width : 30;
         // Always there: the tree button (with its gap), Back, Forward, Options, Format, and the gaps around the address bar.
-        double room = topWidth - (icon * 5 + 4) - formatWidth - 10;   // (2: sizes rounded to whole pixels)
+        double room = topWidth - (icon * 5 + 4) - formatWidth - 10;
         double searchNeeds = searching ? SearchLeast + 4 + scopeWidth : icon;
         bool showNew = true, showRefresh = true, showUp = true, showEject = true;
         double Address() => room + (showEject ? 0 : icon + 4) - searchNeeds - (showNew ? icon : 0) - (showRefresh ? icon : 0) - (showUp ? icon : 0);
@@ -2092,8 +2245,11 @@ public sealed partial class FolderWindow : AppWindow {
         size.Content = level >= 1 ? Icons.Draw(Icons.Size) : FolderTexts.CoverSize.Now + "  ▴";
         ToolTip.SetTip(size, FolderTexts.CoverSize.Now);
         select.Content = level >= 3 ? Icons.Draw(Icons.Check) : FolderTexts.Select.Now;
-        tagsButton.Content = level >= 1 ? Icons.Draw(Icons.Tag) : CoverTexts.Tags.Now + "  ▴";
-        ToolTip.SetTip(tagsButton, CoverTexts.TagsTip.Now);
+        tagsButton.Content = level >= 1 ? Icons.Draw(Icons.Tag) : L.P("모음·태그", "Collections") + "  ▴";
+        ToolTip.SetTip(tagsButton, L.P("전체 모음, 썸네일 모음과 태그", "All items, thumbnails and tags"));
+        playlistButton.Content = level >= 1 ? Icons.Draw("M 2,4 L 16,4 M 2,9 L 9,9 M 2,14 L 9,14 M 12,8 L 17,11.5 L 12,15 Z") : SlideTexts.Title.Now;
+        Avalonia.Automation.AutomationProperties.SetName(playlistButton, SlideTexts.Title.Now);
+        ToolTip.SetTip(playlistButton, SlideTexts.Title.Now + "   Ctrl+P");
         count.IsVisible = level < 4 || choosing;
         ApplySimilarLevel(level);
         ApplyWords(level);
@@ -2146,9 +2302,12 @@ public sealed partial class FolderWindow : AppWindow {
         else if (e.Key == Key.F1 && !typing) OptionsWindow.Open(this, OnSimilar ? "tidy" : view.Place.Kind == PlaceKind.Uncovered ? "uncovered" : "browse");
         else if (control && e.Key == Key.L || alt && e.Key == Key.D || e.Key == Key.F4 && !alt) address.BeginEdit();
         else if (control && e.Key == Key.F) BeginSearch();
+        else if (!typing && e.KeyModifiers == KeyModifiers.Control && e.PhysicalKey == PhysicalKey.I) OpenTaskChat();
         else if (control && e.Key == Key.T) ToggleTree();
         else if (control && e.Key == Key.N) FolderWindows.Open(view.Place, this);
         else if (control && e.Key == Key.O) ChooseFolderToOpen();
+        else if (!typing && e.KeyModifiers == KeyModifiers.Control && e.PhysicalKey == PhysicalKey.P) OpenPlaylist();
+        else if (!typing && e.Key == Key.Escape && grid.SelectedCount > 0 && pane.ChosenCount > 0) { pane.ClearChosen(); grid.ClearSelection(); }
         else if (typing) handled = false;
         else if (e.Key == Key.Tab && (e.KeyModifiers & ~KeyModifiers.Shift) == 0 && TabKey(e)) { }
         else if (e.Key == Key.Escape && tree.Keys) LeaveTree();

@@ -24,6 +24,7 @@ public sealed record TransferItem {
     /// <summary>The same-name file the answer was about; -1 when nothing was looked at.</summary>
     public long SeenSize { get; init; } = -1;
     public long SeenModifiedFt { get; init; }
+    public ulong SeenFileId { get; init; }
     /// <summary>Undo only: the name to give the file back.</summary>
     public string RestoreName { get; init; } = "";
     /// <summary>The target folder is made first if it is not there yet.</summary>
@@ -37,11 +38,15 @@ public sealed record TransferItem {
 
 /// <summary>A file that would meet a file of the same name at the place it goes to: what the person is asked about
 /// before the batch is queued. <see cref="SeenSize"/> and <see cref="SeenModifiedFt"/> are the file that is there.</summary>
-public sealed record SameName(string From, string To, long SeenSize, long SeenModifiedFt);
+public sealed record SameName(string From, string To, long SeenSize, long SeenModifiedFt) {
+    public ulong SeenFileId { get; init; }
+}
 
 /// <summary>The answer for one such file. It holds for the file that was there when the person was asked: another
 /// file that turns up under that name later is not replaced on its strength.</summary>
-public sealed record SameNameAnswer(ConflictChoice Choice, long SeenSize = -1, long SeenModifiedFt = 0);
+public sealed record SameNameAnswer(ConflictChoice Choice, long SeenSize = -1, long SeenModifiedFt = 0) {
+    public ulong SeenFileId { get; init; }
+}
 
 public sealed record TransferRequest {
     public required IReadOnlyList<TransferItem> Items { get; init; }
@@ -102,6 +107,7 @@ public sealed class QueuedFile {
     public FileOutcome Outcome { get => (FileOutcome)outcome; internal set => outcome = (int)value; }
     /// <summary>Where it is now (moved, copied).</summary>
     public string? Arrived { get => arrived; internal set => arrived = value; }
+    public FileStamp? ArrivalStamp { get; internal set; }
     /// <summary>Why it was not done, or what to look at.</summary>
     public string? Why { get => why; internal set => why = value; }
     public bool Ended => outcome != 0;
@@ -193,8 +199,20 @@ public sealed class Batch {
 
     /// <summary>The files this batch moved (old path, new path), for an undo.</summary>
     public IReadOnlyList<(string From, string To)> MovedPairs { get { lock (pairsGate) return moved.ToList(); } }
-    internal void NoteMoved(string from, string to) { lock (pairsGate) moved.Add((from, to)); }
-    internal void RebaseMoved(Func<string, string> now) { lock (pairsGate) for (int i = 0; i < moved.Count; i++) moved[i] = (now(moved[i].From), now(moved[i].To)); }
+    internal Dictionary<string, FileStamp> MovedStamps { get; private set; } = new(StringComparer.OrdinalIgnoreCase);
+    internal void NoteMoved(string from, string to, FileStamp? stamp = null) {
+        stamp ??= FileIdentity.Of(to);
+        lock (pairsGate) {
+            moved.Add((from, to));
+            if (stamp is { } expected) MovedStamps[from] = expected;
+        }
+    }
+    internal void RebaseMoved(Func<string, string> now) {
+        lock (pairsGate) {
+            for (int i = 0; i < moved.Count; i++) moved[i] = (now(moved[i].From), now(moved[i].To));
+            MovedStamps = MovedStamps.ToDictionary(p => now(p.Key), p => p.Value, StringComparer.OrdinalIgnoreCase);
+        }
+    }
 }
 
 /// <summary>What changed in the records, told to whoever keeps them in memory. File work never takes a record or a cover
@@ -224,9 +242,13 @@ public interface IFileWorkHost {
     void FolderWent(string from, string to) { }
     /// <summary>Sends a file to the Recycle Bin (never deletes for good); throws when that can't be done.</summary>
     void Recycle(string path);
+    string RecycleWithPath(string path) { Recycle(path); return ""; }
+    string RecycleChecked(string path, FileStamp expected) => RecycleWithPath(path);
+    void RestoredFromBin(string path, string binned) { }
     void RecordsChanged(RecordsChange change);
     /// <summary>These files are at another place now, or have another name (files with a record and files without one).</summary>
     void FilesWent(IReadOnlyList<AlbumPlayer.Data.FileWent> files) { }
+    void FilesRenamed(IReadOnlyList<(string From, string To)> pairs) { }
     /// <summary>Files came or went in these folders: windows showing them read them again.</summary>
     void FilesChanged(IReadOnlyCollection<string> folders);
     /// <summary>GanJik's own folder; nothing in it is ever moved or renamed as a folder of the person's.</summary>

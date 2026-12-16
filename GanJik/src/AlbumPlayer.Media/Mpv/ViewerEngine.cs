@@ -58,6 +58,28 @@ public sealed partial class ViewerEngine : IMpvListener {
     bool keepAspect = true;
     // The file that is on is HDR (PQ or HLG): its brightness and colors are worked on as the screen shows them (see Shaders).
     bool hdr;
+    (string Curve, string Peak, string Measure) hdrApplied = ("auto", "auto", "auto");
+
+    internal Task<(string? Curve, string? Peak, string? Measure)> HdrForChecks() {
+        var done = new TaskCompletionSource<(string?, string?, string?)>(TaskCreationOptions.RunContinuationsAsynchronously);
+        session.Post(() => session.Get("tone-mapping", curve =>
+            session.Get("target-peak", peak => session.Get("hdr-compute-peak", measure =>
+                done.TrySetResult((curve?.ToString(), peak?.ToString(), measure?.ToString()))))));
+        return done.Task.WaitAsync(TimeSpan.FromSeconds(15));
+    }
+
+    void ApplyHdr() {
+        var settings = host.Settings();
+        string curve = hdr ? settings.Get(AppSettings.HdrCurve) : "auto";
+        string peak = hdr && settings.Get(AppSettings.HdrTarget) == "manual"
+            ? settings.Get(AppSettings.HdrPeak).ToString(CultureInfo.InvariantCulture) : "auto";
+        string measure = hdr ? settings.Get(AppSettings.HdrMeasure) : "auto";
+        if (hdrApplied.Curve != curve) session.Set("tone-mapping", curve);
+        if (hdrApplied.Peak != peak) session.Set("target-peak", peak);
+        if (hdrApplied.Measure != measure) session.Set("hdr-compute-peak", measure);
+        hdrApplied = (curve, peak, measure);
+    }
+
     string placement = "";
     DrawnArea? enlargedArea;
     ViewPose poseBeforeEnlarge;
@@ -123,8 +145,8 @@ public sealed partial class ViewerEngine : IMpvListener {
 
     /// <summary>Another list and its first file, once a changed subtitle has been asked about.</summary>
     /// <param name="goes">It goes there (said on the worker; never when the person stays).</param>
-    public void OpenOther(IReadOnlyList<ViewerItem> list, Action? goes = null) => session.Post(() => {
-        void Go() { items = list; goes?.Invoke(); Load(0, first: true); }
+    public void OpenOther(IReadOnlyList<ViewerItem> list, Action? goes = null, double photoSeconds = 0, int startIndex = 0) => session.Post(() => {
+        void Go() { slideAt = 0; slideMs = photoSeconds * 1000; items = list; goes?.Invoke(); Load(Math.Clamp(startIndex, 0, list.Count - 1), first: true); }
         if (list.Count > 0 && !AskBeforeLeaving(Go)) Go();
     });
 
@@ -152,6 +174,7 @@ public sealed partial class ViewerEngine : IMpvListener {
         lightBar = lightColors;
         // (A window and full screen have the strip under the picture or not, and its height goes with the scale.)
         bool place = fullScreen != isFullScreen;
+        if (place || !active) pointerAt = Now;
         fullScreen = isFullScreen;
         onTop = isOnTop;
         if (drawScale > 0 && Math.Abs(drawScale - scale) > 0.0001) { scale = drawScale; area.Scale = spots.Scale = drawScale; place = true; }
@@ -257,32 +280,38 @@ public sealed partial class ViewerEngine : IMpvListener {
     void WriteShaders() {
         string folder = Path.Combine(host.WorkFolder, "shaders");
         Directory.CreateDirectory(folder);
-        string quiet = Path.Combine(host.WorkFolder, SilentSound.FileName);
-        if (!File.Exists(quiet)) File.WriteAllBytes(quiet, SilentSound.Wav(0.2));
         lock (shaderWriting) {
-            if (!shadersChecked.Add(folder)) return;
-            // (What a write cut off before its last step left behind.)
+            if (shadersChecked.Contains(folder)) return;
             foreach (string left in Directory.EnumerateFiles(folder, "*.tmp")) {
                 try { File.Delete(left); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
+            EnsurePlayerFile(Path.Combine(host.WorkFolder, SilentSound.FileName), SilentSound.Wav(0.2), folder);
+            bool ready = true;
             foreach (var (name, text) in Shaders.Texts) {
-                string file = Path.Combine(folder, name);
-                byte[] body = System.Text.Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n"));
                 try {
-                    if (File.Exists(file) && File.ReadAllBytes(file).AsSpan().SequenceEqual(body)) continue;
-                } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
-                string temp = file + "." + Environment.ProcessId.ToString(CultureInfo.InvariantCulture) + ".tmp";
-                try {
-                    using (var stream = new FileStream(temp, FileMode.Create, FileAccess.Write, FileShare.None)) {
-                        stream.Write(body);
-                        stream.Flush(flushToDisk: true);
-                    }
-                    File.Move(temp, file, overwrite: true);
+                    EnsurePlayerFile(Path.Combine(folder, name), System.Text.Encoding.UTF8.GetBytes(text.Replace("\r\n", "\n")), folder);
                 } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) {
-                    // (The file as it was stays; the next run tries again.)
+                    ready = false;
                     ErrorLog.Quiet(problem);
-                    try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
                 }
+            }
+            if (ready) shadersChecked.Add(folder);
+        }
+    }
+
+    // Generated files must be complete before a player can use them. Keep a valid file untouched.
+    internal static void EnsurePlayerFile(string path, byte[] body, string stagingFolder) {
+        lock (shaderWriting) {
+            if (File.Exists(path) && new FileInfo(path).Length == body.Length && File.ReadAllBytes(path).AsSpan().SequenceEqual(body)) return;
+            string temp = Path.Combine(stagingFolder, Guid.NewGuid().ToString("N") + ".tmp");
+            try {
+                using (var stream = new FileStream(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None)) {
+                    stream.Write(body);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temp, path, overwrite: true);
+            } finally {
+                try { File.Delete(temp); } catch (IOException) { } catch (UnauthorizedAccessException) { }
             }
         }
     }
@@ -294,6 +323,7 @@ public sealed partial class ViewerEngine : IMpvListener {
     // picture it may move and have sound, so it is opened as the kind of file it is. Null while a cover's picture or the
     // original is on. madeNext: the one the load that is about to begin is for.
     ViewerItem? madeShown, madeNext;
+    Task<FileFacts?>? openedFile;
     // Where the original was when something else was put in its place: it is there again when it comes back. And how it
     // was turned, zoomed and moved: restored when returning from a made file (preserving frame, adjustments, rotation, and crop; coming back
     // from a cover's picture it is upright and whole, as it always was).
@@ -368,7 +398,7 @@ public sealed partial class ViewerEngine : IMpvListener {
         FourKLoad();
         index = to;
         var item = items[to];
-        if (asCover == null && !explicitOriginal && host.CoverToOpen?.Invoke(item) is { Length: > 0 } initialCover)
+        if (slideMs == 0 && asCover == null && !explicitOriginal && host.CoverToOpen?.Invoke(item) is { Length: > 0 } initialCover)
             asCover = initialCover;
         SetOnFile? again = null;
         bool fromMade = asCover == null && madeShown != null;
@@ -383,6 +413,11 @@ public sealed partial class ViewerEngine : IMpvListener {
         }
         coverShown = asCover;
         madeShown = asCover != null && madeNext is { } made && PathText.Same(made.Path, asCover) ? made : null;
+        var shown = madeShown ?? item;
+        // Keep the snapshot from opening, including while a later directory listing replaces the row.
+        openedFile = shown.PlaylistOriginal != null ? Task.FromResult(shown.PlaylistOriginal)
+            : shown.Seen != null ? Task.FromResult(shown.Seen)
+            : Path.IsPathFullyQualified(shown.Path) ? Task.Run(() => FileIdentity.Of(shown.Path)?.Facts) : null;
         madeNext = null;
         // (A thumbnail being made of the file before: asked about before it came to this.)
         cover = null;
@@ -393,7 +428,8 @@ public sealed partial class ViewerEngine : IMpvListener {
         askedMs = cameMs = -1;
         coverWaitUntil = 0;
         refreshAgain = false;
-        startAt = from ?? (asCover != null ? null : item.StartMs ?? (first ? null : Resumes(item)));
+        slideAt = 0;
+        startAt = from ?? (asCover != null || slideMs > 0 ? null : item.StartMs ?? (first ? null : Resumes(item)));
         serial++;
         AheadLoad();
         AroundLoad();
@@ -409,7 +445,8 @@ public sealed partial class ViewerEngine : IMpvListener {
         audioRecoverAt = 0;
         audioRecoverTried = false;
         // (The options it is loaded with say it goes round: ViewerEngine.End.)
-        endHolds = endTold = cameByEnd = false;
+        endHolds = endTold = cameByEnd = silentLoop = false;
+        silentLoopAt = 0;
         isImage = madeShown != null ? madeShown.Kind == MediaKind.Photo : item.Kind == MediaKind.Photo || item.OnePicture || coverShown != null;
         videoCodec = audioCodec = "";
         pose = ViewPose.Plain;
@@ -425,6 +462,8 @@ public sealed partial class ViewerEngine : IMpvListener {
         storedSize = shownSize = default;
         saidFor = "";
         part.Clear();
+        gaps = [];
+        savedAudio = savedSubtitle = 0;
         pickedParts.Clear();
         area.Clear();
         area.SetAvailable(false);
@@ -445,6 +484,7 @@ public sealed partial class ViewerEngine : IMpvListener {
         frameMs = 0;
         refreshAt = 0;
         shaderLate = hdr = false;
+        ApplyHdr();
         drawPlan = basePlan = DrawPlan.Fine;
         BusyLoad();
         LeadLoad();
@@ -514,7 +554,7 @@ public sealed partial class ViewerEngine : IMpvListener {
         SpeakerAtLoadForChecks = aoOpen;
         bool loops = part.Whole && part.Repeat;
         string options = "pause=no,video-zoom=0,video-pan-x=0,video-pan-y=0,video-aspect-override=no,sub-delay=" + subtitleDelay.ToString("0.###", Inv) + ",audio-delay=" + audioDelay.ToString("0.###", Inv) + "," +
-            "audio-stream-silence=no,ab-loop-a=" + (loops ? (part.Start!.Value / 1000).ToString("0.######", Inv) : "no") + ",ab-loop-b=" + (loops ? (part.End!.Value / 1000).ToString("0.######", Inv) : "no") + ",loop-file=inf,keep-open=no,sub-pos=100,sub-visibility=" + (subtitlesVisible ? "yes" : "no") + (pictureFirst ? ",aid=no" : ",aid=1");
+            "audio-stream-silence=no,ab-loop-a=" + (loops ? (part.Start!.Value / 1000).ToString("0.######", Inv) : "no") + ",ab-loop-b=" + (loops ? (part.End!.Value / 1000).ToString("0.######", Inv) : "no") + ",loop-file=inf,keep-open=no,keep-open-pause=yes,sub-pos=100,sub-visibility=" + (subtitlesVisible ? "yes" : "no") + (pictureFirst ? ",aid=no" : ",aid=1");
         long mine = serial;
         moving?.Dispose();
         moving = null;
@@ -536,9 +576,28 @@ public sealed partial class ViewerEngine : IMpvListener {
             else if (own.Name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) OpenGif(own, options, mine);
             else Begin(own.Path, options, mine);
         } else if (coverShown != null) Begin(coverShown, options, mine);
-        else if (!item.OnePicture && item.Name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) OpenWebp(item, options, mine);
-        else if (!item.OnePicture && item.Name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) OpenGif(item, options, mine);
-        else BeginVideo(item, options, mine);
+        else if (item.PlaylistOriginal is { } expected) {
+            // The original may have moved since the previous slide. Check just before
+            // opening each row, including manual navigation after the slideshow ends.
+            host.OnDisk(item.Path, () => {
+                bool matches = FileIdentity.Of(item.Path) is { } stamp && stamp.Matches(expected);
+                session.Post(() => {
+                    if (mine != serial || letGo) return;
+                    if (matches) OpenOriginal();
+                    else {
+                        session.Command("stop");
+                        openedFile = null;
+                        Fail(-1);
+                        SetStatus(SlideTexts.Changed.Format(item.Name));
+                    }
+                });
+            });
+        } else OpenOriginal();
+        void OpenOriginal() {
+            if (!item.OnePicture && item.Name.EndsWith(".webp", StringComparison.OrdinalIgnoreCase)) OpenWebp(item, options, mine);
+            else if (!item.OnePicture && item.Name.EndsWith(".gif", StringComparison.OrdinalIgnoreCase)) OpenGif(item, options, mine);
+            else BeginVideo(item, options, mine);
+        }
         loadingNoteAt = Now + 350;
         statusLine = "";
         dirty = true;
@@ -656,7 +715,7 @@ public sealed partial class ViewerEngine : IMpvListener {
     void IMpvListener.VideoReconfig() { host.Video.DisableChildren(); }
 
     // Any jump, whoever asked for it (the read-ahead goes back to one second at once).
-    void IMpvListener.Seek() { AheadBack(); AroundBack(); }
+    void IMpvListener.Seek() { silentLoopAt = 0; AheadBack(); AroundBack(); }
 
     void IMpvListener.PlaybackRestart() {
         if (awaitingStart) return;
@@ -778,7 +837,7 @@ public sealed partial class ViewerEngine : IMpvListener {
                 eof = value is true;
                 if (eof && pictureStep > 0 && !pictureMoved) PictureStepOver();
                 else if (eof) CameToEnd();
-                else endTold = false;
+                else { endTold = false; silentLoopAt = 0; }
                 break;
             case "paused-for-cache": AheadStalled(value is true); break;
             case "demuxer-cache-idle": demuxIdle = value is true; break;
@@ -797,6 +856,7 @@ public sealed partial class ViewerEngine : IMpvListener {
                     bool light = v.GetValueOrDefault("gamma") is "pq" or "hlg";
                     bool other = light != hdr;
                     hdr = light;
+                    ApplyHdr();
                     int rotate = (int)(v.GetValueOrDefault("rotate") as long? ?? 0);
                     if (dw > 0 && dh > 0) {
                         bool side = rotate % 180 != 0;
@@ -821,6 +881,8 @@ public sealed partial class ViewerEngine : IMpvListener {
                 break;
             case "track-list": {
                 bool sound = false, image = isImage, own = false, one = index < items.Count && items[index].OnePicture;
+                long ownShown = 0;
+                string ownCodec = "";
                 string video = "", audio = "";
                 long firstOwnAudioId = 0, silentAudioId = 0;
                 bool selectedAudioExternal = false;
@@ -843,7 +905,11 @@ public sealed partial class ViewerEngine : IMpvListener {
                         }
                         else if (type == "video") {
                             if (selected || video.Length == 0) { video = track.GetValueOrDefault("codec") as string ?? ""; image = one || track.GetValueOrDefault("image") is true; }
-                        } else if (type == "sub" && track.GetValueOrDefault("external") is not true) own = true;
+                        } else if (type == "sub" && track.GetValueOrDefault("external") is not true) {
+                            own = true;
+                            // (Which of the video's own subtitles shows: its number among them, as mpv counts them in the file's order.)
+                            if (selected && track.GetValueOrDefault("id") is long sid) { ownShown = sid; ownCodec = track.GetValueOrDefault("codec") as string ?? ""; }
+                        }
                     }
                 preferredAudioId = firstOwnAudioId > 0 ? firstOwnAudioId : silentAudioId;
                 // Guard against track-id inversion (e.g., SilentSound getting aid=1 while the video's real audio is aid=2).
@@ -856,9 +922,10 @@ public sealed partial class ViewerEngine : IMpvListener {
                 bool changed = sound != hasSound || image != isImage || own != hasOwnSubtitle;
                 hasSound = sound;
                 hasOwnSubtitle = own;
+                (ownSubtitleShown, ownSubtitleCodec) = (ownShown, ownCodec);
                 if (image != isImage) { isImage = image; MotionChanged(); if (loaded && !failed) ApplyShaders(); }
                 KeepSilence();
-                if (changed) { dirty = true; Publish(); }
+                if (changed) { ApplyEndWay(); dirty = true; Publish(); }
                 FourKStart();
                 break;
             }
@@ -867,11 +934,8 @@ public sealed partial class ViewerEngine : IMpvListener {
 
     bool Motion => !awaitingStart && durationMs > 0 && !isImage;
 
-    // A video without sound of its own has only the short silence that goes beside every file (SilentSound). When that
-    // sound has ended before the pictures have, the player does not show the last picture: it goes round the moment that
-    // one is due (measured with a video of 5 pictures a second: round 0.2 s early). While such a video plays, the player
-    // is told to go on sending silence to the speaker after the sound has ended; the pictures are then timed against the
-    // speaker to the end, and the last one shows for its time. Nothing of the file is read for it. Not while it is paused
+    // A video without sound of its own has only the short silence that goes beside every file (SilentSound). Keep
+    // the speaker clock running past that track. The loop boundary itself is handled in CameToEnd. Not while paused
     // (a speaker that is sent silence all night keeps the computer awake), and not for a GIF or a moving WebP, which get
     // their last picture another way (HeldGif).
     bool silenceKept;
@@ -927,19 +991,19 @@ public sealed partial class ViewerEngine : IMpvListener {
         lastPose = pose;
         ForgetUndos();
         status = new ViewerStatus {
-            Index = index, Count = items.Count, Item = index < items.Count ? items[index] : null, Loaded = loaded, Showing = firstScene, Failed = failed,
+            Index = index, Count = items.Count, Item = index < items.Count ? items[index] : null, OpenedFile = openedFile, Loaded = loaded, Showing = firstScene, Failed = failed,
             Motion = Motion, Paused = paused, PositionMs = positionMs, DurationMs = durationMs, HasSound = hasSound,
             Volume = volume, Muted = muted, Speed = speed, Adjust = FullAdjust, Spots = Spots, Spot = SpotNow, Style = style, StyleBarOpen = styleOpen, CoverNumbers = CoverNumbersShown,
             CanUndoLook = CanUndoLook, CanUndoAuto = CanUndoAuto, Turn = turn, Zoom = pose.Zoom,
             CanUndoSpeed = speedUndo != null, CanUndoTurn = turnUndo != null && cover == null, CanUndoZoom = zoomUndo != null && cover == null, CanUndoSubSize = subSizeUndo != null,
             PartStartMs = part.Start, PartEndMs = part.End, PartRepeat = part.Repeat, PartAll = PartIsAll, VideoOn = VideoOnScreen, PickedParts = VideoOnScreen ? pickedParts.ToArray() : [],
-            AreaAvailable = cover == null && area.Available, AreaEditing = area.Editing, AreaEnlarged = enlargedArea != null, AreaLocked = area.Locked, AreaShape = area.Shape, Area = cover == null ? area.Area : null, Cover = CoverStatus, CoverComing = swapping != null,
+            AreaAvailable = cover == null && area.Available, AreaEditing = area.Editing, DrawingThumbnail = thumbnailBox && area.Editing, AreaEnlarged = enlargedArea != null, AreaLocked = area.Locked, AreaShape = area.Shape, Area = cover == null ? area.Area : null, Cover = CoverStatus, CoverComing = swapping != null,
             UprightAspect = uprightAspect, PictureWidth = (int)pixelWidth, PictureHeight = (int)pixelHeight,
             VideoCodec = videoCodec, VideoFps = frameMs > 0 ? Math.Round(1000.0 / frameMs, 2) : 0, VideoHdr = hdr,
             DroppedFrames = Math.Max(0, missedTotal), HwDec = infoValues.GetValueOrDefault("hwdec-current") as string ?? "",
             ClearVoice = clearVoice, ClearVoiceLevel = clearVoiceLevel,
             Subtitle = subtitle, SubtitleVersion = subtitleVersion, SubtitleDirty = subtitle?.Dirty == true, HasOwnSubtitle = hasOwnSubtitle, SubtitlesVisible = subtitlesVisible,
-            SubtitleDelay = subtitleDelay, AudioDelay = audioDelay, InfoOn = infoOn, Stutter = StutterWords(), StutterHelp = StutterHelp(), FourK = RestFor4K, CoverView = coverShown != null, MadeView = madeShown?.Path, HasSource = sourceLine, FullScreen = fullScreen, OnTop = onTop, Speaker = speaker, Speakers = speakers,
+            SubtitlePercent = subtitleSizeNow, SubtitleDelay = subtitleDelay, AudioDelay = audioDelay, InfoOn = infoOn, Stutter = StutterWords(), StutterHelp = StutterHelp(), FourK = RestFor4K, CoverView = coverShown != null, MadeView = madeShown?.Path, HasSource = sourceLine, FullScreen = fullScreen, OnTop = onTop, Speaker = speaker, Speakers = speakers,
         };
         StatusChanged?.Invoke();
     }
@@ -953,6 +1017,16 @@ public sealed partial class ViewerEngine : IMpvListener {
         if (ended || closing) return -1;
         double now = Now, next = double.MaxValue;
         void Due(double at) { if (at > 0 && at < next) next = at; }
+        int idleSeconds = fullScreen && active && pointerInside && drag == Drag.None && hot == OsdHit.None &&
+            !styleOpen && !leveling && !spots.Editing && !area.Editing && cover == null && movingLive == null
+            ? host.Settings().Get(AppSettings.IdlePointer) : 0;
+        if (idleSeconds > 0) {
+            double hide = pointerAt + idleSeconds * 1000;
+            if (now >= hide) host.Video.Cursor = HostCursor.None;
+            else Due(hide);
+        } else if (host.Video.Cursor == HostCursor.None) host.Video.Cursor = HostCursor.Arrow;
+        Due(SlideTick(now));
+        Due(SilentLoopTick(now));
         Due(AheadTick(now));
         Due(AroundTick(now));
         Due(MeasureTick(now));

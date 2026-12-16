@@ -49,8 +49,8 @@ public static class AiGuide {
 
     internal static void Keys(GuideWriter w, StringBuilder text) {
         text.Append("\n## ").Append(w.L("뷰어창 단축키 (지금 키)", "Keys of the viewer (as they are now)")).Append('\n');
-        text.Append(w.L("모든 명령은 뷰어창 화면을 오른쪽 클릭하면 나오는 조작 창에도 버튼으로 있어요. 키가 없는 명령도 거기서 누를 수 있고, ‘설정 및 설명 › 단축키 바꾸기’에서 키를 줄 수 있어요. 키 옆의 [+]를 누르면 같은 일에 키를 하나 더 줄 수 있어요. Esc, F1, F11은 바꿀 수 없고, Ctrl+Z(되돌리기)는 다른 일에 줄 수 없어요. 건너뛰기는 처음에 6칸이고, 그 장의 [" + w.T(SkipTexts.Add) + "]로 10칸까지 늘려요. 건너뛰기의 이름은 그 칸의 시간이에요. 같은 일을 하는 키가 둘 이상이면 모두 적었어요.",
-            "Every command is also a button in the controls window that opens with a right-click on the viewer's picture. Commands without a key can be clicked there, and given a key in Settings & Guide › Change shortcuts. [+] beside a key gives the same job one more key. Esc, F1 and F11 can't be changed, and Ctrl+Z (undo) can't be given to another job. There are six skips at first; [" + w.T(SkipTexts.Add) + "] on that page adds more, up to ten. A skip is named by its time. Where more than one key does the same job, all of them are written.")).Append('\n');
+        text.Append(w.L("뷰어창에서 오른쪽 클릭하면 한 줄짜리 메뉴가 열려요. 키는 줄 오른쪽 끝에 적혀 있고, › 줄(재생, 자막, 소리, 화면 · 보정, 만들기 · 자르기, 파일 · 창, 더 보기)에 마우스를 올리면 그 안의 메뉴가 열려요. 배속·볼륨·목소리 세기·싱크·밝기·회전·확대는 그 안의 [숫자로 넣기]에 숫자를 넣고 Enter. 처음에 숨겨진 건너뛰기와 이동 줄은 뷰어창 설정에서 켤 수 있어요. ‘설정 및 설명 › 단축키 › 단축키 모아보기’에서 키를 줄 수 있어요. 키 옆의 [+]를 누르면 같은 일에 키를 하나 더 줄 수 있어요. Esc, F1, F11은 바꿀 수 없고, Ctrl+Z(되돌리기)는 다른 일에 줄 수 없어요. 건너뛰기는 처음에 6칸이고, 그 장의 [" + w.T(SkipTexts.Add) + "]로 10칸까지 늘려요. 건너뛰기의 이름은 그 칸의 시간이에요. 같은 일을 하는 키가 둘 이상이면 모두 적었어요.",
+            "Right-click the picture for a one-column menu. Keys are at the right end of each line; point at a › line (Playback, Subtitles, Sound, Picture · adjust, Create · crop, File · window, More) to open its own menu. Speed, volume, voice strength, sync, brightness, rotation and zoom take a number in [Type a number] there, then Enter. Enable the hidden skip and navigation rows in viewer settings. Assign keys in Settings & Guide › Shortcuts › All shortcuts. [+] beside a key gives the same job one more key. Esc, F1 and F11 can't be changed, and Ctrl+Z (undo) can't be given to another job. There are six skips at first; [" + w.T(SkipTexts.Add) + "] on that page adds more, up to ten. A skip is named by its time. Where more than one key does the same job, all of them are written.")).Append('\n');
         foreach (var group in Enum.GetValues<CommandGroup>()) {
             // (Only the skips that are there, by the names the program gives them:, 9.)
             var all = Commands.Viewer.Where(c => c.Group == group && SkipSlots.Exists(c, w.Settings)).ToList();
@@ -180,7 +180,7 @@ public static class AiGuide {
         text.Append(changed.Count == 0 ? w.L("없음 (모두 처음 키)", "none (all first keys)")
             : string.Join("; ", changed.Select(c => w.Name(c) + " " + w.Key(c) + (keys.SecondOf(c).IsNone ? "" : " + " + "`" + KeyNames.Label(keys.SecondOf(c)) + "`") + " (" + w.L("처음", "first") + " " + (c.Default.IsNone ? w.L("키 없음", "no key") : "`" + KeyNames.Label(c.Default) + "`") + ")")));
         text.Append('\n');
-        var other = AppSettings.All.Where(s => mine.Settings.IsChanged(s)).ToList();
+        var other = AppSettings.All.Where(s => !AppSettings.IsConnection(s) && mine.Settings.IsChanged(s)).ToList();
         text.Append("- ").Append(w.L("처음 값과 다른 설정", "Settings that are not the first value")).Append(": ");
         text.Append(other.Count == 0 ? w.L("없음", "none") : string.Join("; ", other.Select(s => Title(w, s) + " = " + Value(w, s, mine.Settings))));
         text.Append('\n');

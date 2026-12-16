@@ -75,8 +75,8 @@ public sealed class SimilarHold : IDisposable {
         try {
             stream = new FileStream(file.Path, FileMode.Open, FileAccess.Read, share);
             // (When the listing knew the file's number, it must be the same file too, not another of the same size and time.)
-            if (FileIdentity.Read(stream.SafeFileHandle) is { } stamp && stamp.Size == file.Size && stamp.ModifiedFt == file.ModifiedFt &&
-                (file.FileId == 0 || stamp.FileId == 0 || stamp.FileId == file.FileId)) return stream;
+            if (FileIdentity.Read(stream.SafeFileHandle) is { } stamp &&
+                stamp.Matches(new FileFacts(file.Size, file.ModifiedFt, file.CreatedFt, file.FileId))) return stream;
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
         stream?.Dispose();
         return null;

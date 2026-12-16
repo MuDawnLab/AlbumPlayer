@@ -99,18 +99,30 @@ public sealed class FaceSearch {
 
     public const double DefaultLikeness = 0.36;
 
-    public Task<double> LoadLikeness() => Task.Run(() => {
+    // Older records stored the threshold separately. An explicit reset in the settings takes precedence.
+    internal static SettingsSnapshot WithStoredLikeness(AppPaths paths, SettingsSnapshot settings) {
+        var def = AppSettings.MathFaceLikeness;
+        if (settings.Stored(def.Key) != null) return settings;
         try {
-            string file = catalog.Paths.FaceLikenessFile;
-            if (File.Exists(file) && double.TryParse(File.ReadAllText(file).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double saved) && saved is >= 0.15 and <= 0.85) return saved;
+            string file = paths.FaceLikenessFile;
+            if (File.Exists(file) && double.TryParse(File.ReadAllText(file).Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double saved)
+                && saved >= def.Min && saved <= def.Max) return settings.With(def, saved);
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); }
-        return MathParams.Current.FaceLikeness;
-    });
+        return settings;
+    }
 
-    public void SaveLikeness(double value) => Task.Run(() => {
-        try { File.WriteAllText(catalog.Paths.FaceLikenessFile, value.ToString("0.00", CultureInfo.InvariantCulture)); }
-        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); }
-    });
+    static readonly Lock likenessLock = new();
+    static long latestWrite;
+    internal static Task SaveLikeness(AppPaths paths, double value) {
+        long ticket = Interlocked.Increment(ref latestWrite);
+        return Task.Run(() => {
+            lock (likenessLock) {
+                if (ticket != Volatile.Read(ref latestWrite)) return;
+                try { File.WriteAllText(paths.FaceLikenessFile, value.ToString("0.00", CultureInfo.InvariantCulture)); }
+                catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { ErrorLog.Quiet(problem); }
+            }
+        });
+    }
 
     // ----- what there is -----
 
@@ -433,7 +445,7 @@ public sealed class FaceSearch {
                 List<FoundFace>? faces = null;
                 bool ended = false;
                 try {
-                    child ??= await Child.Begin(token).ConfigureAwait(false);
+                    child ??= await Child.Begin(catalog.Paths, token).ConfigureAwait(false);
                     faces = await child.Look(picture.File, picture.Trim, token).ConfigureAwait(false);
                     failures = 0;
                 } catch (ChildEnded problem) {
@@ -760,7 +772,7 @@ public sealed class FaceSearch {
 
         Child(Process process) { this.process = process; }
 
-        public static async Task<Child> Begin(CancellationToken token) {
+        public static async Task<Child> Begin(AppPaths paths, CancellationToken token) {
             var start = new ProcessStartInfo(Environment.ProcessPath!) {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
                 StandardInputEncoding = new UTF8Encoding(false), StandardOutputEncoding = new UTF8Encoding(false), StandardErrorEncoding = new UTF8Encoding(false),
@@ -771,6 +783,7 @@ public sealed class FaceSearch {
             start.ArgumentList.Add(mp.FaceMinScore.ToString("0.###", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(mp.FaceOverlap.ToString("0.###", CultureInfo.InvariantCulture));
             start.ArgumentList.Add(mp.FaceMinPx.ToString(CultureInfo.InvariantCulture));
+            ChildJobs.UsePaths(start, paths);
             var process = new Process { StartInfo = start };
             var child = new Child(process);
             process.ErrorDataReceived += (_, e) => { if (e.Data != null) lock (child.errors) child.errors.AppendLine(e.Data); };

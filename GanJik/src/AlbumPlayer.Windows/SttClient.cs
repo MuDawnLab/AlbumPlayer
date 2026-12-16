@@ -20,6 +20,13 @@ public sealed record SttConfig(string Provider, string ApiKey, string Model, str
 }
 
 public sealed record SttResult(bool Ok, SttChunkResult? Chunk, string Error, HttpStatusCode? StatusCode = null) {
+    public AiServiceIssue Issue => AiClient.ServiceIssue(StatusCode, RateLimited);
+    /// <summary>How long the service asked to wait (429), null when it did not say.</summary>
+    public double? RetryAfterSec { get; init; }
+    /// <summary>Too many requests for now: sent again after a wait it goes through (an empty balance is not this).</summary>
+    public bool RateLimited { get; init; }
+    /// <summary>A passing fault of the line or the server: worth sending once more.</summary>
+    public bool Passing { get; init; }
     public static SttResult Success(SttChunkResult chunk) => new(true, chunk, "", HttpStatusCode.OK);
     public static SttResult Fail(string error, HttpStatusCode? statusCode = null) => new(false, null, error, statusCode);
 }
@@ -31,6 +38,13 @@ public sealed record SttResult(bool Ok, SttChunkResult? Chunk, string Error, Htt
 /// UseCookies = false, explicit timeouts, and CancellationToken support.
 /// </summary>
 public static class SttClient {
+    public static void Warm(SttConfig config, CancellationToken stop) => AiClient.WarmRoot(config.Provider switch {
+        AppSettings.SttDeepgram => "https://api.deepgram.com",
+        AppSettings.SttOpenAi => "https://api.openai.com",
+        AppSettings.SttGroq => "https://api.groq.com",
+        _ => null
+    }, stop);
+
     static readonly string[] AllProviders = [
         AppSettings.SttDeepgram,
         AppSettings.SttGroq,
@@ -127,15 +141,15 @@ public static class SttClient {
             return AiModelsResult.Fail(AiConnectTexts.ModelsInvalidUrl.Now);
         }
         try {
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(30));
             using var req = new HttpRequestMessage(HttpMethod.Get, url);
             if (!string.IsNullOrWhiteSpace(config.ApiKey))
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
-            using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var response = await AiClient.Client.SendAsync(req, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                return AiModelsResult.Fail(FriendlyHttpError(response.StatusCode, body));
+                return AiModelsResult.Fail(FriendlyHttpError(config.Provider, response.StatusCode, body)) with { Status = response.StatusCode };
             var models = ExtractModels(config.Provider, body);
             if (models.Count == 0)
                 return AiModelsResult.Fail(AiConnectTexts.ModelsEmpty.Now);
@@ -162,11 +176,11 @@ public static class SttClient {
     static async Task<AiModelsResult> ListDeepgramModelsAsync(string apiKey, CancellationToken ct) {
         string why;
         try {
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(20) };
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(20));
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.deepgram.com/v1/models");
             req.Headers.Authorization = new AuthenticationHeaderValue("Token", apiKey.Trim());
-            using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var response = await AiClient.Client.SendAsync(req, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (response.IsSuccessStatusCode) {
                 var models = ExtractDeepgramModels(body);
@@ -175,7 +189,7 @@ public static class SttClient {
                 why = "";
             } else {
                 ErrorLog.Note("STT", $"Deepgram models HTTP {(int)response.StatusCode}: {Shorten(body, 200)}");
-                why = FriendlyHttpError(response.StatusCode, body);
+                why = FriendlyHttpError(AppSettings.SttDeepgram, response.StatusCode, body);
             }
         } catch (OperationCanceledException) when (ct.IsCancellationRequested) {
             return AiModelsResult.Fail(L.P("요청을 취소했어요.", "Request cancelled."));
@@ -309,16 +323,16 @@ public static class SttClient {
         }
 
         try {
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
             int sttTimeoutSec = config.Provider == AppSettings.SttCustom ? 600 : 360;
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(sttTimeoutSec) };
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(sttTimeoutSec));
             using var form = new MultipartFormDataContent();
 
             await using var fileStream = new FileStream(audioFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             string fileName = Path.GetFileName(audioFilePath);
             if (string.IsNullOrWhiteSpace(fileName)) fileName = "audio.mp3";
             var fileContent = new StreamContent(fileStream);
-            fileContent.Headers.ContentType = new MediaTypeHeaderValue("audio/mpeg");
+            fileContent.Headers.ContentType = new MediaTypeHeaderValue(Path.GetExtension(audioFilePath).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? "audio/wav" : "audio/mpeg");
             fileContent.Headers.ContentDisposition = new ContentDispositionHeaderValue("form-data") {
                 Name = "\"file\"",
                 FileName = "\"" + fileName.Replace("\"", "") + "\"",
@@ -340,11 +354,11 @@ public static class SttClient {
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", config.ApiKey);
             }
 
-            using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var response = await AiClient.Client.SendAsync(req, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
                 ErrorLog.Note("STT", $"HTTP {(int)response.StatusCode} ({config.Provider}, model={config.EffectiveModel}): {Shorten(body, 300)}");
-                return SttResult.Fail(FriendlyHttpError(response.StatusCode, body), response.StatusCode);
+                return HttpFailure(config.Provider, response, body);
             }
             var parsed = ParseVerboseJson(body);
             if (parsed == null) {
@@ -360,7 +374,7 @@ public static class SttClient {
         } catch (HttpRequestException ex) {
             ErrorLog.Note("STT", $"HttpRequestException ({config.Provider}): {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(FriendlyError.Explain(ex));
+            return SttResult.Fail(FriendlyError.Explain(ex)) with { Passing = true };
         } catch (Exception ex) {
             ErrorLog.Note("STT", $"Exception ({config.Provider}): {ex.GetType().Name}: {ex.Message}");
             ErrorLog.Quiet(ex);
@@ -383,21 +397,21 @@ public static class SttClient {
         string url = urlBuilder.ToString();
 
         try {
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(360) };
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(360));
 
             await using var fileStream = new FileStream(audioFilePath, FileMode.Open, FileAccess.Read, FileShare.Read);
             using var content = new StreamContent(fileStream);
-            content.Headers.ContentType = new MediaTypeHeaderValue("audio/mpeg");
+            content.Headers.ContentType = new MediaTypeHeaderValue(Path.GetExtension(audioFilePath).Equals(".wav", StringComparison.OrdinalIgnoreCase) ? "audio/wav" : "audio/mpeg");
 
             using var req = new HttpRequestMessage(HttpMethod.Post, url) { Content = content };
             req.Headers.Authorization = new AuthenticationHeaderValue("Token", config.ApiKey);
 
-            using var response = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var response = await AiClient.Client.SendAsync(req, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
                 ErrorLog.Note("STT", $"HTTP {(int)response.StatusCode} (deepgram, model={config.EffectiveModel}): {Shorten(body, 300)}");
-                return SttResult.Fail(FriendlyHttpError(response.StatusCode, body), response.StatusCode);
+                return HttpFailure(config.Provider, response, body);
             }
             var parsed = ParseDeepgramJson(body);
             if (parsed == null) {
@@ -413,7 +427,7 @@ public static class SttClient {
         } catch (HttpRequestException ex) {
             ErrorLog.Note("STT", $"HttpRequestException (deepgram): {ex.Message}");
             ErrorLog.Quiet(ex);
-            return SttResult.Fail(FriendlyError.Explain(ex));
+            return SttResult.Fail(FriendlyError.Explain(ex)) with { Passing = true };
         } catch (Exception ex) {
             ErrorLog.Note("STT", $"Exception (deepgram): {ex.GetType().Name}: {ex.Message}");
             ErrorLog.Quiet(ex);
@@ -428,11 +442,12 @@ public static class SttClient {
             if (!root.TryGetProperty("results", out var results) || results.ValueKind != JsonValueKind.Object)
                 return null;
 
-            string fullText = "";
+            string fullText = "", language = "";
             var words = new List<SttWord>();
             if (results.TryGetProperty("channels", out var channels) && channels.ValueKind == JsonValueKind.Array) {
                 foreach (var channel in channels.EnumerateArray()) {
                     if (channel.ValueKind != JsonValueKind.Object) continue;
+                    if (channel.TryGetProperty("detected_language", out var dl) && dl.ValueKind == JsonValueKind.String) language = dl.GetString() ?? "";
                     if (!channel.TryGetProperty("alternatives", out var alts) || alts.ValueKind != JsonValueKind.Array) continue;
                     foreach (var alt in alts.EnumerateArray()) {
                         if (alt.ValueKind != JsonValueKind.Object) continue;
@@ -470,7 +485,7 @@ public static class SttClient {
                 }
             }
 
-            return new SttChunkResult(words, segments, fullText);
+            return new SttChunkResult(words, segments, fullText) { Language = SpokenLanguage.Code(language) };
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
             return null;
@@ -525,7 +540,8 @@ public static class SttClient {
                 }
             }
 
-            return new SttChunkResult(words, segments, fullText);
+            string language = root.TryGetProperty("language", out var lEl) && lEl.ValueKind == JsonValueKind.String ? lEl.GetString() ?? "" : "";
+            return new SttChunkResult(words, segments, fullText) { Language = SpokenLanguage.Code(language) };
         } catch (Exception ex) {
             ErrorLog.Quiet(ex);
             return null;
@@ -538,7 +554,17 @@ public static class SttClient {
         return fallback;
     }
 
-    static string FriendlyHttpError(HttpStatusCode status, string body) {
+    static SttResult HttpFailure(string provider, HttpResponseMessage response, string body) {
+        var status = response.StatusCode;
+        bool tooMany = status == HttpStatusCode.TooManyRequests && !RateLimits.OutOfCredit(body);
+        return SttResult.Fail(FriendlyHttpError(provider, status, body), status) with {
+            RateLimited = tooMany,
+            RetryAfterSec = tooMany ? RateLimits.RetryAfter(response, body) : null,
+            Passing = status is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout,
+        };
+    }
+
+    static string FriendlyHttpError(string provider, HttpStatusCode status, string body) {
         string detail = ExtractErrorMessage(body);
         return status switch {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => L.P(
@@ -547,6 +573,9 @@ public static class SttClient {
             HttpStatusCode.RequestEntityTooLarge => L.P(
                 "오디오 조각이 서버 용량 제한(25MB)을 넘었어요.",
                 "An audio chunk exceeded the server's 25 MB limit.") + (detail.Length > 0 ? " (" + detail + ")" : ""),
+            HttpStatusCode.PaymentRequired => AiConnectTexts.SttNoCredit.Now + (detail.Length > 0 ? " (" + detail + ")" : ""),
+            HttpStatusCode.TooManyRequests when RateLimits.OutOfCredit(body) => AiConnectTexts.SttNoCredit.Now + (detail.Length > 0 ? " (" + detail + ")" : ""),
+            HttpStatusCode.TooManyRequests when provider != AppSettings.SttGroq => AiConnectTexts.SttTooMany.Now + (detail.Length > 0 ? " (" + detail + ")" : ""),
             HttpStatusCode.TooManyRequests => L.P(
                 "무료 요청 한도를 초과했어요. 카드를 등록하지 않았다면 자동 결제되지 않으니 잠시 뒤(또는 내일) 다시 시도해 주세요.",
                 "Free rate limit exceeded. Without a card on file you will not be billed—please try again later or tomorrow.") + (detail.Length > 0 ? " (" + detail + ")" : ""),

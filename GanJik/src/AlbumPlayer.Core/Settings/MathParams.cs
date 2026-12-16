@@ -99,6 +99,8 @@ public sealed record MathValues {
     // ㉔ Video text/watermark erasing — temporal median background restoration
     public int VideoEraseWindow { get; init; } = 15;
     public int VideoEraseFeather { get; init; } = 6;
+    public int QuickCutQuality { get; init; } = 90;
+    public int QuickCutReach { get; init; } = 30;
 
     // ㉕ Sharpest frame finder — Laplacian variance & exposure weighting
     public double SharpSearchRadius { get; init; } = 0.5;
@@ -229,6 +231,8 @@ public static class MathParams {
 
             VideoEraseWindow = s.Get(AppSettings.MathVideoEraseWindow),
             VideoEraseFeather = s.Get(AppSettings.MathVideoEraseFeather),
+            QuickCutQuality = s.Get(AppSettings.MathQuickCutQuality),
+            QuickCutReach = s.Get(AppSettings.MathQuickCutReach),
 
             SharpSearchRadius = s.Get(AppSettings.MathSharpSearchRadius),
             SharpMaxSamples = s.Get(AppSettings.MathSharpMaxSamples),

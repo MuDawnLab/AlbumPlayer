@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
@@ -8,6 +9,7 @@ using Avalonia.VisualTree;
 using AlbumPlayer.App;
 using AlbumPlayer.App.Background;
 using AlbumPlayer.App.Covers;
+using AlbumPlayer.App.Faces;
 using AlbumPlayer.App.Making;
 using AlbumPlayer.App.Shell;
 using AlbumPlayer.App.Viewer;
@@ -23,19 +25,20 @@ using CorePlace = AlbumPlayer.Core.Place;
 namespace AlbumPlayer.Checks;
 
 /// <summary>
-/// The pictures of the Store's page, Korean and English, light: the brightness side by side, the player, the album,
-/// making a thumbnail, making a GIF and taking a drive out, and for the site a WebP the GIF window made and a few
-/// seconds of the album while a tile plays. Not a check. The files are copies of the photos and videos directly in
-/// the local sample media folder (demo collection); subfolders are ignored.
-/// Each copy is named by scene; missing samples are skipped gracefully.
-/// Temporary copies live in a scratch folder under C:\ that is deleted afterwards; drives are virtual,
-/// and no drive of this PC is looked at. Pictures go to out\store-ko and out\store-en.
+/// The pictures of the README and the Store's page, Korean and English, light: the album, making a thumbnail, the player,
+/// the brightness side by side, a part of a video marked, making a GIF, similar photos, faces, tags, the queue, taking a
+/// drive out, and the settings' formulas and AI chapters; for the README a few seconds of the album while a tile plays,
+/// and the WebP the GIF window made. Not a check.
+/// The files are a demo collection of Pexels photos and videos kept outside the repository (see <see cref="DemoRoot"/>),
+/// in topic folders. A run links them (or copies them) into an album folder of its own beside them, under the topic's
+/// Korean or English name, and keeps the app's records there too; both are deleted afterwards. Drives are virtual, and
+/// no other drive of this PC is looked at. Pictures go to out\store-ko and out\store-en.
 /// </summary>
-public static class StorePictures {
+public static partial class StorePictures {
     const double Wide = 1280, High = 720;
     static Task<bool> Until(Func<bool> done, int ms = 20000) => MadeUp.Until(done, ms);
 
-    sealed record Media(string Path, int Width, int Height, double LengthMs, string Key) { public bool Tall => Height > Width; }
+    sealed record Media(string Path, int Width, int Height, double LengthMs, string Key, string Topic) { public bool Tall => Height > Width; }
 
     // "14851392_1080_1920_30fps.mp4" is 14851392; a name the person gave stays as it is.
     static string KeyOf(string file) {
@@ -44,131 +47,168 @@ public static class StorePictures {
         return cut > 0 && stem[..cut].All(char.IsAsciiDigit) ? stem[..cut] : stem;
     }
 
-    // Demo clip display names keyed by Pexels file ID. The copies
-    // are named so, and the windows' titles say it (the ferry window was called "산책길"). One not here gets a plain name.
-    static readonly Dictionary<string, (string Ko, string En)> Names = new(StringComparer.OrdinalIgnoreCase) {
-        ["14241330"] = ("장미와 운동화", "Roses and sneakers"),
-        ["14851392"] = ("배 창가", "Ferry window"),
-        ["15030955"] = ("눈 오는 날", "Snow day"),
-        ["15307802"] = ("삼색 고양이", "Calico cat"),
-        ["16850078"] = ("해 질 녘 숲길", "Forest path at sunset"),
-        ["17099251"] = ("도시 광장", "City square"),
-        ["17210614"] = ("얼룩 고양이", "Tabby cat"),
-        ["17215069"] = ("허스키", "Husky"),
-        ["17711111"] = ("바이올린 공방", "Violin workshop"),
-        ["17720944"] = ("시장 가게", "Market stall"),
-        ["17722882"] = ("우동 가게", "Udon shop"),
-        ["11212682"] = ("노을 해변", "Sunset beach"),
-        ["7824430"] = ("시장 구경", "Market walk"),
-        ["4299005"] = ("가족사진 찍는 날", "Family photo day"),
-        ["7143731"] = ("아이들", "The kids"),
-        ["39963258"] = ("강가의 보더 콜리", "Border collie by the river"),
-        ["35510144"] = ("햇살 속 고양이", "Cat in the sun"),
-        ["38429903"] = ("강 계곡", "River valley"),
-        ["30710329"] = ("밤거리", "City at night"),
-        ["34293818"] = ("촛불", "Candlelight"),
-        ["7425581"] = ("서핑", "Surfing"),
-        ["5961557"] = ("들판의 가족", "Family in the field"),
-        ["1940532"] = ("우리 셋", "The three of us"),
-        ["7389836"] = ("빨간 옷 아이", "Girl in red"),
-        ["35077185"] = ("풍선 든 가족", "Family with balloons"),
-        ["8926070"] = ("웃는 아이들", "Laughing kids"),
-        ["29583502"] = ("숲속 두 사람", "Two in the woods"),
-        ["41022559"] = ("바르샤바 광장", "Warsaw square"),
-        ["41317026"] = ("베라트 구시가지", "Berat old town"),
-        ["3770090"] = ("비행기 날개", "Plane wing"),
-        ["15583215"] = ("창밖 구름", "Window seat"),
-        ["18872862"] = ("좁은 골목", "Narrow alley"),
-        ["11227827"] = ("엔젤 비치", "Angel Beach"),
-        ["3757994"] = ("빵과 치즈", "Bread and cheese"),
-        ["6025821"] = ("케이크 한 조각", "Slice of cake"),
-        ["6950752"] = ("친구들 모임", "Get-together"),
-        ["33033812"] = ("체리 디저트", "Cherry dessert"),
-        ["37678306"] = ("초콜릿 프로피테롤", "Chocolate profiteroles"),
-        ["41338533"] = ("빵집 진열대", "Bakery shelf"),
-        ["7211205"] = ("소파 위 고양이", "Cat on the sofa"),
-        ["34762928"] = ("강아지 둘", "Two puppies"),
-        ["41517054"] = ("정원의 고양이", "Cat in the garden"),
-        ["30002390"] = ("벵갈 고양이", "Bengal cat"),
-        ["39199811"] = ("흑백 강아지", "Black and white puppy"),
-        ["14264901"] = ("강아지", "Puppy"),
-        ["39540165"] = ("리장 설산", "Snowy peaks in Lijiang"),
-        ["41186672"] = ("통가리로 일출", "Tongariro sunrise"),
-        ["36273873"] = ("겨울 호수", "Winter lake"),
-        ["5970336"] = ("산", "Mountains"),
-        ["41100111"] = ("베트남 바다 노을", "Sunset in Vietnam"),
-        ["14316627"] = ("파도", "Waves"),
-    };
-    const int MostPhotos = 40;
-    // Files in the sample folder whose source is not known are left out of the pictures (they would be shown on public pages).
-    static readonly HashSet<string> NoSource = new(["커플과 바다", "정장", "black-and-white-portrait-mens-fashion"], StringComparer.OrdinalIgnoreCase);
+    /// <summary>
+    /// The demo collection: the folder named by the ALBUMPLAYER_DEMO environment variable, or else by the first line of
+    /// App\.demo-media.txt (kept out of the repository, so no one's own folder is written into the source). Under it,
+    /// pexels\사진\&lt;topic&gt; and pexels\영상\&lt;topic&gt; hold the photos and videos. Null when there is none.
+    /// </summary>
+    static string? DemoRoot() {
+        string? asked = Environment.GetEnvironmentVariable("ALBUMPLAYER_DEMO");
+        if (string.IsNullOrWhiteSpace(asked)) {
+            string note = Path.Combine(TestMedia.Root(), ".demo-media.txt");
+            if (File.Exists(note)) asked = File.ReadLines(note).Select(line => line.Trim()).FirstOrDefault(line => line.Length > 0);
+        }
+        return !string.IsNullOrWhiteSpace(asked) && Directory.Exists(Path.Combine(asked, "pexels")) ? Path.GetFullPath(asked) : null;
+    }
 
-    // Picture 1: the same paused scene twice, side by side, as the player shows it at 0 and with the brightness raised.
-    // Both are taken: the backlit ferry window (bright outside, nearly black inside) is "1 brightness", the forest path
-    // at sunset keeps its number in its name. The scene of each, in ms.
-    static readonly (string Key, double SceneMs)[] Bright = [("14851392", 2000), ("16850078", 2500)];
-    // The type and level of the right one: [See in the dark] brings out the dark inside and leaves the bright window as it is
-    // ([Bright] blew out the window); 80 keeps highlights balanced across both demo clips.
+    // The topic folders of the collection, in Korean, and their English names in the English album.
+    static readonly Dictionary<string, string> TopicNames = new(StringComparer.OrdinalIgnoreCase) {
+        ["여행"] = "Travel", ["바다"] = "Sea", ["산"] = "Mountains", ["풍경"] = "Landscapes", ["도시"] = "City", ["밤 풍경"] = "Night",
+        ["꽃"] = "Flowers", ["음식"] = "Food", ["카페"] = "Cafes", ["반려동물"] = "Pets", ["운동"] = "Sports", ["축제"] = "Festivals",
+        ["친구들"] = "Friends", ["결혼식"] = "Wedding", ["스냅 사진"] = "Portrait shoots", ["집"] = "Home",
+    };
+    static string TopicName(string topic, bool korean) => korean ? topic : TopicNames.TryGetValue(topic, out var en) ? en : topic;
+
+    // Names for the files whose names show in the pictures (window titles, the compare window, the queue), by Pexels number.
+    // Every other file keeps its downloaded name.
+    static readonly Dictionary<string, (string Ko, string En)> Names = new(StringComparer.OrdinalIgnoreCase) {
+        ["17637888"] = ("사바나의 저녁", "Savanna evening"),
+        ["16573252"] = ("막대기 물고 뛰는 강아지", "Dog with a stick"),
+        ["4029316"] = ("밤의 창문", "Window at night"),
+        ["12570193"] = ("비 오는 밤길", "Rainy night road"),
+        ["4995327"] = ("시골길 자전거", "Country bike ride"),
+        ["18757923"] = ("바위산", "Rocky mountain"),
+        ["19224196"] = ("밤 드라이브", "Night drive"),
+        ["9806390"] = ("위에서 본 파도", "Waves from above"),
+        ["6950167"] = ("커피 내리기", "Pouring coffee"),
+        ["13668983"] = ("세수하는 고양이", "Cat washing up"),
+        ["11677590"] = ("도시의 밤", "City at night"),
+        ["17086197"] = ("해변 파도", "Beach waves"),
+        ["8416261"] = ("바람에 흔들리는 꽃", "Flowers in the wind"),
+    };
+
+    // ----- which file each picture shows (Pexels numbers) -----
+    // 1: the same paused scene twice, at 0 and with the brightness raised: a dark scene with a bright part. The first is
+    // "1 brightness", the second keeps its number in its name. The scene of each, in ms.
+    static readonly (string Key, double SceneMs)[] Bright = [("12570193", 6000), ("4029316", 13000)];
+    // The type and level of the right one: [See in the dark] brings out the dark and leaves the bright part as it is.
     const LightStyle BrightStyle = LightStyle.Dark;
     const int Lift = 80;
-    // The player and making a thumbnail: the kids (wide, not 4K, long enough).
-    const string PlayerKey = "7143731";
-    // Making a GIF, and the WebP for the site: the husky, 1.5 to 4.5 s (the 3 seconds that move the most of the 12, as the meeting
-    // room measured), 480 high, the window's first values otherwise.
-    const string GifKey = "17215069";
-    const double GifFrom = 1500, GifTo = 4500;
-    // Where the preview stands still in picture 5: the husky looking up, sharp (playing, the picture once caught it mid-move and blurred).
-    const double GifStill = 3000;
+    // 2: the player, with thumbnails of its own in the right column. 4: making a thumbnail of the same file.
+    const string PlayerKey = "17637888";
+    static readonly double[] PlayerCovers = [9000, 17500, 26500];
+    // 5: making a GIF, and the WebP for the README: a short scene that moves a lot, from and to (ms), where the preview stands still.
+    const string GifKey = "16573252";
+    const double GifFrom = 2636, GifTo = 4938, GifStill = 3000;
     const int GifSide = 480;
-    // These go into a folder of their own, which picture 6 shows (not the album of picture 3, which gathers everything).
-    static readonly string[] TripKeys = ["14851392", "16850078", "17099251", "17720944", "17722882", "38429903", "30710329", "7425581", "11212682"];
-    static readonly (string Ko, string En) TripFolder = ("여행", "Trips");
-    // One thumbnail each, at that scene and that many cells wide (two of one file side by side looked like the same picture twice):
-    // wide videos two cells, tall ones one. The album shows the newest first: after these come the WebP and the two photos, so
-    // they are in its first rows with the husky's video.
+    // 7: a part of a video marked (from, to, and where the picture stands), a video whose scenes change.
+    const string EditKey = "4995327";
+    const double EditFrom = 7000, EditTo = 18000, EditAt = 15000;
+    // 3 and 8: the album; the newest files first. These come first, in this order, then the topics take turns.
+    static readonly string[] AlbumFirst = [
+        "8416261", "17657612", "11385490", "31399346", "17637888", "1207513", "13668983", "12913663", "16922421", "16573252",
+        "11015089", "18231765", "6950167", "12018676", "17512580", "18757923", "1503520", "11677590", "10397064"];
+    // One thumbnail each, at that scene and that many cells wide: wide videos two cells, tall ones one; photos two or one.
     static readonly (string Key, double SceneMs, int Cells)[] Thumbnails = [
-        ("7143731", 3000, 2), ("4299005", 3000, 2), ("7425581", 3000, 2), ("38429903", 3000, 2),
-        ("39963258", 2500, 1), ("35510144", 3000, 1), (GifKey, 2500, 1), ("11212682", 4000, 1)];
-    static readonly string[] PhotoKeys = ["5961557", "34762928"];
+        ("16573252", 4900, 3), ("13668983", 3000, 1), ("6950167", 26000, 2), ("18757923", 4000, 2), ("11677590", 6000, 2),
+        ("17086197", 3000, 1), ("31399346", 0, 2), ("16922421", 0, 2), ("8416261", 9600, 3)];
+    const int AlbumTile = 88;
+    // The part a thumbnail moves in, chosen by looking at the video: no cut, no shake, and where it goes back to its start the
+    // picture goes on as if it had not (the flowers sway on in the wind from where they were). From, in ms; seconds.
+    static readonly Dictionary<string, (double FromMs, double Seconds)> MovingParts = new() {
+        ["16573252"] = (2636, 2.302),
+        ["8416261"] = (7640, 4.07),
+    };
+    // 8: the tile the mouse rests on in the moving album: a still camera and a part that loops without a jump. (The dog's camera
+    // follows it, so the bushes behind jump back where its part starts again.)
+    const string HoverKey = "8416261";
+    // 6: taking a drive out, over this topic folder.
+    const string EjectTopic = "여행";
+    // 11: tags: this topic folder, these tiles chosen, and the tags already there.
+    const string TagTopic = "바다";
+    static readonly (string Ko, string En)[] Tags = [("바다", "Sea"), ("여름 휴가", "Summer trip"), ("노을", "Sunset"), ("가 보고 싶은 곳", "Places to go")];
+    // 15: these two topic folders seen together on one page.
+    static readonly (string First, string Second) Together = ("꽃", "반려동물");
+    // 9 and 10: similar photos and faces look in this folder (the photo shoots: the same people, one place, many pictures).
+    const string ShootTopic = "스냅 사진";
+    // 12: the queue: these videos are copied to a backup folder, and the copying is paused.
+    static readonly string[] QueueKeys = ["9806390", "18757923", "19224196", "11677590"];
 
-    // What is directly in the folder, in the order of the names; a file that can't be read (or is gone by now) is left out.
-    static List<Media> Found(string tests, MediaKind kind) {
-        var list = new List<Media>();
-        string ffmpeg = TestMedia.Ffmpeg()!, ffprobe = TestMedia.Ffprobe()!;
-        IEnumerable<string> files;
-        try { files = Directory.EnumerateFiles(tests, "*", new EnumerationOptions { RecurseSubdirectories = false, IgnoreInaccessible = true }).ToList(); }
-        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { return list; }
-        foreach (string file in files.OrderBy(f => Path.GetFileName(f), NaturalNameComparer.Instance)) {
-            if (FileKinds.Of(file) != kind || NoSource.Contains(KeyOf(file))) continue;
-            try {
-                if (AlbumPlayer.Media.MediaFactsReader.Read(file, ffmpeg, ffprobe) is { Width: > 0, Height: > 0 } facts) list.Add(new Media(file, facts.Width, facts.Height, facts.DurationMs, KeyOf(file)));
-            } catch (Exception problem) { Say("      passed over: " + Path.GetFileName(file) + " " + problem.Message); }
+    // What is in the collection's topic folders, in the order of the names; a file that can't be read is left out.
+    static List<(string File, string Topic)> Collection(string root) {
+        var list = new List<(string, string)>();
+        foreach (string kind in new[] { "사진", "영상" }) {
+            string folder = Path.Combine(root, "pexels", kind);
+            if (!Directory.Exists(folder)) continue;
+            foreach (string topic in Directory.GetDirectories(folder).OrderBy(d => d, NaturalNameComparer.Instance))
+                foreach (string file in Directory.GetFiles(topic).OrderBy(f => Path.GetFileName(f), NaturalNameComparer.Instance))
+                    if (FileKinds.Of(file) is MediaKind.Photo or MediaKind.Video or MediaKind.Animation) list.Add((file, Path.GetFileName(topic)));
         }
         return list;
     }
 
-    // A file that went away meanwhile is passed over.
-    static bool Copied(string from, string to) {
-        try { File.Copy(from, to, true); Say("      " + Path.GetFileName(from) + " -> " + Path.GetRelativePath(Path.GetPathRoot(to)!, to)); return true; }
-        catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Say("      gone: " + Path.GetFileName(from)); return false; }
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode, SetLastError = true)]
+    static extern bool CreateHardLink(string newName, string existing, nint security);
+
+    // A second name for the same file where the drive allows it (no second copy), or else a copy.
+    static bool Linked(string from, string to) {
+        try {
+            if (!CreateHardLink(to, from, 0)) File.Copy(from, to, true);
+            return true;
+        } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Say("      not linked: " + Path.GetFileName(from) + " " + problem.Message); return false; }
     }
 
-    // Every video and photo, under the name of what is on it (a plain one with a number where that is not known).
-    static List<Media> TakeAll(string tests, string media, bool korean) {
+    /// <summary>
+    /// Every file of the collection in the album, in its topic's folder, under the name of what is on it where that is known.
+    /// The dates the files were last changed are set so that, newest first, <see cref="AlbumFirst"/> come first and then the
+    /// topics take turns: the album's first rows show a bit of everything. Returns every video and photo with its facts.
+    /// </summary>
+    static List<Media> Build(string root, string album, bool korean) {
         var taken = new List<Media>();
-        int plainVideos = 0, plainPhotos = 0;
-        string NameFor(Media m, bool video) => Names.TryGetValue(m.Key, out var n) ? (korean ? n.Ko : n.En)
-            : video ? (korean ? "영상 " : "Video ") + (++plainVideos).ToString("00") : (korean ? "사진 " : "Photo ") + (++plainPhotos).ToString("00");
-        foreach (var v in Found(tests, MediaKind.Video)) {
-            string folder = TripKeys.Contains(v.Key, StringComparer.OrdinalIgnoreCase) ? Path.Combine(media, korean ? TripFolder.Ko : TripFolder.En) : media;
+        string ffmpeg = TestMedia.Ffmpeg()!, ffprobe = TestMedia.Ffprobe()!;
+        foreach (var (file, topic) in Collection(root)) {
+            string key = KeyOf(file);
+            string folder = Path.Combine(album, TopicName(topic, korean));
             Directory.CreateDirectory(folder);
-            string to = Path.Combine(folder, NameFor(v, true) + Path.GetExtension(v.Path));
-            if (!File.Exists(to) && Copied(v.Path, to)) taken.Add(v with { Path = to });
+            string name = Names.TryGetValue(key, out var n) ? (korean ? n.Ko : n.En) + Path.GetExtension(file) : Path.GetFileName(file);
+            string to = Path.Combine(folder, name);
+            if (File.Exists(to) || !Linked(file, to)) continue;
+            try {
+                if (AlbumPlayer.Media.MediaFactsReader.Read(to, ffmpeg, ffprobe) is { Width: > 0, Height: > 0 } facts)
+                    taken.Add(new Media(to, facts.Width, facts.Height, facts.DurationMs, key, topic));
+            } catch (Exception problem) { Say("      passed over: " + name + " " + problem.Message); }
         }
-        foreach (var p in Found(tests, MediaKind.Photo).Concat(Found(tests, MediaKind.Animation)).Take(MostPhotos)) {
-            string to = Path.Combine(media, NameFor(p, false) + Path.GetExtension(p.Path));
-            if (!File.Exists(to)) Copied(p.Path, to);
+        // Copies such as a PC gathers, in the shoot's folder: one photo copied as it is, two saved again smaller. They make
+        // the groups of [Similar photos] (the shoot's own pictures are all different shots).
+        string shoot = Path.Combine(album, TopicName(ShootTopic, korean));
+        var shots = taken.Where(m => m.Topic == ShootTopic && FileKinds.Of(m.Path) == MediaKind.Photo).Take(3).ToList();
+        for (int i = 0; i < shots.Count; i++) {
+            var m = shots[i];
+            string to = Path.Combine(shoot, Path.GetFileNameWithoutExtension(m.Path) + (i == 0 ? (korean ? " - 복사본" : " - Copy") : (korean ? " (작게)" : " (small)")) + ".jpg");
+            try {
+                int wide = m.Width, high = m.Height;
+                if (i == 0) File.Copy(m.Path, to, true);
+                else {
+                    using var whole = SKBitmap.Decode(m.Path);
+                    wide = whole.Width * 3 / 5; high = whole.Height * 3 / 5;
+                    using var small = whole.Resize(new SKImageInfo(wide, high), new SKSamplingOptions(SKFilterMode.Linear, SKMipmapMode.Linear));
+                    using var encoded = small.Encode(SKEncodedImageFormat.Jpeg, 82);
+                    File.WriteAllBytes(to, encoded.ToArray());
+                }
+                taken.Add(m with { Path = to, Width = wide, Height = high, Key = KeyOf(to) + (i == 0 ? "-copy" : "-small") });
+            } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Say("      no copy of " + Path.GetFileName(m.Path) + " " + problem.Message); }
         }
+        // Newest first: the ones asked for, then one of each topic in turn.
+        var order = new List<Media>();
+        foreach (string key in AlbumFirst) if (taken.FirstOrDefault(m => m.Key == key) is { } first) order.Add(first);
+        var queues = taken.Except(order).GroupBy(m => m.Topic).Select(g => new Queue<Media>(g)).ToList();
+        while (queues.Any(q => q.Count > 0))
+            foreach (var q in queues) if (q.Count > 0) order.Add(q.Dequeue());
+        var newest = new DateTime(2026, 11, 30, 18, 0, 0, DateTimeKind.Local);
+        for (int i = 0; i < order.Count; i++) {
+            try { File.SetLastWriteTime(order[i].Path, newest.AddMinutes(-37 * i)); } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
+        }
+        Say($"      the album: {taken.Count(m => FileKinds.Of(m.Path) == MediaKind.Video)} videos and {taken.Count(m => FileKinds.Of(m.Path) != MediaKind.Video)} photos in {taken.Select(m => m.Topic).Distinct().Count()} folders");
         return taken;
     }
 
@@ -227,6 +267,7 @@ public static class StorePictures {
     }
 
     static async Task Take(Window window, string name) {
+        if (window is FolderWindow folder) Shown(name, TilesShown(folder));
         using var picture = await Picture(window);
         if (picture == null) { Fail("no picture: " + name); return; }
         await Save(picture, name);
@@ -323,6 +364,7 @@ public static class StorePictures {
     }
 
     static async Task BrightnessPicture(Catalog catalog, Media video, double sceneMs, string name) {
+        Shown(name, [video.Path]);
         var item = new ViewerItem(video.Path, Path.GetFileName(video.Path), MediaKind.Video, new FileInfo(video.Path).Length);
         var viewer = ViewerWindows.Open(catalog, [item], 0, null)!;
         Harness.Place(viewer, Wide, High);
@@ -361,35 +403,49 @@ public static class StorePictures {
         await Task.WhenAny(ended, Task.Delay(4000));
     }
 
-    static async Task Cover(Catalog catalog, string path, double? scene, Action<ViewerEngine> shape) {
+    static async Task Cover(Catalog catalog, string path, double? scene, Action<ViewerEngine> shape, (double FromMs, double Seconds)? part = null) {
         var window = ViewerWindows.MakeCover(catalog, new CoverRequest { Path = path, SceneMs = scene }, null, null);
         if (window == null) return;
         Harness.Place(window, 1000, 640);
         if (!await Until(() => window.Status.Cover != null && window.PaneForChecks.IsOn)) { Fail("no frame for " + path); window.Close(); return; }
         shape(window.Engine!);
+        if (part is { } p) {
+            // As if the part were drawn on the band under the picture.
+            var pane = window.PaneForChecks;
+            const System.Reflection.BindingFlags Own = System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance;
+            pane.GetType().GetField("partFrom", Own)!.SetValue(pane, (double?)p.FromMs);
+            pane.GetType().GetField("partSeconds", Own)!.SetValue(pane, p.Seconds);
+            pane.GetType().GetField("partTouched", Own)!.SetValue(pane, true);
+        }
         await Task.Delay(500);
         window.PaneForChecks.Save(false);
         await Until(() => !ViewerWindows.Open_.Contains(window));
     }
 
-    // For the site ('s 162): the album for a few seconds while the mouse rests on a video's tile and the tile plays, as a
-    // WebP. The album is taken once whole. Then, each time the tile puts a new picture on screen, the album's own drawing
-    // is drawn again for the tile and a little around it only, and that is put back on the whole one. (Reading the whole
-    // window each time took about 100 ms a picture, so only every second to fourth picture of the tile was caught and the
-    // WebP stuttered.) The WebP has even steps of 1/25 s, each showing the tile's picture of
-    // that moment. Captured at 1600 px width so it stays sharp at 150% DPI. 5 s are taken and the WebP uses the
-    // steadiest 4 s to avoid initial capture hiccups.
-    const int HoverFps = 25, HoverWide = 1600, HoverLong = 4000, HoverTaken = 5000;
+    // For the site ('s 162): the album while the mouse rests on a video's tile and the tile plays, as a WebP. The album is
+    // taken once whole. The tile's moving thumbnail (the clip the app made for it) is read at 25 pictures a second, at the size
+    // the tile's player hands its pictures over, and each picture is given to the grid in place of the player's and drawn by
+    // the grid's own drawing, for the tile and a little around it only; that is put back on the whole one. (Catching the
+    // player's pictures as they came on screen gave 5 to 9 a second: the check's window, 2564 dots wide with small cells, is
+    // drawn without the graphics card, and each new picture held it about 100 ms.) One round of the clip, which plays round
+    // and round in the tile. Made 1600 dots wide so it stays sharp at 150%.
+    const int HoverFps = 25, HoverWide = 1600;
 
-    static async Task Hover(FolderWindow album, Media? video, string tag) {
+    static async Task Hover(Catalog catalog, FolderWindow album, Media? video, string tag) {
         var grid = album.Tiles;
         var tiles = grid.Tiles;
         int tile = -1;
         for (int i = 0; video != null && i < tiles.Count && tile < 0; i++) if (PathText.Same(tiles[i].Path, video.Path)) tile = i;
         if (tile < 0) { Say("      no tile to rest on: no moving album"); return; }
+        var cover = tiles[tile].Cover;
+        string? clip = cover is { HasClip: true } ? catalog.Paths.ClipFile(cover.Id, cover.Revision) : null;
+        if (clip == null || !File.Exists(clip)) { Say("      the tile has no moving thumbnail made: no moving album"); return; }
         grid.HoverForChecks(tile);
         if (!await Until(() => grid.MovingTileForChecks == tile, 10000)) { Say("      no moving tile: no moving album"); grid.HoverForChecks(-1); return; }
         await Task.Delay(400);
+        var pictureField = typeof(AlbumPlayer.App.Grid.TileGrid).GetField("movingPicture", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!;
+        if (pictureField.GetValue(grid) is not Avalonia.Media.Imaging.WriteableBitmap playing) { Say("      the tile shows no picture of its own: no moving album"); grid.HoverForChecks(-1); return; }
+        int clipWide = playing.PixelSize.Width, clipHigh = playing.PixelSize.Height;
         // Where the tile's picture is drawn, in the window's dots, with 6 dots around it.
         var surface = grid.DrawingSurface;
         var box = (RectD)typeof(AlbumPlayer.App.Grid.TileGrid).GetMethod("PictureBoxOf", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance)!.Invoke(grid, [tile])!;
@@ -403,7 +459,27 @@ public static class StorePictures {
         int x1 = Math.Min(whole.Width, (int)Math.Ceiling(to.X * scaling) + 6), y1 = Math.Min(whole.Height, (int)Math.Ceiling(to.Y * scaling) + 6);
         int wide = x1 - x0, high = y1 - y0;
         if (wide < 8 || high < 8) { Say("      the tile is too small: no moving album"); grid.HoverForChecks(-1); whole.Dispose(); return; }
-        var parts = new List<(byte[] Pixels, double At)>();
+        string folder = Path.Combine(OutFolder, tag, "hover");
+        string made = Path.Combine(OutFolder, tag, "8 album hover.webp");
+        if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        Directory.CreateDirectory(folder);
+        // The clip's pictures, 25 a second, as big as the player gives them to the tile.
+        string raw = Path.Combine(folder, "clip.raw");
+        var (readExit, _, readErrors) = await Task.Run(() => AlbumPlayer.Media.Ffmpeg.Run(TestMedia.Ffmpeg()!, "-hide_banner -y -i " + AlbumPlayer.Media.Ffmpeg.Quote(clip)
+            + $" -an -vf fps={HoverFps},scale={clipWide}:{clipHigh}:flags=bicubic,format=bgra -f rawvideo " + AlbumPlayer.Media.Ffmpeg.Quote(raw), 120000, quiet: true));
+        int frameBytes = clipWide * clipHigh * 4;
+        byte[] all = readExit == 0 && File.Exists(raw) ? File.ReadAllBytes(raw) : [];
+        int count = all.Length / frameBytes;
+        if (count < 2) { Fail("the moving thumbnail was not read: " + readErrors[^Math.Min(readErrors.Length, 600)..]); grid.HoverForChecks(-1); whole.Dispose(); return; }
+        // (Reading the clip takes a few seconds, and the tile had stopped playing by then: it is set going again, and drawn at once.)
+        grid.HoverForChecks(tile);
+        if (!await Until(() => grid.MovingTileForChecks == tile && pictureField.GetValue(grid) is Avalonia.Media.Imaging.WriteableBitmap again
+                && again.PixelSize.Width == clipWide && again.PixelSize.Height == clipHigh, 10000)) {
+            Say("      the tile did not play again: no moving album"); grid.HoverForChecks(-1); whole.Dispose(); return;
+        }
+        playing = (Avalonia.Media.Imaging.WriteableBitmap)pictureField.GetValue(grid)!;
+        var parts = new List<byte[]>();
+        var given = new List<Avalonia.Media.Imaging.WriteableBitmap>();
         try {
             using var drawn = new Avalonia.Media.Imaging.RenderTargetBitmap(new PixelSize(wide, high), new Vector(96 * scaling, 96 * scaling));
             var place = toWindow * Matrix.CreateTranslation(-x0 / scaling, -y0 / scaling);
@@ -414,108 +490,104 @@ public static class StorePictures {
                 try { drawn.CopyPixels(new PixelRect(0, 0, wide, high), pin.AddrOfPinnedObject(), pixels.Length, wide * 4); } finally { pin.Free(); }
                 return pixels;
             }
-            // (The first drawing makes what it needs and holds the window for about 300 ms, which showed as the tile standing still at
-            // the WebP's start: it is done before the clock starts, and the tile is given time to go on.)
-            Draw();
-            await Task.Delay(500);
-            int shownBefore = grid.MovingPicturesShown, seen = shownBefore;
-            var clock = Stopwatch.StartNew();
-            parts.Add((Draw(), 0));
-            while (clock.ElapsedMilliseconds < HoverTaken) {
-                await Task.Delay(1);
-                int now = grid.MovingPicturesShown;
-                if (now == seen) continue;
-                seen = now;
-                parts.Add((Draw(), clock.Elapsed.TotalMilliseconds));
+            // (Each picture is a bitmap of its own, so nothing drawn before is used again; none is let go until the player's own
+            // is back. No waiting in between: the player's next picture can't come in halfway.)
+            for (int k = 0; k < count; k++) {
+                var one = new Avalonia.Media.Imaging.WriteableBitmap(new PixelSize(clipWide, clipHigh), new Vector(96, 96), Avalonia.Platform.PixelFormat.Bgra8888, Avalonia.Platform.AlphaFormat.Opaque);
+                given.Add(one);
+                using (var locked = one.Lock())
+                    for (int row = 0; row < clipHigh; row++)
+                        System.Runtime.InteropServices.Marshal.Copy(all, k * frameBytes + row * clipWide * 4, locked.Address + row * locked.RowBytes, clipWide * 4);
+                pictureField.SetValue(grid, one);
+                parts.Add(Draw());
             }
-            int shown = grid.MovingPicturesShown - shownBefore;
-            long took = clock.ElapsedMilliseconds;
+            pictureField.SetValue(grid, playing);
+        } finally {
+            if (!ReferenceEquals(pictureField.GetValue(grid), playing)) pictureField.SetValue(grid, playing);
             grid.HoverForChecks(-1);
+            foreach (var one in given) one.Dispose();
+        }
+        try {
             int differ = 0;
-            double widest = 0;
-            for (int i = 1; i < parts.Count; i++) {
-                if (!parts[i].Pixels.AsSpan().SequenceEqual(parts[i - 1].Pixels)) differ++;
-                widest = Math.Max(widest, parts[i].At - parts[i - 1].At);
-            }
-            Say($"      the album while a tile plays: the tile put {shown} pictures on screen in {took} ms; {parts.Count - 1} of them caught ({wide}x{high} dots), {differ} differ from the one before, at most {widest:0} ms apart");
-            if (parts.Count < 2 || differ == 0) { Say("      the tile's playing does not show in its drawing: no moving album"); return; }
-            // The 4 s whose longest wait between two pictures caught is the shortest (counting the wait after the last one in them).
-            int first = 0;
-            double steadiest = double.MaxValue;
-            for (int s = 0; s < parts.Count && parts[s].At + HoverLong <= parts[^1].At; s++) {
-                double gap = 0, end = parts[s].At + HoverLong;
-                for (int i = s + 1; i < parts.Count; i++) {
-                    gap = Math.Max(gap, Math.Min(parts[i].At, end) - parts[i - 1].At);
-                    if (parts[i].At >= end) break;
-                }
-                if (gap < steadiest) { steadiest = gap; first = s; }
-            }
-            if (steadiest == double.MaxValue) { Say("      fewer than 4 s were taken: no moving album"); return; }
-            Say($"      the WebP is the 4 s from {parts[first].At:0} ms on, at most {steadiest:0} ms apart there");
-            string folder = Path.Combine(OutFolder, tag, "hover");
-            string made = Path.Combine(OutFolder, tag, "8 album hover.webp");
+            for (int i = 1; i < parts.Count; i++) if (!parts[i].AsSpan().SequenceEqual(parts[i - 1])) differ++;
+            bool round = !parts[^1].AsSpan().SequenceEqual(parts[0]);
+            Say($"      the album while a tile plays: its moving thumbnail, {count} pictures ({clipWide}x{clipHigh}), drawn by the grid at {wide}x{high} dots; {differ} differ from the one before");
+            if (differ < count / 2) { Fail("the grid's drawing did not take the pictures given: no moving album"); return; }
             int outHigh = (int)Math.Round(whole.Height * (double)HoverWide / whole.Width / 2) * 2;
             await Task.Run(() => {
-                if (Directory.Exists(folder)) Directory.Delete(folder, true);
-                Directory.CreateDirectory(folder);
                 var list = new System.Text.StringBuilder();
                 using var piece = new SKBitmap(new SKImageInfo(wide, high, SKColorType.Bgra8888, SKAlphaType.Premul));
                 using var full = whole.Copy();
-                // Even steps: at each 1/25 s, the tile's last picture by then.
-                double step = 1000.0 / HoverFps, start = parts[first].At;
-                int count = 0;
-                for (int k = 0, i = first; k * step < HoverLong; k++) {
-                    while (i + 1 < parts.Count && parts[i + 1].At <= start + k * step) i++;
-                    System.Runtime.InteropServices.Marshal.Copy(parts[i].Pixels, 0, piece.GetPixels(), parts[i].Pixels.Length);
+                double step = 1000.0 / HoverFps;
+                for (int k = 0; k < parts.Count; k++) {
+                    System.Runtime.InteropServices.Marshal.Copy(parts[k], 0, piece.GetPixels(), parts[k].Length);
                     using (var canvas = new SKCanvas(full)) canvas.DrawBitmap(piece, x0, y0);
                     using var small = full.Resize(new SKImageInfo(HoverWide, outHigh, SKColorType.Bgra8888, SKAlphaType.Opaque), new SKSamplingOptions(SKCubicResampler.Mitchell));
                     string name = k.ToString("000") + ".png";
                     using (var image = SKImage.FromBitmap(small)) using (var data = image.Encode(SKEncodedImageFormat.Png, 100)) using (var stream = File.Create(Path.Combine(folder, name))) data.SaveTo(stream);
                     list.Append("file '").Append(name).Append("'\nduration ").Append((step / 1000).ToString("0.000", System.Globalization.CultureInfo.InvariantCulture)).Append('\n');
-                    count = k + 1;
                 }
-                // (Each picture keeps its own 1/25 s, the last one too. Giving the last one again, as before, made the WebP's last
-                // picture 80 ms, a small hold where it loops.)
                 File.WriteAllText(Path.Combine(folder, "list.txt"), list.ToString());
                 var (exit, _, errors) = AlbumPlayer.Media.Ffmpeg.Run(TestMedia.Ffmpeg()!, "-hide_banner -y -f concat -safe 0 -i " + AlbumPlayer.Media.Ffmpeg.Quote(Path.Combine(folder, "list.txt"))
                     + " -fps_mode vfr -c:v libwebp_anim -q:v 75 -loop 0 -an " + AlbumPlayer.Media.Ffmpeg.Quote(made), 180000, quiet: true);
                 if (exit != 0 || !File.Exists(made)) Fail("the moving album was not made: " + errors[^Math.Min(errors.Length, 600)..]);
-                else Say($"      8 album hover.webp {new FileInfo(made).Length / 1024} KB, {HoverWide}x{outHigh}, {count} pictures of {step / 1000:0.00} s");
-                Directory.Delete(folder, true);
+                else Say($"      8 album hover.webp {new FileInfo(made).Length / 1024} KB, {HoverWide}x{outHigh}, {parts.Count} pictures of {step / 1000:0.00} s{(round ? "" : " (the last is the first again)")}");
             });
-        } finally { grid.HoverForChecks(-1); whole.Dispose(); }
+        } finally {
+            whole.Dispose();
+            if (Directory.Exists(folder)) Directory.Delete(folder, true);
+        }
     }
 
     /// <summary>One language in one run: some words are made once for the whole run.</summary>
     public static async Task Run(bool korean) {
-        if (TestMedia.RealFolder() is not { } tests) { Say("      (no sample media folder: skipped)"); return; }
-        await One(tests, korean);
+        if (DemoRoot() is not { } root) { Say("      (no demo collection: skipped)"); return; }
+        await One(root, korean);
     }
 
-    static async Task One(string tests, bool korean) {
+    // A collection on a network letter would show as a network folder, which the album leaves out of [Everything], similar
+    // photos and faces. For the pictures the letter is taken as the local drive it stands in for: Windows' answer about it
+    // is remembered as "an ordinary drive" for this run only, and forgotten again afterwards.
+    static void LetterAsLocal(string letter, bool local) {
+        if (AlbumPlayer.Windows.Volumes.StandsFor(letter) == null && local) return;
+        var field = typeof(AlbumPlayer.Windows.Volumes).GetField("doors", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        if (field?.GetValue(null) is not Dictionary<string, (long Tick, string? Target)> doors) { Say("      (the letter's answer can't be set aside)"); return; }
+        lock (doors) {
+            if (local) doors[letter.ToUpperInvariant()] = (Environment.TickCount64 + 24L * 3600 * 1000, null);
+            else doors.Remove(letter.ToUpperInvariant());
+        }
+    }
+
+    static async Task One(string root, bool korean) {
         string tag = korean ? "store-ko" : "store-en";
         Say("== " + tag + " ==");
-        string media = korean ? @"C:\우리집 앨범" : @"C:\Family album";
-        string trips = Path.Combine(media, korean ? TripFolder.Ko : TripFolder.En);
-        string data = Path.Combine(Path.GetTempPath(), "AlbumPlayer.Checks", "store-" + Guid.NewGuid().ToString("N")[..8]);
+        // (Which files each picture shows is written anew each run: the credits are made from it.)
+        File.Delete(Path.Combine(OutFolder, tag, "shown.txt"));
+        string onLetter = Path.GetPathRoot(root)![..1];
+        LetterAsLocal(onLetter, true);
+        string media = Path.Combine(root, korean ? "우리집 앨범" : "Family album");
+        string data = Path.Combine(root, "records", "store-" + Guid.NewGuid().ToString("N")[..8]);
         // An empty folder of that name left by a run that was stopped is used and left as it was found (only what this run put
         // in it is taken out again); one with anything in it is never touched.
         bool wasThere = Directory.Exists(media);
         if (wasThere && Directory.EnumerateFileSystemEntries(media).Any()) { Fail("already there: " + media); return; }
-        var videos = new List<Media>();
-        await Task.Run(() => { Directory.CreateDirectory(media); videos = TakeAll(tests, media, korean); });
-        foreach (var v in videos) Say($"      {Path.GetFileName(v.Path)}: {v.Width}x{v.Height}, {v.LengthMs / 1000:0.0} s");
-        Media? Video(string key) => videos.FirstOrDefault(v => string.Equals(v.Key, key, StringComparison.OrdinalIgnoreCase));
-        var player = Video(PlayerKey) ?? videos.FirstOrDefault(v => !v.Tall) ?? videos.FirstOrDefault();
-        var gif = Video(GifKey) ?? videos.FirstOrDefault(v => v.Tall && v != player) ?? player;
-        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.Language, korean ? AppSettings.LanguageKorean : AppSettings.LanguageEnglish)
+        var all = new List<Media>();
+        await Task.Run(() => { Directory.CreateDirectory(media); all = Build(root, media, korean); });
+        var videos = all.Where(m => FileKinds.Of(m.Path) == MediaKind.Video).ToList();
+        Media? Find(string key) => all.FirstOrDefault(v => string.Equals(v.Key, key, StringComparison.OrdinalIgnoreCase));
+        var player = Find(PlayerKey) ?? videos.FirstOrDefault(v => !v.Tall) ?? videos.FirstOrDefault();
+        var gif = Find(GifKey) ?? videos.FirstOrDefault(v => v.Tall && v != player) ?? player;
+        string Topic(string ko) => Path.Combine(media, TopicName(ko, korean));
+        var basic = SettingsSnapshot.Empty.With(AppSettings.Theme, AppSettings.ThemeLight).With(AppSettings.ViewerTheme, AppSettings.ThemeLight).With(AppSettings.Language, korean ? AppSettings.LanguageKorean : AppSettings.LanguageEnglish)
             .With(AppSettings.NewFilePlace, AppSettings.NewFileTogether).With(AppSettings.ClipSeconds, 1)
             // (The pictures show the windows as they are used, not what a busy run leaves on them: no copies to play 4K videos
             // made meanwhile, no [Reduce lag] window when a scene is missed while they are made, no first-use tips over the work.)
             .With(AppSettings.PlayCopy, AppSettings.FourKNone).With(AppSettings.LagAutoHint, false).With(AppSettings.FirstTips, false);
         AppState.UseForChecks(basic);
+        // The album's own drive is the one the collection is on, under the name the pictures give it.
+        string letter = Path.GetPathRoot(media)![..1].ToUpperInvariant();
         var plugged = new List<MountedVolume> {
-            Drive("C", 1, korean ? "사진" : "Photos", 931.5, 402), Drive("Q", 2, korean ? "여행" : "Travel", 1863, 812), Drive("R", 3, korean ? "백업" : "Backup", 3726, 1290) };
+            Drive(letter, 1, korean ? "사진" : "Photos", 931.5, 402), Drive("Q", 2, korean ? "여행" : "Travel", 1863, 812), Drive("R", 3, korean ? "백업" : "Backup", 3726, 1290) };
         string Sign() => string.Concat(plugged.Select(d => d.Letter + "=" + d.Serial + ";"));
         var devices = new[] { new DriveDevice { Id = "A", Letters = ["Q"], Speed = ConnectionSpeed.Fast }, new DriveDevice { Id = "B", Letters = ["R"], Speed = ConnectionSpeed.Fast } };
         var opened = await MadeUp.Open(data, before: c => {
@@ -525,7 +597,7 @@ public static class StorePictures {
             c.ReadDrives = answered => { foreach (var d in plugged) answered(d); return Task.CompletedTask; };
             c.ReadDrive = l => plugged.FirstOrDefault(d => d.Letter == l);
             var real = c.ReadFolder;
-            c.ReadFolder = (path, ids, stop) => path.StartsWith(media, StringComparison.OrdinalIgnoreCase) ? real(path, ids, stop) : MadeUp.BigListing(path, 0);
+            c.ReadFolder = (path, ids, stop) => path.StartsWith(media, StringComparison.OrdinalIgnoreCase) || path.StartsWith(data, StringComparison.OrdinalIgnoreCase) ? real(path, ids, stop) : MadeUp.BigListing(path, 0);
             c.ShellPlacesForChecks = _ => [];
             c.ReadDevices = () => devices;
             c.EjectDevice = _ => EjectAnswer.Done;
@@ -533,6 +605,8 @@ public static class StorePictures {
         var catalog = opened.Catalog;
         AppState.UseForChecks(opened.Paths);
         AppState.Remember("marqueeUses", "3");   // (the note about the right button is not in the pictures)
+        AppState.Remember("sort", nameof(SortKind.Modified));
+        AppState.Remember("sortDown", "1");
         ErrorLog.Use(data);
         string ffmpeg = TestMedia.Ffmpeg()!;
         await Task.Run(() => { ViewerSetup.PutFonts(opened.Paths); MpvLibrary.EnsureLoaded(); catalog.UseToolsForChecks(ffmpeg, TestMedia.Ffprobe()!); });
@@ -543,15 +617,19 @@ public static class StorePictures {
         try {
             await catalog.AddFolder(media);
             foreach (string f in korean ? new[] { @"Q:\제주도", @"Q:\부산", @"R:\옛날 사진" } : [@"Q:\Island trip", @"Q:\City trip", @"R:\Old photos"]) await catalog.AddFolder(f);
-            await Until(() => catalog.Jobs.Summary().Open == 0, 60000);
-            foreach (var (key, at, cells) in Thumbnails)
-                if (Video(key) is { } v) await Cover(catalog, v.Path, Math.Min(at, v.LengthMs * 0.7), e => e.FrameFill(cells));
-            if (videos.Count == 0) Fail("no video to take the pictures of");
             await Until(() => catalog.Jobs.Summary().Open == 0, 240000);
+            foreach (var (key, at, cells) in Thumbnails)
+                if (Find(key) is { } m) await Cover(catalog, m.Path, FileKinds.Of(m.Path) == MediaKind.Video ? Math.Min(at, m.LengthMs * 0.7) : null, e => e.FrameFill(cells),
+                    MovingParts.TryGetValue(key, out var part) ? part : null);
+            if (player != null)
+                foreach (double at in PlayerCovers) await Cover(catalog, player.Path, Math.Min(at, player.LengthMs * 0.9), e => e.FrameFill(player.Tall ? 1 : 2));
+            if (videos.Count == 0) Fail("no video to take the pictures of");
+            await Until(() => catalog.Jobs.Summary().Open == 0, 600000);
             foreach (var job in catalog.Jobs.Snapshot().Where(j => j.IsOpen)) Say("      still working: " + job.Kind + " " + job.Title + " " + job.Detail);
             catalog.Jobs.ClearFinished();
 
-            // 5. Making a GIF, first: the WebP it makes goes into the album of picture 3.
+            // 5. Making a GIF, first. The WebP it makes is kept for the README only: in the album it stood beside its own video,
+            // the same dog twice.
             if (gif != null) {
                 var moving = MovingHere.Open(null, catalog, new MovingStart { Path = gif.Path, PositionMs = GifFrom });
                 Harness.Place(moving.Shell!, Wide, High);
@@ -563,8 +641,15 @@ public static class StorePictures {
                 await Settle(moving, 800);
                 // The card beside the preview ('지금은 미리보기예요') has nothing that closes it: it is left out of the picture.
                 moving.LayoutForChecks.LeftCard.IsVisible = false;
+                // The column opens on the brightness and colors (the README shows them with the player): here it is folded, so
+                // what the GIF itself is made with shows (speed, play style, file type, size limit).
+                moving.AdjustForChecks.SetOpen(false);
+                // The camera follows the dog, so where the GIF starts again the grass behind jumps back: [끝과 처음 잇기] melts the
+                // last 0.4 s into the first.
+                moving.ChangeForChecks(o => o with { Blend = 0.4 });
                 await NoHalfRows(moving.SideForChecks, moving.Shell!);
                 await Settle(moving, 500);
+                Shown(Path.Combine(tag, "5 gif"), [gif.Path]);
                 await Take(moving.Shell!, Path.Combine(tag, "5 gif"));
                 if (moving.SideForChecks.Content is Control column) column.Clip = null;
                 moving.ChangeForChecks(o => o with { Side = GifSide, SideOriginal = false });
@@ -573,99 +658,80 @@ public static class StorePictures {
                 if (!await Until(() => moving.LastMadeForChecks != null, 180000) || moving.LastMadeForChecks is not { Length: > 0 } made || !File.Exists(made))
                     Fail("the WebP was not made");
                 else {
-                    string copy = Path.Combine(media, (korean ? "허스키 움짤" : "Husky loop") + Path.GetExtension(made));
-                    File.Copy(made, copy, true);
-                    File.Copy(made, Path.Combine(OutFolder, tag, "5 gif " + GifKey + Path.GetExtension(made)), true);
-                    Say($"      made: {Path.GetFileName(made)} {new FileInfo(made).Length / 1024} KB, {moving.EffectiveForChecks.Side} on the long side; in the album as {Path.GetFileName(copy)}");
+                    File.Copy(made, Path.Combine(OutFolder, tag, "5 gif " + gif.Key + Path.GetExtension(made)), true);
+                    Say($"      made: {Path.GetFileName(made)} {new FileInfo(made).Length / 1024} KB, {moving.EffectiveForChecks.Side} on the long side; kept for the README, not in the album");
+                    File.Delete(made);
+                    string? madeIn = Path.GetDirectoryName(made);
+                    if (madeIn != null && !PathText.Same(madeIn, Path.GetDirectoryName(gif.Path)) && Directory.Exists(madeIn) && !Directory.EnumerateFileSystemEntries(madeIn).Any()) Directory.Delete(madeIn);
                 }
                 moving.Close();
                 await Task.Delay(400);
                 await Until(() => catalog.Jobs.Summary().Open == 0, 60000);
             }
-            // The album's folder read again (the WebP came after it was read), then the thumbnails of the WebP and of the photos.
-            catalog.Open(media, WorkRank.OnScreen, fresh: true);
-            await Task.Delay(500);
-            await Until(() => catalog.Jobs.Summary().Open == 0, 60000);
-            var lastOnes = Directory.EnumerateFiles(media, "*.webp").Concat(PhotoKeys.Select(k => Names.TryGetValue(k, out var n) ? (korean ? n.Ko : n.En) : k)
-                .SelectMany(name => Directory.EnumerateFiles(media, name + ".*"))).ToList();
-            foreach (string file in lastOnes) {
-                bool photo = FileKinds.Of(file) == MediaKind.Photo;
-                await Cover(catalog, file, photo ? null : 0, e => e.FrameFill(photo ? 2 : 1));
+            // The GIF's folder read again (the WebP came after it was read), then the WebP's thumbnail.
+            if (gif != null) {
+                string folder = Path.GetDirectoryName(gif.Path)!;
+                catalog.Open(folder, WorkRank.OnScreen, fresh: true);
+                await Task.Delay(500);
+                await Until(() => catalog.Jobs.Summary().Open == 0, 60000);
+                foreach (string file in Directory.EnumerateFiles(folder, "*.webp")) await Cover(catalog, file, 0, e => e.FrameFill(1));
+                await Until(() => catalog.Jobs.Summary().Open == 0, 120000);
             }
-            await Until(() => catalog.Jobs.Summary().Open == 0, 120000);
 
-            // 1. Brightness, of both videos.
+            // 1. Brightness.
             for (int i = 0; i < Bright.Length; i++) {
-                if (Video(Bright[i].Key) is not { } video) { Say("      not there: " + Bright[i].Key); continue; }
+                if (Find(Bright[i].Key) is not { } video) { Say("      not there: " + Bright[i].Key); continue; }
                 await BrightnessPicture(catalog, video, Bright[i].SceneMs, Path.Combine(tag, i == 0 ? "1 brightness" : "1 brightness " + video.Key));
             }
 
             // 2. The player.
-            if (player != null) {
-                // (The one it shows has others before and after it.)
-                var others = videos.Where(v => v != player).ToList();
-                var items = others.Take(1).Append(player).Concat(others.Skip(1).Take(3)).Select(v => new ViewerItem(v.Path, Path.GetFileName(v.Path), MediaKind.Video, new FileInfo(v.Path).Length)).ToList();
-                var viewer = ViewerWindows.Open(catalog, items, items.FindIndex(i => i.Path == player.Path), null)!;
-                Harness.Place(viewer, Wide, High);
-                await Until(() => viewer.Status is { Showing: true } s && s.PositionMs > Math.Min(4200, player.LengthMs * 0.7));
-                viewer.Engine!.Command("play");
-                await Task.Delay(400);
-                viewer.Engine!.Mouse(new HostMouseEvent(HostMouse.Move, 900, (int)(High * viewer.RenderScaling - 90), 0, false));
-                await Settle(viewer, 700);
-                viewer.Engine!.Mouse(new HostMouseEvent(HostMouse.Move, 902, (int)(High * viewer.RenderScaling - 92), 0, false));
-                await Settle(viewer, 400);
-                await Take(viewer, Path.Combine(tag, "2 player"));
-                var ended = viewer.Engine!.Ended;
-                viewer.Close();
-                await Task.WhenAny(ended, Task.Delay(4000));
-            }
+            if (player != null) await PlayerPicture(catalog, player, videos, Path.Combine(tag, "2 player"));
 
-            // 3. The album, and the moving one for the site.
-            async Task<FolderWindow> Album(CorePlace place, int tile) {
-                var window = new FolderWindow(catalog, place);
-                Harness.Place(window, Wide, High);
-                window.Tiles.TileSize = tile;
-                window.Show();
-                await Settle(window, 400);
-                await Until(() => window.Tiles.IsSettled);
-                await Settle(window, 400);
-                return window;
-            }
-            // (The size a new album has, 120: the person sees it first, and the pictures are bigger.)
-            var album = await Album(CorePlace.Everything, GridRules.DefaultTile);
+            // 7. A part of a video marked.
+            if (Find(EditKey) is { } edit) await EditPicture(catalog, edit, Path.Combine(tag, "7 edit"));
+
+            // 3. The album, and the moving one for the README.
+            // (Smaller cells than at first, 88: more of the album's topics on the page. Nothing is made meanwhile, so the moving
+            // tile plays as it does on an idle PC.)
+            await Until(() => catalog.Jobs.Summary().Open == 0, 600000);
+            var album = await Album(catalog, CorePlace.Everything, AlbumTile);
             await Take(album, Path.Combine(tag, "3 album"));
-            await Hover(album, gif, tag);
+            await Hover(catalog, album, Find(HoverKey) ?? gif, tag);
             album.Close();
 
-            if (player != null) {
-                // 4. Making a thumbnail, three cells wide: '내 바둑판에서는 이렇게 보여요' shows it filling the three, not one cell beside two
-                // empty frames.
-                var make = ViewerWindows.MakeCover(catalog, new CoverRequest { Path = player.Path, SceneMs = Math.Min(3000, player.LengthMs * 0.7) }, null, null)!;
-                Harness.Place(make, Wide, High);
-                await Until(() => make.Status.Cover != null && make.PaneForChecks.IsOn);
-                make.Engine!.FrameFill(3);
-                await Settle(make, 1500);
-                await NoHalfRows(make.PaneForChecks.SideForChecks, make);
-                await Settle(make, 400);
-                await Take(make, Path.Combine(tag, "4 thumbnail"));
-                make.PaneForChecks.Off();
-                make.Engine!.EndCover(false);
-                await Task.Delay(300);
-                var ended = make.Engine!.Ended;
-                make.Close();
-                await Task.WhenAny(ended, Task.Delay(4000));
-            }
+            // 4. Making a thumbnail, three cells wide: '내 바둑판에서는 이렇게 보여요' shows it filling the three, not one cell beside two
+            // empty frames. The file already has thumbnails of its own: they are in the strip.
+            if (player != null) await ThumbnailPicture(catalog, player, Path.Combine(tag, "4 thumbnail"));
 
-            // 6. Taking a drive out, from another folder than the album's.
-            var eject = await Album(Directory.Exists(trips) ? CorePlace.Folder(trips) : CorePlace.Everything, GridRules.DefaultTile);
+            // 6. Taking a drive out, from a topic's folder.
+            var eject = await Album(catalog, Directory.Exists(Topic(EjectTopic)) ? CorePlace.Folder(Topic(EjectTopic)) : CorePlace.Everything, GridRules.DefaultTile);
             eject.EjectButtonForChecks.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             await Until(() => eject.EjectListForChecks is { } l && l.RowsForChecks.Count == 2);
             await Settle(eject, 500);
             await Take(eject, Path.Combine(tag, "6 eject"));
             eject.Close();
 
+            // 11. Tags.
+            if (Directory.Exists(Topic(TagTopic))) await TagsPicture(catalog, Topic(TagTopic), korean, Path.Combine(tag, "11 tags"));
+            // 15. Two folders seen together.
+            if (Directory.Exists(Topic(Together.First)) && Directory.Exists(Topic(Together.Second)))
+                await TogetherPicture(catalog, Topic(Together.First), Topic(Together.Second), Path.Combine(tag, "15 together"));
+            // 9. Similar photos. 10. Faces.
+            if (Directory.Exists(Topic(ShootTopic))) {
+                await SimilarPicture(catalog, Topic(ShootTopic), Path.Combine(tag, "9 similar"));
+                await FacesPicture(catalog, Topic(ShootTopic), Path.Combine(tag, "10 faces"));
+            }
+            // 12. The queue.
+            await QueuePicture(catalog, QueueKeys.Select(Find).OfType<Media>().ToList(), Path.Combine(data, korean ? "외장하드 백업" : "Drive backup"), Path.Combine(tag, "12 queue"));
+            // 13. The formulas. 14. AI.
+            await OptionsPicture("math.color", null, Path.Combine(tag, "13 formulas"));
+            await OptionsPicture("ai.media", null, Path.Combine(tag, "14 ai"));
+
         } catch (Exception problem) { Fail(problem.ToString()); }
         finally {
+            OptionsWindow.OpenForChecks?.Close();
+            QueueWindow.CloseIfOpen();
+            FaceWindow.OpenForChecks?.Close();
             foreach (var left in ViewerWindows.Open_.ToList()) { left.PaneForChecks.Off(); left.Engine?.EndCover(false); await Task.Delay(200); left.Close(); }
             foreach (var left in FolderWindows.Open_.ToList()) left.Close();
             ViewerWindow.StartMutedForChecks = ViewerWindow.TreatAsActive = false;
@@ -675,6 +741,7 @@ public static class StorePictures {
             AppState.UseForChecks(SettingsSnapshot.Empty);
             MadeUp.Remove(data);
             await Task.Run(() => { try { if (!wasThere) Directory.Delete(media, true); else foreach (string inside in Directory.EnumerateFileSystemEntries(media).ToList()) { if (Directory.Exists(inside)) Directory.Delete(inside, true); else File.Delete(inside); } } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { Fail("left behind: " + media + " " + problem.Message); } });
+            LetterAsLocal(onLetter, false);
         }
     }
 }

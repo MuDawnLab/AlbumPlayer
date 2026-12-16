@@ -6,12 +6,14 @@
 param([switch]$SkipPublish, [Parameter(ValueFromRemainingArguments = $true)] [string[]]$Names)
 $ErrorActionPreference = "Stop"
 . (Join-Path (Split-Path -Parent $MyInvocation.MyCommand.Path) "dotnet-env.ps1")
+$albumGate = Enter-AlbumBuild
+try {
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $target = Join-Path $ganjikRoot "out\checks-aot"
 if (-not $SkipPublish) {
     if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Recurse -Force }
     $clock = [Diagnostics.Stopwatch]::StartNew()
-    $log = & $dotnet publish (Join-Path $ganjikRoot "tests\checks\AlbumPlayer.Checks.csproj") -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=aot" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary 2>&1
+    $log = & $dotnet publish (Join-Path $ganjikRoot "tests\checks\AlbumPlayer.Checks.csproj") -c Release -r win-x64 --self-contained "-p:AlbumPlayerPublish=aot" -o $target --nologo -v:q -consoleLoggerParameters:NoSummary @serialBuild 2>&1
     if ($LASTEXITCODE -ne 0) {
         $log | Select-String -Pattern "error" | ForEach-Object { $_.Line.Substring(0, [Math]::Min(340, $_.Line.Length)) } | Sort-Object -Unique | Select-Object -First 30
         Write-Host "publish FAILED"
@@ -34,3 +36,4 @@ Remove-Item -LiteralPath $out, ($out + ".err") -ErrorAction SilentlyContinue
 if (-not $ended) { Write-Host "FAIL  the checks did not end within fifteen minutes and were stopped"; Write-Host "exit 1"; exit 1 }
 Write-Host ("exit " + $p.ExitCode)
 exit $p.ExitCode
+} finally { Exit-AlbumBuild $albumGate }

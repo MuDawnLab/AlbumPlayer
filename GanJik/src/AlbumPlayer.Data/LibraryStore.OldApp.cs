@@ -84,6 +84,31 @@ public sealed partial class LibraryStore {
         return found;
     }
 
+    // Imported originals can be renamed, and the imported thumbnail or tag can be removed here.
+    // Keep the source identities, including tombstones, without scheduling another import or reopening old paths.
+    static void RestoreImportHistory(SqliteConnection conn, SqliteConnection from, Dictionary<long, long> volumes,
+        Dictionary<long, long> items, Dictionary<long, long> covers) {
+        var seen = conn.Rows(OldColumns, ReadOld).Select(c => (c.Folder, c.Revision, c.MadeTicks)).ToHashSet();
+        foreach (var row in from.Rows(OldColumns + " ORDER BY id", ReadOld)) {
+            if (!seen.Add((row.Folder, row.Revision, row.MadeTicks))) continue;
+            long item = items.GetValueOrDefault(row.ItemId);
+            long cover = covers.GetValueOrDefault(row.CoverId);
+            if (row.ItemId != 0 && item == 0 || row.CoverId != 0 && cover == 0) continue;
+            conn.Exec("INSERT INTO old_cover(folder,revision,made_ticks,item_id,cover_id,tied,brought_utc) VALUES($f,$r,$t,NULLIF($i,0),NULLIF($c,0),1,$u)",
+                ("$f", row.Folder), ("$r", row.Revision), ("$t", row.MadeTicks), ("$i", item), ("$c", cover), ("$u", Clock.NowUtc()));
+        }
+        foreach (var (id, name, source) in from.Rows("SELECT item_id,tag,source FROM old_tag", r => (r.GetInt64(0), r.GetString(1), r.GetString(2))))
+            if (items.TryGetValue(id, out long item))
+                conn.Exec("INSERT OR IGNORE INTO old_tag(item_id,tag,source) VALUES($i,$t,$s)", ("$i", item), ("$t", name), ("$s", source));
+        foreach (var row in from.Rows("SELECT source,volume_id,path,brought_utc FROM old_folder",
+                r => (Source: r.GetString(0), Volume: r.NullLong(1), Path: r.GetString(2), Time: r.GetInt64(3)))) {
+            long volume = volumes.GetValueOrDefault(row.Volume ?? 0);
+            if (row.Volume != null && volume == 0) continue;
+            conn.Exec("INSERT OR IGNORE INTO old_folder(source,volume_id,path,brought_utc) VALUES($s,NULLIF($v,0),$p,$u)",
+                ("$s", row.Source), ("$v", volume), ("$p", row.Path), ("$u", row.Time));
+        }
+    }
+
     /// <summary>Just whether it ran before and how it ended, and the folders the old app had in its list (asked at every start:
     /// nothing else is read for somebody who never brought anything over).</summary>
     public Task<(string State, string Waiting, int Covers, List<(StoredPath Place, long Utc)> Folders)> LoadOldAppState() => db.Read(conn => {

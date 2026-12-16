@@ -42,7 +42,10 @@ public sealed partial class TransferEngine {
         // are read again afterwards.
         var atOnce = open.Where(row => row.Job.Kind is JobKind.Rename or JobKind.Recycle or JobKind.Restore).ToList();
         if (atOnce.Count > 0) {
-            foreach (var row in atOnce) SettleAtOnce(new QueuedFile(row.Job, row.Last), table);
+            foreach (var group in atOnce.GroupBy(r => r.Job.BatchId)) {
+                if (group.First().Job.Options == GroupMarker) RecoverGroup(group.ToList(), table);
+                else foreach (var row in group) SettleAtOnce(new QueuedFile(row.Job, row.Last), table);
+            }
             open = Wait(library.LoadUnfinishedJobs());
         }
         foreach (var group in open.GroupBy(row => row.Job.BatchId).OrderBy(g => g.Min(row => row.Job.QueueRank)).ThenBy(g => g.Key)) {
@@ -68,8 +71,12 @@ public sealed partial class TransferEngine {
             // The half-copied file of a paused copy goes on later from the same byte.
             var half = sending.FirstOrDefault(f => !f.Ended && IsPartial(f.Last));
             if (half != null && table.FullPath(half.Job.Target) is { } folder) {
-                batch.Partial = new PartialCopy(Path.Combine(folder, half.Last.TempName), half.Last.BytesDone, half.Last.CopySize,
-                    half.Last.CopyModifiedFt, half.Last.CopyVolumeSerial, half.Last.CopyFileId);
+                string path = Path.Combine(folder, half.Last.TempName);
+                batch.Partial = StepNote.TryGetSource(half.Last.Note, out var size, out var time, out var serial, out var id)
+                    ? new PartialCopy(path, half.Last.BytesDone, size, time, serial, id) {
+                        Written = new FileStamp(half.Last.CopySize, half.Last.CopyModifiedFt, 0, half.Last.CopyVolumeSerial, half.Last.CopyFileId, 0, 1),
+                    }
+                    : new PartialCopy(path, half.Last.BytesDone, half.Last.CopySize, half.Last.CopyModifiedFt, half.Last.CopyVolumeSerial, half.Last.CopyFileId);
                 Interlocked.Exchange(ref batch.FileDone, half.Last.BytesDone);
             }
             if (sending.All(f => f.Ended)) {
@@ -98,7 +105,7 @@ public sealed partial class TransferEngine {
                 var there = FileIdentity.Of(path);
                 // Another file has its name: the one that was sent did go. (Told by the number, where numbers last.)
                 bool another = there is { } found && file.Job.SourceFileId != 0 && options.TrustIds(path) && found.VolumeSerial == file.Job.SourceSerial
-                    && found.FileId != file.Job.SourceFileId && (found.Size != file.Job.SourceSize || found.ModifiedFt != file.Job.SourceModifiedFt);
+                    && found.FileId != file.Job.SourceFileId;
                 if (!another && (there != null || File.Exists(path))) { Fail(null, file, FileTexts.NotDeletedAfterRestart.Now); return; }
                 // Not seen is not gone: the drive may have come loose since the look above, or be another one by
                 // now. Only of a file that is certainly not in its folder, on the drive it was on, is it written down
@@ -227,10 +234,11 @@ public sealed partial class TransferEngine {
             // its temporary name, so whatever is at the new place is not it. It goes back to its own name.
             if (last.TempName.Length > 0) {
                 string landing = Path.Combine(folder, last.TempName);
-                if (FileIdentity.Of(landing) is { } l && !l.IsFolder && l.Size == last.CopySize && (last.CopyFileId == 0 || l.FileId == last.CopyFileId)) {
+                if (FileIdentity.Of(landing) is { } l && !l.IsFolder && l.Size == last.CopySize && l.ModifiedFt == last.CopyModifiedFt &&
+                        (last.CopyFileId == 0 || l.FileId == last.CopyFileId && l.VolumeSerial == last.CopyVolumeSerial)) {
                     if (source == null) {
                         try {
-                            File.Move(landing, from);
+                            FileIdentity.RenameChecked(landing, from, l);
                             File.SetAttributes(from, File.GetAttributes(from) & ~FileAttributes.Hidden);
                         } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
                         if (FileIdentity.Of(from) != null) return Settled.Fresh;
@@ -244,7 +252,7 @@ public sealed partial class TransferEngine {
                     to = Path.Combine(folder, spare);
                     place = job.Target.Child(spare);
                     replace = false;
-                    File.Move(landing, to);
+                    FileIdentity.RenameChecked(landing, to, l);
                     try { File.SetAttributes(to, File.GetAttributes(to) & ~FileAttributes.Hidden); } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
                     dest = FileIdentity.Of(to);
                     landed = dest != null;
@@ -259,7 +267,7 @@ public sealed partial class TransferEngine {
                 var results = Wait(library.FixRecords([new RecordsFix {
                     JobId = job.Id, Do = RecordsFix.What.Follow, From = job.Source, To = place, Facts = FactsOf(dest!.Value, to), Replaced = replace,
                     NewState = JobState.Done, Step = new JobStepRecord { JobId = job.Id, Step = JobStep.RecordsFixed, PlacedName = last.PlacedName, Note = last.Note },
-                }]));
+                }], table, rename: job.Kind == JobKind.Rename));
                 if (results[0].Busy) { Fail(batch, file, FileTexts.OldRecordsLeft.Now, JobState.NeedsPerson); return Settled.Stuck; }
                 file.Last = last with { Step = JobStep.RecordsFixed };
                 Tell(results);
@@ -279,14 +287,22 @@ public sealed partial class TransferEngine {
         if (copyIsThere == false) {
             // Not put in place (or something else is there now). The whole copy may still sit under its hidden name.
             string landing = last.TempName.Length > 0 ? Path.Combine(folder, last.TempName) : "";
-            bool wholeCopy = landing.Length > 0 && FileIdentity.Of(landing) is { IsFolder: false } half && half.Size == last.CopySize &&
+            var candidate = landing.Length == 0 ? null : FileIdentity.Of(landing);
+            bool wholeCopy = candidate is { IsFolder: false } half && half.Size == last.CopySize && half.ModifiedFt == last.CopyModifiedFt &&
                 (last.CopyFileId == 0 || (half.FileId == last.CopyFileId && half.VolumeSerial == last.CopyVolumeSerial));
+            if (candidate != null && !wholeCopy) {
+                Fail(batch, file, FileTexts.CantTellCopy.Now, JobState.NeedsPerson);
+                return Settled.Stuck;
+            }
             // A drive that came loose since the first look answers like a file that is gone.
             if (source == null && wholeCopy && DriveMissing(from)) return Settled.Wait;
             if (!wholeCopy || source is { } there && StillTheOriginal(there, from, landing, job, last)) {
                 // The original is there: the half-way copy goes, and the file is sent again from the start when the
                 // batch goes on. The original was never touched.
-                if (landing.Length > 0) FileCopier.DeleteTemp(landing);
+                if (candidate is { } verified && DeleteCopy(landing, verified) != Gone.Deleted) {
+                    Fail(batch, file, FileTexts.CantTellCopy.Now, JobState.NeedsPerson);
+                    return Settled.Stuck;
+                }
                 if (source == null) { Fail(batch, file, FileTexts.NotThere.Now); return Settled.Stuck; }
                 return Settled.Fresh;
             }
@@ -300,10 +316,10 @@ public sealed partial class TransferEngine {
             to = Path.Combine(folder, name);
             place = job.Target.Child(name);
             replace = false;
-            File.Move(landing, to);
+            FileIdentity.RenameChecked(landing, to, candidate!.Value);
             try { File.SetAttributes(to, File.GetAttributes(to) & ~FileAttributes.Hidden); } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
             dest = FileIdentity.Of(to);
-            copyIsThere = dest != null;
+            copyIsThere = dest is { } found && found.Matches(candidate.Value) ? true : null;
         }
         if (copyIsThere == null) {
             // The original stays, and the person is told to look.
@@ -324,7 +340,7 @@ public sealed partial class TransferEngine {
                 JobId = job.Id, Step = JobStep.RecordsFixed, PlacedName = last.PlacedName, Note = last.Note,
                 CopyVolumeSerial = last.CopyVolumeSerial, CopyFileId = last.CopyFileId, CopySize = last.CopySize, CopyModifiedFt = last.CopyModifiedFt,
             },
-        }]));
+        }], table));
         if (fixedNow[0].Busy) { Fail(batch, file, FileTexts.OldRecordsLeft.Now, JobState.NeedsPerson); return Settled.Stuck; }
         file.Last = last with { Step = JobStep.RecordsFixed };
         Tell(fixedNow);
@@ -458,6 +474,8 @@ public sealed partial class TransferEngine {
                 var entry = undo[i];
                 undo[i] = entry with {
                     Pairs = Pairs(entry.Pairs), Roots = Pairs(entry.Roots), Empties = Pairs(entry.Empties),
+                    Expected = entry.Expected.ToDictionary(p => Text(p.Key), p => p.Value, StringComparer.OrdinalIgnoreCase),
+                    Bin = entry.Bin.Select(f => f with { Path = Text(f.Path) }).ToList(),
                     Created = new HashSet<string>(entry.Created.Select(Text), StringComparer.OrdinalIgnoreCase),
                 };
             }
@@ -469,96 +487,13 @@ public sealed partial class TransferEngine {
         if (OriginalRules.NameProblem(newName) is { } problem) throw new IOException(problem.Now);
         string from = PathText.TrimEnd(options.RealPath(folder));
         string parent = PathText.Parent(from) ?? throw new IOException(FileTexts.WholeDrive.Now);
+        var stamp = FileIdentity.Of(from) ?? throw new IOException(FileTexts.FolderNotFound.Now);
         string to = MoveWholeFolder(null, from, PathText.Join(parent, newName));
-        if (to != from) PushUndo(new UndoEntry([(from, to)], Rename: true));
+        if (to != from) PushUndo(new UndoEntry([(from, to)], Rename: true) {
+            Folder = true, Expected = new Dictionary<string, FileStamp> { [from] = stamp },
+        });
         return to;
     });
-
-    // ----- renaming a file (F2) -----
-
-    /// <summary>
-    /// Renames an original where it is; its covers and tags stay with it. Written to the journal like a move
-    /// inside the drive: if the program stops between the rename and the records, the next start brings them in line.
-    /// Returns the new path.
-    /// </summary>
-    public Task<string> RenameFile(string path, string newName) => AtOnce(() => RenameNow(options.RealPath(path), newName, undoable: true));
-
-    string RenameNow(string path, string newName, bool undoable) {
-        if (OriginalRules.NameProblem(newName) is { } problem) throw new IOException(problem.Now);
-        string folder = PathText.Parent(path) ?? throw new IOException(FileTexts.NotThere.Now);
-        string oldName = PathText.NameOf(path), to = PathText.Join(folder, newName);
-        if (oldName == newName) return path;
-        if (FileIdentity.Of(path) is not { } stamp || stamp.IsFolder) throw new FileNotFoundException(FileTexts.OriginalMissing.Now, path);
-        bool caseOnly = string.Equals(oldName, newName, StringComparison.OrdinalIgnoreCase);
-        if (!caseOnly && (File.Exists(to) || Directory.Exists(to))) throw new IOException(FileTexts.AlreadyNamed.Format(newName));
-        if (guard.Holds(path)) throw new IOException(FileTexts.CoverBeingMade.Now);
-        var source = Wait(host.StoreFor(path)) ?? throw new IOException(FileTexts.DriveNotConnected.Now);
-        var place = source.Parent.Child(newName);
-        if (!caseOnly && Wait(library.KeeperAt(place)) != null) throw new IOException(FileTexts.OldRecordsLeft.Now);
-        bool trusted = options.TrustIds(path);
-        var job = Wait(library.AddJobs([new JobRecord {
-            Kind = JobKind.Rename, State = JobState.Running, Source = source, Target = source.Parent, TotalBytes = stamp.Size,
-            SourceSize = stamp.Size, SourceModifiedFt = stamp.ModifiedFt, SourceFileId = trusted ? stamp.FileId : 0, SourceSerial = trusted ? stamp.VolumeSerial : 0,
-        }]))[0];
-        var file = new QueuedFile(job, new JobStepRecord { JobId = job.Id, Seq = 1, Step = JobStep.Queued });
-        string temp = caseOnly ? FileCopier.LandingName(oldName) : "";
-        string note = StepNote.Build(inPlace: true, replace: false);
-        Step(file, new JobStepRecord {
-            JobId = job.Id, Step = JobStep.Placing, PlacedName = newName, TempName = temp, Note = note,
-            CopyVolumeSerial = trusted ? stamp.VolumeSerial : 0, CopyFileId = trusted ? stamp.FileId : 0, CopySize = stamp.Size, CopyModifiedFt = stamp.ModifiedFt,
-        }, durable: true);
-        Checkpoint("placing", job.Id);
-        try {
-            if (caseOnly) {
-                // Windows takes "a.jpg" → "A.JPG" for the same name: it goes by way of another one.
-                string aside = PathText.Join(folder, temp);
-                File.Move(path, aside);
-                try { File.Move(aside, to); } catch (Exception) { try { File.Move(aside, path); } catch (Exception quiet) { ErrorLog.Quiet(quiet); } throw; }
-            } else File.Move(path, to);
-        } catch (Exception problem2) when (problem2 is IOException or UnauthorizedAccessException) {
-            // Ended as "not done" only when the file is under its old name. Left under its temporary name (it could
-            // not be put back either), the journal keeps saying so, and the next start gives it its name back.
-            if (File.Exists(path)) Fail(null, file, problem2.Message);
-            throw;
-        }
-        Checkpoint("placed", job.Id);
-        var results = Wait(library.FixRecords([new RecordsFix {
-            JobId = job.Id, Do = RecordsFix.What.Follow, From = source, To = place, Facts = FactsOf(stamp, to), NewState = JobState.Done,
-            Step = new JobStepRecord { JobId = job.Id, Step = JobStep.RecordsFixed, PlacedName = newName, Note = note },
-        }]));
-        if (results[0].Busy) {
-            try { File.Move(to, path); } catch (Exception quiet) { ErrorLog.Quiet(quiet); }
-            if (File.Exists(path)) Fail(null, file, FileTexts.OldRecordsLeft.Now);
-            throw new IOException(FileTexts.OldRecordsLeft.Now);
-        }
-        Checkpoint("fixed", job.Id);
-        // The same file waiting in the queue under its old name is sent under its new one.
-        var waiting = new List<QueuedFile>();
-        lock (gate) {
-            foreach (var batch in batches)
-                foreach (var queued in batch.Files) {
-                    if (queued.Ended || queued.LastStep != JobStep.Queued || !queued.Job.Source.Equals(source)) continue;
-                    queued.Job = queued.Job with { Source = place };
-                    waiting.Add(queued);
-                }
-        }
-        foreach (var queued in waiting) {
-            try { Wait(library.SetJobSource(queued.JobId, place, queued.Job.Options)); }
-            catch (RecordsClosedException) { throw; }
-            catch (Exception quiet) { ErrorLog.Quiet(quiet); }
-        }
-        lock (undo) {
-            for (int i = 0; i < undo.Count; i++) {
-                var entry = undo[i];
-                if (!entry.Pairs.Any(p => PathText.Same(p.To, path))) continue;
-                undo[i] = entry with { Pairs = entry.Pairs.Select(p => PathText.Same(p.To, path) ? (p.From, to) : p).ToList() };
-            }
-        }
-        Tell(results);
-        TellFiles([folder]);
-        if (undoable) PushUndo(new UndoEntry([(path, to)], Rename: true));
-        return to;
-    }
 
     // ----- sending originals to the Recycle Bin -----
 
@@ -570,18 +505,19 @@ public sealed partial class TransferEngine {
     /// </summary>
     /// <param name="expected">The size and time each file had when it was looked at (by the path asked for): a file
     /// that is not that any more stays. Null: the size and time read now.</param>
-    public Task<RecycleReport> Recycle(IReadOnlyList<string> paths, IReadOnlyDictionary<string, (long Size, long ModifiedFt)>? expected = null) => AtOnce(() => {
+    public Task<RecycleReport> Recycle(IReadOnlyList<string> paths, IReadOnlyDictionary<string, FileFacts>? expected = null, bool undoable = false) => AtOnce(() => {
+        var restored = new List<BinFile>();
         var recycled = new List<string>();
         var failed = new List<string>();
         int held = 0;
         var jobs = new List<JobRecord>();
-        var live = new List<string>();
+        var live = new List<(string Path, FileStamp Stamp)>();
         foreach (string asked in paths) {
             string path = options.RealPath(asked);
             string name = PathText.NameOf(path);
             if (guard.Holds(path)) { held++; continue; }
             if (FileIdentity.Of(path) is not { } stamp || stamp.IsFolder) { failed.Add(name + " — " + FileTexts.NotThere.Now); continue; }
-            if (expected != null && expected.TryGetValue(asked, out var was) && (was.Size != stamp.Size || was.ModifiedFt != stamp.ModifiedFt)) { failed.Add(name + " — " + FileTexts.NotThere.Now); continue; }
+            if (expected != null && (!expected.TryGetValue(asked, out var was) || !stamp.Matches(was))) { failed.Add(name + " — " + FileTexts.DifferentFile.Now); continue; }
             var source = Wait(host.StoreFor(path));
             if (source == null) { failed.Add(name + " — " + FileTexts.DriveNotConnected.Now); continue; }
             bool trusted = options.TrustIds(path);
@@ -589,21 +525,23 @@ public sealed partial class TransferEngine {
                 Kind = JobKind.Recycle, State = JobState.Running, Source = source.Value, TotalBytes = stamp.Size, SourceSize = stamp.Size, SourceModifiedFt = stamp.ModifiedFt,
                 SourceFileId = trusted ? stamp.FileId : 0, SourceSerial = trusted ? stamp.VolumeSerial : 0,
             });
-            live.Add(path);
+            live.Add((path, stamp));
         }
         if (jobs.Count == 0) return new RecycleReport(recycled, held, failed);
         var added = Wait(library.AddJobs(jobs));
         var all = new List<RecordsFixed>();
         for (int i = 0; i < added.Count; i++) {
             var file = new QueuedFile(added[i], new JobStepRecord { JobId = added[i].Id, Seq = 1, Step = JobStep.Queued });
-            string path = live[i];
+            var (path, seen) = live[i];
             FileFacts facts;
             try {
                 // Looked at once more right before it goes: still the file the person chose.
-                if (FileIdentity.Of(path) is not { IsFolder: false } now || now.Size != file.Job.SourceSize || now.ModifiedFt != file.Job.SourceModifiedFt)
-                    throw new IOException(FileTexts.NotThere.Now);
+                Checkpoint("recycling", file.Job.Id);
+                if (FileIdentity.Of(path) is not { } now || !now.Matches(seen))
+                    throw new IOException(FileTexts.DifferentFile.Now);
                 facts = FactsOf(now, path);
-                host.Recycle(path);
+                string bin = host.RecycleChecked(path, now);
+                if (undoable && bin.Length != 0) restored.Add(new(path, bin, now.Size, now.ModifiedFt) { Expected = now });
             }
             catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or System.Runtime.InteropServices.COMException) {
                 Fail(null, file, problem.Message);
@@ -619,13 +557,46 @@ public sealed partial class TransferEngine {
         }
         Tell(all);
         TellFiles(recycled.Select(PathText.Parent));
+        if (restored.Count > 0) PushUndo(new UndoEntry([], false) { Bin = restored });
         return new RecycleReport(recycled, held, failed);
     });
 
     // ----- undo (Ctrl+Z) -----
 
     /// <summary>What one undo puts back: files a batch moved (old path, new path), or one rename.</summary>
+    public sealed record BinFile(string Path, string Bin, long Size, long Modified) {
+        public required FileStamp Expected { get; init; }
+    }
+    public Task RestoreOriginals(UndoEntry entry) => AtOnce(() => {
+        var left = new List<BinFile>();
+        var failures = new List<string>();
+        foreach (var f in entry.Bin) {
+            try {
+                if (FileIdentity.Of(f.Bin) is not { IsFolder: false } stamp || stamp.Size != f.Size || stamp.ModifiedFt != f.Modified ||
+                        !stamp.Matches(f.Expected))
+                    throw new IOException(FileTexts.BinChanged.Now);
+                if (Path.Exists(f.Path)) throw new IOException(FileTexts.BinBlocked.Now);
+                FileIdentity.RenameChecked(f.Bin, f.Path, stamp);
+            } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) {
+                failures.Add(PathText.NameOf(f.Path) + " — " + ex.Message);
+                left.Add(f);
+                continue;
+            }
+            try { host.RestoredFromBin(f.Path, f.Bin); } catch (Exception ex) { ErrorLog.Quiet(ex); }
+        }
+        TellFiles(entry.Bin.Select(f => PathText.Parent(f.Path)));
+        if (left.Count != 0) {
+            var error = new IOException(string.Join(Environment.NewLine, failures));
+            error.Data["rest"] = PushRest(entry with { Bin = left }, left.Count == entry.Bin.Count);
+            throw error;
+        }
+        return true;
+    });
+
     public sealed record UndoEntry(IReadOnlyList<(string From, string To)> Pairs, bool Rename) {
+        internal bool Folder { get; init; }
+        internal IReadOnlyDictionary<string, FileStamp> Expected { get; init; } = new Dictionary<string, FileStamp>();
+        public IReadOnlyList<BinFile> Bin { get; init; } = [];
         /// <summary>The folders the move sent file by file (old place, new place), the ones that were empty, and
         /// the folders it made at the new place: putting the move back tidies these too.</summary>
         public IReadOnlyList<(string From, string To)> Roots { get; init; } = [];
@@ -728,23 +699,10 @@ public sealed partial class TransferEngine {
         var entry = TakeUndo(out bool held);
         if (held) return new EnqueueResult(null, [FileTexts.CoverBeingMade.Now]) { Rest = UndoRest.Again };
         if (entry == null) return null;
+        if (entry.Bin.Count != 0) { await RestoreOriginals(entry).ConfigureAwait(false); return new EnqueueResult(null, []); }
         if (!entry.Rename) return await Enqueue(UndoRequest(entry, title)).ConfigureAwait(false);
         await UndoRename(entry).ConfigureAwait(false);
         return new EnqueueResult(null, []);
-    }
-
-    /// <summary>Gives a renamed file or folder its old name back (an entry taken with <see cref="TakeUndo"/>).</summary>
-    public async Task UndoRename(UndoEntry entry) {
-        var (from, to) = entry.Pairs[0];
-        string back = PathText.NameOf(from);
-        try {
-            if (Directory.Exists(to)) await AtOnce(() => MoveWholeFolder(null, to, from)).ConfigureAwait(false);
-            else await AtOnce(() => RenameNow(to, back, undoable: false)).ConfigureAwait(false);
-        } catch (Exception problem) {
-            // (Not done this time: it stays on the list. Where, goes along with what went wrong.)
-            problem.Data["rest"] = await Task.Run(() => NotThereAnyMore(to) ? UndoRest.None : PushRest(entry, nothingDone: true)).ConfigureAwait(false);
-            throw;
-        }
     }
 
     /// <summary>An entry that was taken but could not be used after all (the window closed) goes back on the list.</summary>

@@ -238,27 +238,29 @@ public sealed class VideoAiEditWindow : AppWindow {
         var rightScrollContent = new StackPanel { Spacing = 10, Margin = new Thickness(8, 8, 12, 10) };
 
         // 1. Range card
-        rangeWholeBtn = Chip(VideoAiTexts.RangeWhole.Now, () => { useRange = false; SyncUi(); });
-        rangePartBtn = Chip(VideoAiTexts.RangePart.Now, () => { useRange = true; SyncUi(); });
+        rangeWholeBtn = Chip(VideoAiTexts.RangeWhole.Now, () => { ExitPreviewCompare(); useRange = false; SyncUi(); });
+        rangePartBtn = Chip(VideoAiTexts.RangePart.Now, () => { ExitPreviewCompare(); useRange = true; SyncUi(); });
 
         double initStart = useRange ? Math.Clamp(initialStartMs!.Value / 1000.0, 0, durationSec) : 0;
-        double initEnd = useRange ? Math.Clamp(initialEndMs!.Value / 1000.0, initStart + 0.1, durationSec) : Math.Min(durationSec, 10.0);
+        double initEnd = useRange ? Math.Clamp(initialEndMs!.Value / 1000.0, initStart, durationSec) : Math.Min(durationSec, 10.0);
 
         startSecBox = NumBox(initStart);
         endSecBox = NumBox(initEnd);
-        startSecBox.TextChanged += (_, _) => { if (!syncingControls) UpdateRangeAndApiUi(); };
-        endSecBox.TextChanged += (_, _) => { if (!syncingControls) UpdateRangeAndApiUi(); };
+        startSecBox.TextChanged += (_, _) => { if (!syncingControls) { ExitPreviewCompare(); UpdateRangeAndApiUi(); } };
+        endSecBox.TextChanged += (_, _) => { if (!syncingControls) { ExitPreviewCompare(); UpdateRangeAndApiUi(); } };
 
         var setStartBtn = SmallBtn(VideoAiTexts.SetStartHere.Now, () => {
             syncingControls = true;
-            startSecBox.Text = currentSec.ToString("0.0", CultureInfo.InvariantCulture);
+            startSecBox.Text = currentSec.ToString("0.0#####", CultureInfo.InvariantCulture);
             syncingControls = false;
+            ExitPreviewCompare();
             UpdateRangeAndApiUi();
         });
         var setEndBtn = SmallBtn(VideoAiTexts.SetEndHere.Now, () => {
             syncingControls = true;
-            endSecBox.Text = currentSec.ToString("0.0", CultureInfo.InvariantCulture);
+            endSecBox.Text = currentSec.ToString("0.0#####", CultureInfo.InvariantCulture);
             syncingControls = false;
+            ExitPreviewCompare();
             UpdateRangeAndApiUi();
         });
 
@@ -616,6 +618,12 @@ public sealed class VideoAiEditWindow : AppWindow {
             return;
         }
 
+        var (from, until, valid) = ReadEffectiveRange();
+        if (!valid) { ShowError(VideoAiTexts.InvalidRange.Now); return; }
+        if (currentSec < from || currentSec >= until) {
+            ShowError(L.P("선택한 구간 안으로 재생 막대를 옮겨 주세요.", "Move the playhead inside the selected range."));
+            return;
+        }
         errorText.IsVisible = false;
         isPreviewing = true;
         previewFrameBtn.IsEnabled = false;
@@ -636,7 +644,7 @@ public sealed class VideoAiEditWindow : AppWindow {
 
         try {
             byte[]? pngBytes = await Task.Run(() => {
-                using var sk = VideoEraser.PreviewSingleFrame(ffmpeg, ffprobe, sourcePath, tSec, boxList, method, winRadius, featherPx, paths, ct);
+                using var sk = VideoEraser.PreviewSingleFrame(ffmpeg, ffprobe, sourcePath, tSec, boxList, method, winRadius, featherPx, paths, ct, from, until);
                 if (sk == null || ct.IsCancellationRequested) return null;
                 using var img = SKImage.FromBitmap(sk);
                 using var data = img.Encode(SKEncodedImageFormat.Png, 92);
@@ -667,6 +675,12 @@ public sealed class VideoAiEditWindow : AppWindow {
         }
     }
 
+    internal void Resume(VideoPlan plan) {
+        selectedMethod = plan.EraseMethod!.Value;
+        useRange = plan.StartSec != null || plan.EndSec != null;
+        canvas.Restore(plan.Boxes ?? []);
+        SyncUi();
+    }
     void SyncUi() {
         rangeWholeBtn.Classes.Set("chosen", !useRange);
         rangePartBtn.Classes.Set("chosen", useRange);
@@ -704,17 +718,13 @@ public sealed class VideoAiEditWindow : AppWindow {
 
     (double Start, double End, bool Valid) ReadEffectiveRange() {
         if (!useRange) return (0, durationSec, true);
-        double s = ParseDouble(startSecBox.Text, 0);
-        double e = ParseDouble(endSecBox.Text, durationSec);
-        s = Math.Clamp(s, 0, durationSec);
-        e = Math.Clamp(e, 0, durationSec);
-        return (s, e, e > s + 0.05);
+        return CutRules.VideoRangeSeconds(durationSec, ParseDouble(startSecBox.Text, double.NaN), ParseDouble(endSecBox.Text, double.NaN));
     }
 
     void UpdateRangeAndApiUi() {
         if (apiConfirmCard != null) apiConfirmCard.IsVisible = false;
         var (s, e, valid) = ReadEffectiveRange();
-        double clipSec = valid ? Math.Max(0.1, e - s) : 0;
+        double clipSec = valid ? e - s : 0;
         rangeSummaryText.Text = valid
             ? VideoAiTexts.RangeSummary.Format(TimeText.Length(clipSec * 1000))
             : VideoAiTexts.InvalidRange.Now;
@@ -813,9 +823,9 @@ public sealed class VideoAiEditWindow : AppWindow {
 
         // External API: show what will be sent, where, and the estimated cost, and wait for a second click.
         if (apiCfg != null && !apiConfirmed) {
-            var (sizeStr, costStr, provName) = ApiEstimate(apiCfg, Math.Max(0.1, e - s), ready: true);
+            var (sizeStr, costStr, provName) = ApiEstimate(apiCfg, (e - s), ready: true);
             apiConfirmCostText!.Text = PhotoAiTexts.ConfirmCost.Format(costStr);
-            apiConfirmTransferText!.Text = VideoAiTexts.ConfirmTransfer.Format(TimeText.Length(Math.Max(0.1, e - s) * 1000), sizeStr, provName);
+            apiConfirmTransferText!.Text = VideoAiTexts.ConfirmTransfer.Format(TimeText.Length((e - s) * 1000), sizeStr, provName);
             errorText.IsVisible = false;
             apiConfirmCard!.IsVisible = true;
             return;
@@ -865,7 +875,7 @@ public sealed class VideoAiEditWindow : AppWindow {
         MinHeight = 26,
         Padding = new Thickness(6, 2),
         VerticalAlignment = VerticalAlignment.Center,
-        Text = initial.ToString("0.0", CultureInfo.InvariantCulture),
+        Text = initial.ToString("0.0#####", CultureInfo.InvariantCulture),
     };
 
     static Button Chip(string text, Action onClick) {
@@ -925,6 +935,12 @@ sealed class VideoBoxCanvas : Control {
     static readonly IPen DividerPen = new Pen(Brushes.White, 2.0);
     static readonly IPen DividerShadowPen = new Pen(new SolidColorBrush(Color.FromArgb(140, 0, 0, 0)), 4.0);
 
+    internal void Restore(VideoEraseBox[] saved) {
+        boxes.Clear();
+        boxes.AddRange(saved);
+        BoxesChanged?.Invoke();
+        InvalidateVisual();
+    }
     public IReadOnlyList<VideoEraseBox> Boxes => boxes;
     public int SelectedIndex => selectedIndex;
     public bool InCompareMode => previewErased != null;

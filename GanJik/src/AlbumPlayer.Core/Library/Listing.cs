@@ -47,6 +47,7 @@ public sealed class FolderListing {
     public IReadOnlyList<SubfolderEntry> Folders { get; init; } = NoFolders;
     /// <summary>Subtitle files of this folder, so a video's subtitle is found without asking the disk again.</summary>
     public IReadOnlyList<string> Subtitles { get; init; } = [];
+    public IReadOnlyDictionary<string, long>? SubtitleCreated { get; init; }
     /// <summary>True when Windows was told to tell A.jpg and a.jpg apart in this folder.</summary>
     public bool CaseSensitive { get; init; }
     /// <summary>True while this is what was remembered and the disk has not been compared yet.</summary>
@@ -60,9 +61,41 @@ public sealed class FolderListing {
     /// <summary>
     /// The subtitle file that goes with a video, or null. One of the video's own name first ("clip.mp4" → "clip.smi" before
     /// "clip.srt": the kinds in the order of <see cref="FileKinds.SubtitleExtensions"/>). Else one with a word between
-    /// ("clip.ko.srt"): a Korean one before any other, then by kind, then by name (the old app's SubtitleFile.FindFor).
+    /// ("clip.ko.srt"): a Korean one before any other, then by kind, then by name (the old app's SubtitleFile.FindFor). Last, one the
+    /// program named for its language ("clip (kor).srt").
     /// </summary>
-    public string? SubtitleFor(string videoName) => PickSubtitle(videoName, Subtitles, NameComparison);
+    public string? SubtitleFor(string videoName) => PickSubtitle(videoName, MatchingSubtitles(videoName), NameComparison);
+
+    Dictionary<string, List<string>>? byVideo;
+
+    /// <summary>Assign a sidecar to the longest matching video stem. A.2.en.srt belongs to A.2.mp4 when A.mp4 is also present.</summary>
+    public IReadOnlyList<string> MatchingSubtitles(string videoName) {
+        if (Subtitles.Count == 0) return Subtitles;
+        if (Files.Count == 0) return Subtitles.Where(name => PickSubtitle(videoName, [name], NameComparison) != null).ToList();
+        var index = LazyInitializer.EnsureInitialized(ref byVideo, IndexSubtitles);
+        return index.GetValueOrDefault(System.IO.Path.GetFileNameWithoutExtension(videoName)) ?? [];
+    }
+
+    Dictionary<string, List<string>> IndexSubtitles() {
+        var comparer = CaseSensitive ? StringComparer.Ordinal : StringComparer.OrdinalIgnoreCase;
+        var videos = Files.Where(f => f.Kind == MediaKind.Video).Select(f => System.IO.Path.GetFileNameWithoutExtension(f.Name)).ToHashSet(comparer);
+        var index = new Dictionary<string, List<string>>(comparer);
+        foreach (var subtitle in Subtitles) {
+            string stem = System.IO.Path.GetFileNameWithoutExtension(subtitle);
+            while (stem.Length > 0) {
+                if (videos.Contains(stem)) {
+                    if (!index.TryGetValue(stem, out var group)) index.Add(stem, group = []);
+                    group.Add(subtitle);
+                    break;
+                }
+                int at = stem.LastIndexOf(" (", StringComparison.Ordinal);
+                if (at < 0 || MadeTag(stem.AsSpan(at)) < 0) at = stem.LastIndexOf('.');
+                if (at <= 0) break;
+                stem = stem[..at];
+            }
+        }
+        return index;
+    }
 
     /// <summary>
     /// Of these subtitle files' names in a video's folder, the one that goes with it, by the rule of <see cref="SubtitleFor"/>:
@@ -92,14 +125,31 @@ public sealed class FolderListing {
                 if (same == null || Kind(subtitle) < Kind(same)) same = subtitle;
                 continue;
             }
-            if (name.Length <= stem.Length || name[stem.Length] != '.' || !name.StartsWith(stem, comparison)) continue;
+            if (name.Length <= stem.Length || !name.StartsWith(stem, comparison)) continue;
+            // "clip (kor).srt", "clip (jap 2).srt": the names the program gives beside a file of the person's. Not "clip (2).srt", which
+            // may well be another video's.
+            int made = MadeTag(name.AsSpan(stem.Length));
+            if (made < 0 && name[stem.Length] != '.') continue;
             string tag = System.IO.Path.GetExtension(name).TrimStart('.');
-            int priority = Array.Exists(KoreanTags, k => string.Equals(k, tag, StringComparison.OrdinalIgnoreCase)) ? 0
+            int priority = made >= 0 ? 3 + made : Array.Exists(KoreanTags, k => string.Equals(k, tag, StringComparison.OrdinalIgnoreCase)) ? 0
                 : IsAiTag(tag) ? 1 : 2;
             var rank = (priority, Kind(subtitle));
             if (loose == null || rank.CompareTo(looseRank) < 0 || rank == looseRank && string.Compare(subtitle, loose, StringComparison.OrdinalIgnoreCase) < 0) { loose = subtitle; looseRank = rank; }
         }
         return same ?? loose;
+    }
+
+    // " (kor)", " (jap 2)" → the language's place among those the program names (Korean first), -1 for anything else.
+    static int MadeTag(ReadOnlySpan<char> rest) {
+        if (rest.Length < 6 || !rest.StartsWith(" (") || rest[^1] != ')') return -1;
+        var inside = rest[2..^1];
+        int space = inside.IndexOf(' ');
+        if (space >= 0) {
+            foreach (char c in inside[(space + 1)..]) if (!char.IsAsciiDigit(c)) return -1;
+            inside = inside[..space];
+        }
+        for (int i = 0; i < SpokenLanguage.Tags.Count; i++) if (inside.Equals(SpokenLanguage.Tags[i], StringComparison.OrdinalIgnoreCase)) return i;
+        return -1;
     }
 
     /// <summary>
@@ -114,8 +164,14 @@ public sealed class FolderListing {
         string videoName = PathText.NameOf(videoPath), stem = System.IO.Path.GetFileNameWithoutExtension(videoName);
         if (stem.Length == 0) return null;
         try {
-            var names = System.IO.Directory.EnumerateFiles(folder, stem + ".*").Select(System.IO.Path.GetFileName).OfType<string>().ToList();
-            return PickSubtitle(videoName, names, StringComparison.OrdinalIgnoreCase) is { } name ? PathText.Join(folder, name) : null;
+            var names = System.IO.Directory.EnumerateFiles(folder, stem + ".*").Concat(System.IO.Directory.EnumerateFiles(folder, stem + " (*).srt")).Select(System.IO.Path.GetFileName).OfType<string>().ToList();
+            if (!names.Any(n => FileKinds.Of(n) == MediaKind.Subtitle)) return null;
+            var listing = new FolderListing {
+                Path = folder,
+                Files = names.Where(FileKinds.IsVideo).Select(n => new FileEntry { Name = n, Kind = MediaKind.Video }).ToArray(),
+                Subtitles = names.Where(n => FileKinds.Of(n) == MediaKind.Subtitle).ToArray(),
+            };
+            return listing.SubtitleFor(videoName) is { } name ? PathText.Join(folder, name) : null;
         } catch (Exception problem) when (problem is System.IO.IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException) {
             return null;
         }

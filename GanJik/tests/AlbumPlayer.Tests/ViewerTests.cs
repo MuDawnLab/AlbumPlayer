@@ -605,7 +605,7 @@ public class OsdTests {
         var renderer = new OsdRenderer();
         var layout = renderer.Layout(Video() with { Motion = false, HasSound = false, AreaAvailable = true });
         var video = renderer.Layout(Video());
-        foreach (var hit in new[] { OsdHit.Play, OsdHit.Seek, OsdHit.Mute, OsdHit.Volume, OsdHit.Previous, OsdHit.Next, OsdHit.Album, OsdHit.CoverWindow, OsdHit.SetCover, OsdHit.Controls, OsdHit.Close }) {
+        foreach (var hit in new[] { OsdHit.Play, OsdHit.Seek, OsdHit.Mute, OsdHit.Volume, OsdHit.Previous, OsdHit.Next, OsdHit.Album, OsdHit.CoverWindow, OsdHit.SetCover, OsdHit.Controls, OsdHit.Close, OsdHit.CropEdges }) {
             Assert.False(layout.Of(hit).IsEmpty);
             Assert.Equal(video.Of(hit), layout.Of(hit));
         }
@@ -1188,25 +1188,88 @@ public class ShadersAndColorTests {
 /// <summary>The controls window's list: everything a key does can also be done with the mouse alone.</summary>
 public class ControlsListTests {
     [Fact]
-    public void Every_command_has_a_button() {
-        var rows = ControlsList.Rows(SettingsSnapshot.Empty.With(AppSettings.SkipCount, AppSettings.SkipCount.Max));
-        // (The part's one key has no button of its own: start, end and clear wear it in turn.)
-        var buttons = rows.SelectMany(r => r.Buttons).SelectMany(b => b.Wears is { } worn ? new[] { b.Command, worn } : [b.Command]).ToHashSet();
-        foreach (var command in Commands.Viewer) Assert.Contains(command.Id, buttons);
+    public void Menu_hides_skips_and_movement_until_selected() {
+        var initial = ControlsList.Rows(SettingsSnapshot.Empty).SelectMany(row => row.Buttons);
+        Assert.Null(SettingsSnapshot.Empty.ViewerKeys().CommandFor(KeyCode.V, KeyMods.Ctrl));
+        Assert.Single(initial, b => b.Command == "slides");
+        Assert.Single(initial, b => b.Command == "mirror");
+        Assert.DoesNotContain(initial, b => b.Command is "aiWork" or "aiLagDiagnose");
+        Assert.Single(initial, b => b.Command == "thumbnailBox");
+        Assert.DoesNotContain(initial, b => b.Command is "back" or "panLeft" or "saveGif" or "contrastDown");
+        var requested = ControlsList.Rows(SettingsSnapshot.Empty.WithStored("menuRows", "move,skip")).SelectMany(row => row.Buttons);
+        Assert.Contains(requested, b => b.Command == "back");
+        Assert.Contains(requested, b => b.Command == "panLeft");
+        Assert.Equal("openAudioSync", Assert.Single(requested, b => b.Command == "openAudioSync").Command);
     }
 
     [Fact]
-    public void Make_a_GIF_and_the_part_buttons_are_the_first_row_and_the_recycle_bin_the_second_alone() {
+    public void Menu_quick_actions_and_selection() {
         var rows = ControlsList.Rows(SettingsSnapshot.Empty);
-        // Beside [Make a GIF], the part thrown away and the part kept as a new file; for a photo the row is there, pale.
-        Assert.Equal(new[] { "movingWindow", "removePart", "cutPart" }, rows[0].Buttons.Select(b => b.Command).ToArray());
-        Assert.Null(rows[0].Shown);
-        Assert.All(rows[0].Buttons, b => Assert.False(b.Enabled!(ViewerStatus.Empty)));
-        Assert.True(rows[0].Buttons[0].Enabled!(ViewerStatus.Empty with { Motion = true }));
-        Assert.Single(rows.SelectMany(r => r.Buttons), b => b.Command == "movingWindow");
-        Assert.Equal("recycle", Assert.Single(rows[1].Buttons).Command);
-        Assert.Null(rows[1].Shown);
-        Assert.Single(rows.SelectMany(r => r.Buttons), b => b.Command == "recycle");
+        Assert.Equal(["play", "coverWindow", "movingWindow", "saveJpg", "recycle"], rows[0].Buttons.Select(b => b.Command));
+        // Folded: [구간 분석], [선명한 장면], AI editing and [TV에 띄우기] are in the [더 보기] row near the end.
+        Assert.DoesNotContain(rows.Single(r => r.Name == ViewerTexts.RowPart).Buttons, b => b.Command == "findGaps");
+        Assert.Equal(["findGaps", "sharpFrame", "photoUpscale", "photoErase", "mirror"], rows.Single(r => r.Section == "more").Buttons.Select(b => b.Command));
+        foreach (string command in new[] { "recycle", "saveJpg", "movingWindow", "coverWindow" })
+            Assert.Single(rows.SelectMany(r => r.Buttons), b => b.Command == command);
+        var partOnly = ControlsList.Rows(SettingsSnapshot.Empty.WithStored("menuRows", "create"));
+        Assert.Single(partOnly.SelectMany(r => r.Buttons), b => b.Command == "movingWindow");
+    }
+
+    [Fact]
+    public void The_right_click_menu_holds_every_button_in_one_column_with_seven_submenus() {
+        foreach (var settings in new[] { SettingsSnapshot.Empty, SettingsSnapshot.Empty.WithStored("menuRows", "move,skip"), SettingsSnapshot.Empty.WithStored("menuRows", "create,part") }) {
+            var menu = ControlsList.Menu(settings);
+            var rows = ControlsList.Rows(settings).SelectMany(r => r.Buttons).Select(b => b.Command).ToHashSet();
+            var lines = ControlsList.MenuCommands(menu).ToList();
+            Assert.Empty(rows.Except(lines));
+            Assert.Empty(lines.Except(rows));
+            Assert.Equal(lines.Count, lines.Distinct().Count());
+        }
+        var plain = ControlsList.Menu(SettingsSnapshot.Empty);
+        var top = plain.Where(n => n.Kind != MenuNodeKind.Divider).ToList();
+        Assert.Equal("play", top[0].Button!.Command);
+        Assert.Equal(["coverWindow", "movingWindow", "saveJpg", "sourceScene"], top.Skip(1).Take(4).Select(n => n.Button!.Command));
+        Assert.Equal([ControlsList.MenuPlay, ControlsList.MenuSubtitles, ControlsList.MenuSound, ControlsList.MenuPicture, ControlsList.MenuCreate, ControlsList.MenuFile, ControlsList.MoreRow],
+            top.Where(n => n.Kind == MenuNodeKind.Sub).Select(n => n.Name!));
+        Assert.Equal(["recycle", "close"], top.TakeLast(2).Select(n => n.Button!.Command));
+        // No divider at either end of a list, or two in a row.
+        void Tidy(IReadOnlyList<MenuNode> nodes) {
+            Assert.NotEqual(MenuNodeKind.Divider, nodes[0].Kind);
+            Assert.NotEqual(MenuNodeKind.Divider, nodes[^1].Kind);
+            for (int i = 1; i < nodes.Count; i++) Assert.False(nodes[i].Kind == MenuNodeKind.Divider && nodes[i - 1].Kind == MenuNodeKind.Divider);
+            foreach (var sub in nodes.Where(n => n.Kind == MenuNodeKind.Sub)) Tidy(sub.Under);
+        }
+        Tidy(plain);
+        // [비율·숫자] is inside [가장자리 자르기 ›], and [더 보기 ›] holds the folded buttons and the help.
+        MenuNode Sub(IEnumerable<MenuNode> nodes, LocalText name) => nodes.First(n => n.Kind == MenuNodeKind.Sub && n.Name == name);
+        Assert.Contains("areaPanel", ControlsList.MenuCommands(Sub(Sub(plain, ControlsList.MenuCreate).Under, ViewerTexts.RowArea).Under));
+        Assert.Equal(["findGaps", "sharpFrame", "photoUpscale", "photoErase", "mirror", "lagFix", "reportProblem"], ControlsList.MenuCommands(Sub(plain, ControlsList.MoreRow).Under));
+    }
+
+    [Fact]
+    public void Each_number_of_the_menu_can_be_typed_in_its_submenu() {
+        var plain = ControlsList.Menu(SettingsSnapshot.Empty);
+        IEnumerable<MenuNode> All(IEnumerable<MenuNode> nodes) => nodes.SelectMany(n => All(n.Under).Prepend(n));
+        var numbers = All(plain).Where(n => n.Kind == MenuNodeKind.Number).Select(n => n.Number!.Id).ToList();
+        Assert.Equal(["speed", "subSize", "subDelay", "volume", "voice", "audio", "brightness", "turn", "zoom"], numbers);
+        var status = ViewerStatus.Empty with { Speed = 1.25, Volume = 80, AudioDelay = -0.2, Turn = 350, Zoom = 2 };
+        Assert.Equal("1.25×", ControlsList.Numbers["speed"].Text(status));
+        Assert.Equal("80%", ControlsList.Numbers["volume"].Text(status));
+        Assert.Equal("-10°", ControlsList.Numbers["turn"].Text(status));
+        // Lines that are on or off say it with ✓, not in their words.
+        var on = ViewerStatus.Empty with { Motion = true, HasSound = true, SubtitlesVisible = true, OnTop = true };
+        var checks = All(plain).Where(n => n.Checked != null).ToDictionary(n => n.Button!.Command, n => n.Checked!(on));
+        Assert.True(checks["mute"] && checks["subtitlesShow"] && checks["onTop"]);
+        Assert.False(checks["fullScreen"]);
+    }
+
+    [Fact]
+    public void Black_borders_detect_all_four_edges_and_leave_dark_frames_alone() {
+        var frame = new RawFrame(12, 10, 48, new byte[480], 0);
+        Assert.True(ViewerEngine.BlackBorders(frame).IsEmpty);
+        for (int y = 1; y < 8; y++)
+            for (int x = 3; x < 11; x++) frame.Data[y * 48 + 4 * x] = 255;
+        Assert.Equal(new RectD(3d/12, 1d/10, 8d/12, 7d/10), ViewerEngine.BlackBorders(frame));
     }
 
     [Fact]
@@ -1222,13 +1285,14 @@ public class ControlsListTests {
     }
 
     [Fact]
-    public void A_video_and_a_photo_get_the_same_rows_and_what_a_photo_has_no_use_for_is_pale() {
+    public void A_photo_hides_motion_rows() {
         var rows = ControlsList.Rows(SettingsSnapshot.Empty);
         var video = ViewerStatus.Empty with { Motion = true, HasSound = true };
         var photo = ViewerStatus.Empty;
         HashSet<string> Shown(ViewerStatus status) => rows.Where(r => r.Shown?.Invoke(status) ?? true).SelectMany(r => r.Buttons).Select(b => b.Command).ToHashSet();
         HashSet<string> On(ViewerStatus status) => rows.Where(r => r.Shown?.Invoke(status) ?? true).SelectMany(r => r.Buttons).Where(b => b.Enabled?.Invoke(status) ?? true).Select(b => b.Command).ToHashSet();
-        Assert.Equal(Shown(video).Order(), Shown(photo).Order());
+        Assert.Contains("mute", Shown(video));
+        Assert.DoesNotContain("partStart", Shown(photo));
         Assert.Contains("play", On(video));
         foreach (string id in new[] { "play", "sceneForward", "mute", "faster", "partStart" }) Assert.DoesNotContain(id, On(photo));
         foreach (string id in new[] { "saveJpg", "makeCover", "coverWindow", "turnRight", "brighter" }) Assert.Contains(id, On(photo));
@@ -1239,7 +1303,7 @@ public class ControlsListTests {
 
     [Fact]
     public void The_skip_buttons_say_the_seconds_set_in_the_options() {
-        var rows = ControlsList.Rows(SettingsSnapshot.Empty.With(AppSettings.SkipSeconds, 12));
+        var rows = ControlsList.Rows(SettingsSnapshot.Empty.WithStored("menuRows", "skip").With(AppSettings.SkipSeconds, 12));
         var labels = rows.SelectMany(r => r.Buttons).Where(b => b.Command is "back" or "forward").Select(b => b.Label(ViewerStatus.Empty)).ToList();
         Assert.Equal(2, labels.Count);
         Assert.All(labels, label => Assert.Contains("12", label));

@@ -43,7 +43,7 @@ public sealed partial class Catalog {
         if (await StoreFor(path).ConfigureAwait(false) is not { } place) return false;
         if (model.ItemAt(place, caseExact) is not { } there) return true;
         bool sameNumber = made.FileId != 0 && there.FileId == made.FileId && there.CreatedFt == made.CreatedFt;
-        if (sameNumber || there.Size == made.Size && there.ModifiedFt == made.ModifiedFt) return true;
+        if (sameNumber || (made.FileId == 0 || there.FileId == 0) && LooksSame(there, made)) return true;
         bool bare = model.AllCoversOf(there.Id).Count == 0 && model.Tags.Of(there.Id).Count == 0 && model.Made.Of(there.Id).Count == 0;
         var row = model.Made.ByItem(there.Id);
         // (Where numbers don't last: its folder was read while it was being written, and it was tied to its original by its name.

@@ -67,10 +67,10 @@ public static class VideoUpscaler {
 
         int scale = req.Scale >= 4 ? 4 : 2;
         double totalDurSec = facts.DurationMs / 1000.0;
-        double startSec = req.StartSec is { } s ? Math.Clamp(s, 0, Math.Max(0, totalDurSec - 0.05)) : 0;
-        double endSec = req.EndSec is { } e ? Math.Clamp(e, startSec + 0.05, totalDurSec) : totalDurSec;
+        var (startSec, endSec, validRange) = CutRules.VideoRangeSeconds(totalDurSec, req.StartSec, req.EndSec);
+        if (!validRange) return VideoUpscaleOutcome.Fail(VideoAiTexts.InvalidRange.Now);
         bool hasRange = req.StartSec.HasValue || req.EndSec.HasValue;
-        double clipDurSec = Math.Max(0.05, endSec - startSec);
+        double clipDurSec = endSec - startSec;
         double fps = Ffmpeg.PicturesASecond(ffprobe, req.SourcePath, stop);
         if (!double.IsFinite(fps) || fps <= 0.1 || fps > 240) fps = 30.0;
 
@@ -137,7 +137,7 @@ public static class VideoUpscaler {
 
         try {
             string trimArgs = hasRange
-                ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+                ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
                 : "";
 
             string decArgs = $"-v error -nostdin {trimArgs}-i {Ffmpeg.Quote(req.SourcePath)}"
@@ -463,7 +463,7 @@ public static class VideoUpscaler {
             int inW = Math.Max(2, uprightW / 2 * 2);
             int inH = Math.Max(2, uprightH / 2 * 2);
             string trimArgs = hasRange
-                ? $"-ss {startSec.ToString("0.###", Inv)} -t {clipDurSec.ToString("0.###", Inv)} "
+                ? $"-ss {startSec.ToString("0.######", Inv)} -t {clipDurSec.ToString("0.######", Inv)} "
                 : "";
             string vf = FilterText.Chain(FilterText.ForH264(inW, inH));
             string encArgs = H264.Arguments(usual, 82, inW, inH, fps);

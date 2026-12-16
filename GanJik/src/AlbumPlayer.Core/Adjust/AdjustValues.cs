@@ -260,7 +260,7 @@ public static class Light {
     /// The light and the dark parts, on one value 0.1 after the brightness curve, so they work on what the brightness
     /// made: first the dark parts, f + a·f·(1−f)², then the light parts, f + c·f²·(1−f). The first bends most at a third
     /// of the way up, the second at two thirds; both leave black at black and white at white. a and c are worked out by
-    /// <see cref="ShadowAmount"/> and <see cref="HighlightAmount"/>: −1.2 and −2.1, where each curve still only goes up
+    /// <see cref="ShadowAmount"/> and <see cref="HighlightAmount"/>: −1..3 and −3..1, where each curve still only goes up
     /// (its slope is 1 + a(1−f)(1−3f) and 1 + c·f(2−3f), never below 0 there), so nothing goes past white or black and
     /// nothing turns back. Being one curve put on the greatest and the least of a dot like the brightness (<see
     /// cref="Keep"/>), a color keeps its direction: nothing turns yellow. With both 0 the value comes back as it was, to
@@ -281,7 +281,7 @@ public static class Light {
     public static double ShadowAmount(int shadows) {
         shadows = Clamp(shadows);
         var m = MathParams.Current;
-        return shadows > 0 ? shadows * (m.ShadowsPos / 100.0) : shadows * (m.ShadowsNeg / 100.0);
+        return Math.Clamp(shadows * ((shadows > 0 ? m.ShadowsPos : m.ShadowsNeg) / 100.0), -1, 3);
     }
 
     /// <summary>The light parts' −100..100 as the c of <see cref="Tones"/>: down to −2 for bringing back what is nearly white (−100 takes
@@ -289,7 +289,7 @@ public static class Light {
     public static double HighlightAmount(int highlights) {
         highlights = Clamp(highlights);
         var m = MathParams.Current;
-        return highlights < 0 ? highlights * (m.HighlightsNeg / 100.0) : highlights * (m.HighlightsPos / 100.0);
+        return Math.Clamp(highlights * ((highlights < 0 ? m.HighlightsNeg : m.HighlightsPos) / 100.0), -3, 1);
     }
 
     // 2^30 / w, rounded up: a dot needs no division.

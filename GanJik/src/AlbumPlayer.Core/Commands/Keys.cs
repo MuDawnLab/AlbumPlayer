@@ -97,8 +97,15 @@ public static class KeyNames {
     /// <summary>The key a command has now behind the words of a button: "(4)"; empty for none.</summary>
     public static string After(KeyMap keys, string command) => Behind(Of(keys, command));
 
-    /// <summary>The key a command has now behind the words of a tip: " (Space)"; empty for none.</summary>
-    public static string InTip(KeyMap keys, string command) => Of(keys, command) is { Length: > 0 } key ? " (" + key + ")" : "";
+    /// <summary>Both assigned keys, including a secondary key used on its own.</summary>
+    public static string Assigned(KeyMap keys, string command) {
+        if (Commands.Find(command) is not { } known) return "";
+        string first = Label(keys.ChordOf(known)), second = Label(keys.SecondOf(known));
+        return first.Length == 0 ? second : second.Length == 0 || second == first ? first : first + " / " + second;
+    }
+
+    /// <summary>The current bindings behind the words of a tip.</summary>
+    public static string InTip(KeyMap keys, string command) => Assigned(keys, command) is { Length: > 0 } key ? " (" + key + ")" : "";
 
     /// <summary>The keys of the commands of one line, one after another: "W E".</summary>
     public static string Pair(KeyMap keys, params string[] commands) => string.Join(' ', commands.Select(c => Of(keys, c)).Where(k => k.Length > 0));

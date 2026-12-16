@@ -22,34 +22,38 @@ public static partial class MovingFeelCheck {
 
     public static async Task RealFile() {
         Say("== the preview and the real file ==");
-        await Open(AppSettings.LanguageKorean);
+        await Open(AppSettings.LanguageKorean, s => s.With(AppSettings.ViewerTheme, AppSettings.ThemeLight));
         var w = await Window("wide.mp4", 3000);
         var hand = new Hand(w);
         var m = w.ModelForChecks;
         Point P(double x) => new(x, StripModel.TopRail + w.StripForChecks.PictureHeight / 2);
 
-        // E1, E2: the preview
-        Check(w.GuideForChecks.StartsWith("지금은 미리보기예요|") && w.GuideForChecks.Contains("0.05초 간격") && w.GuideForChecks.Contains("[만들기]"), "E4 the card: " + w.GuideForChecks);
-        Check(await Until(() => w.KeptForChecks.Draft >= 80, 8000), $"E2 the strip's scenes are read too ({w.KeptForChecks.Draft})");
+        bool Live() => w.LiveVideoForChecks && !w.GuideShownForChecks && w.StateForChecks.Preparing < 0;
+        bool Result() => !w.LiveVideoForChecks && w.StateForChecks is { Own: true, DraftOn: false, Preparing: < 0 };
+        // The viewer plays the chosen part directly. Only its scene strip needs thumbnails.
+        Check(await Until(Live, 8000) && w.ButtonsForChecks.See.IsEnabled && w.CompactForChecks == MovingPane.QueueHintNow(), "E4 the live video and its queue guidance: " + w.CompactForChecks);
+        Check(await Until(() => w.KeptForChecks.Strip > 0, 8000), $"E2 the strip's scenes are read too ({w.KeptForChecks.Strip})");
         await Settle(w, 100);
-        int kept = w.KeptForChecks.Draft;
+        double before = m.End;
         var watch = System.Diagnostics.Stopwatch.StartNew();
         await hand.Pull(w.StripForChecks, P(m.X(m.End)), P(m.X(m.End - 600)));
-        Check(await Until(() => w.StageForChecks.Frames is { } f && f.Times[^1] <= m.End + 1, 5000) && w.KeptForChecks.Draft == kept, $"E1 a shorter part: nothing is read again, it plays at once ({watch.ElapsedMilliseconds} ms, {w.KeptForChecks.Draft} scenes)");
-        var first = w.StageForChecks.Frames!;
+        Check(await Until(() => Live() && m.End < before && w.StateForChecks.At >= m.Start && w.StateForChecks.At <= m.End, 5000), $"E1 a shorter part plays directly: {Ends(m)}");
+        double shorter = m.End;
         await hand.Pull(w.StripForChecks, P(m.X(m.End)), P(m.X(m.End + 1200)));
-        Check(await Until(() => w.StageForChecks.Frames is { } f && !ReferenceEquals(f, first) && f.Times[^1] > m.End - 60, 5000) && w.KeptForChecks.Draft == kept, $"E1 a longer one inside the strip: the scenes that are there are enough ({w.KeptForChecks.Draft})");
+        Check(await Until(() => Live() && m.End > shorter && w.StateForChecks.At >= m.Start && w.StateForChecks.At <= m.End, 5000), $"E1 a longer part plays directly: {Ends(m)}");
         w.SetPartForChecks(2000, 4000);
-        Check(w.SummaryForChecks.StartsWith("2.0초 · 60장 · 약 "), "D26 " + w.SummaryForChecks);
+        var request = w.RequestForChecks;
+        int expected = request.Options.Pictures(request.Part.LengthMs / 1000);
+        Check(w.SummaryForChecks.StartsWith($"2.0초 · {expected}장 · 약 "), $"D26 {w.SummaryForChecks} ({Ends(m)})");
 
         // E5: see the result
-        await Until(() => w.StateForChecks.DraftOn, 8000);
+        Check(await Until(Live, 8000), "E5 the video stays live until the result is requested");
         await Press(hand, w.ButtonsForChecks.See);
         Check(w.StateForChecks.Preparing >= 0, "E5 [see the result]: it is being made");
         var told = new HashSet<string>();
         for (int i = 0; i < 1600 && w.StateForChecks.Preparing >= 0; i++) { told.Add(w.GuideForChecks.Split('|')[2]); await Task.Delay(25); }
-        Check(told.Any(t => t.StartsWith("뒤에서 실제 파일을 만들고 있어요 ·")), "E4 the card says how far it is: " + string.Join(" , ", told.Take(6)));
-        Check(await Until(() => w.StateForChecks is { DraftOn: false, Own: true }, 5000), "E5 the made file itself plays");
+        Check(told.Any(t => t.StartsWith("실제 파일 만드는 중 ·") && t.EndsWith('%')), "E4 how far it is: " + string.Join(" , ", told.Take(6)));
+        Check(await Until(Result, 5000), "E5 the made file itself plays");
         string file = w.PreparedFileForChecks ?? "";
         long bytes = await Task.Run(() => new FileInfo(file).Length);
         using (var codec = await Task.Run(() => SKCodec.Create(file))) {
@@ -63,51 +67,53 @@ public static partial class MovingFeelCheck {
         Check(w.StateForChecks.Held, "C7 Space pauses it too");
         await hand.Key(0x20);
         await Press(hand, w.LoopForChecks[1]);
-        Check(await Until(() => w.StateForChecks is { DraftOn: true, Own: false }, 5000) && w.GuideForChecks.StartsWith("지금은 미리보기예요"), "E4 a choice changed: the preview again");
+        Check(await Until(() => Live() && !w.StateForChecks.Own && w.OptionsForChecks.Play == MovingPlay.ThereAndBack, 5000), "E4 a choice changed: back to the video");
         await Press(hand, w.LoopForChecks[0]);
         await Press(hand, w.ButtonsForChecks.See);
-        Check(w.StateForChecks is { Own: true, Preparing: < 0 } && w.PreparedFileForChecks == file, "E8 changed back: the file that is there shows again, nothing is made");
+        Check(Result() && w.PreparedFileForChecks == file, "E8 changed back: the file that is there shows again, nothing is made");
 
         // the text: where the file has it already only a dashed box shows, and dragging it goes back to the preview
+        if (!w.StyleForChecks.IsOpen) await Press(hand, w.StyleForChecks.OpenerForChecks);
+        await Settle(w, 230);
         await Press(hand, w.TextForChecks);
         await hand.Type("글자");
         await hand.Key(0x1B);
-        await Until(() => w.StateForChecks.DraftOn && w.StageForChecks.Text.BoxForChecks.Width > 10, 5000);
+        Check(await Until(() => Live() && w.OptionsForChecks.Text == "글자", 5000), "D21 editing the text restores the video");
         await Press(hand, w.ButtonsForChecks.See);
-        Check(await Until(() => w.StateForChecks.Own, 60000), "D21 made with the text");
+        Check(await Until(() => Result() && w.StageForChecks.Text.BoxForChecks.Width > 10, 60000), "D21 made with the text");
         await Settle(w, 150);
         await Snap(w, "moving-file-real-text");
         var mark = w.StageForChecks.Text;
         await hand.Pull(mark, mark.BoxForChecks.Center, new Point(mark.Bounds.Width * 0.5, mark.Bounds.Height * 0.3));
-        Check(await Until(() => w.StateForChecks is { Own: false, DraftOn: true }, 5000) && Same(w.OptionsForChecks.TextY, 0.3, 0.03), "D21 dragged where the made file shows: " + w.OptionsForChecks.TextY);
+        Check(await Until(() => Live() && !w.StateForChecks.Own, 5000) && Same(w.OptionsForChecks.TextY, 0.3, 0.03), "D21 dragged where the made file shows: " + w.OptionsForChecks.TextY);
         await Press(hand, w.TextForChecks);
         w.TextForChecks.SelectAll();
         await hand.Key(0x2E, true);
         await hand.Key(0x1B);
         await Press(hand, w.ButtonsForChecks.See);
-        await Until(() => w.StateForChecks.Own, 60000);
+        Check(await Until(Result, 60000) && w.OptionsForChecks.Text.Length == 0, "D21 the next result has no text");
         file = w.PreparedFileForChecks!;
 
         // E6
         await Press(hand, w.ButtonsForChecks.Ways);
         Check(await Until(() => OptionsWindow.OpenForChecks != null, 4000), "E6 [preview settings] opens the options");
         await Settle(OptionsWindow.OpenForChecks!, 150);
-        Check(OptionsWindow.OpenForChecks!.ScrollerForChecks.Offset.Y > 500, "E6 at those settings");
+        Check(OptionsWindow.OpenForChecks!.ChapterForChecks == "gif.queue", "E6 the preview settings chapter: " + OptionsWindow.OpenForChecks.ChapterForChecks);
 
         // E7, E13: by itself
         AppState.Change(AppSettings.MovingReal, AppSettings.MovingAuto);
         OptionsWindow.OpenForChecks!.Close();
-        Check(await Until(() => w.StateForChecks.Own, 4000), "E13 E8 chosen there, the file that is there goes on showing");
+        Check(await Until(Result, 4000), "E13 E8 chosen there, the file that is there goes on showing");
         Check(w.GuideForChecks.Contains("실제 파일을 새로 만들어요"), "E4 " + w.GuideForChecks.Split('|')[3].Replace("\n", " "));
         AppState.Change(AppSettings.MovingDelay, 1000);
         watch.Restart();
         await hand.Pull(w.StripForChecks, P(m.X(m.End)), P(m.X(m.End - 400)));
-        Check(w.GuideForChecks.Contains("잠시 뒤 실제 파일을 만들기 시작해요."), "E4 the part changed: " + w.GuideForChecks.Split('|')[2]);
-        Check(await Until(() => w.StateForChecks.Preparing >= 0, 8000) && watch.ElapsedMilliseconds >= 900, $"E7 a second later it is made by itself ({watch.ElapsedMilliseconds} ms)");
+        Check(Live() && w.CompactForChecks == MovingTexts.RealSoon.Now, "E4 the part changed: " + w.CompactForChecks);
+        Check(await Until(() => w.StateForChecks.Preparing >= 0, 8000) && watch.ElapsedMilliseconds >= 900, $"E7 auto-making starts after the chosen delay ({watch.ElapsedMilliseconds} ms)");
         double end = m.End;
         await hand.Pull(w.StripForChecks, P(m.X(m.End)), P(m.X(m.End + 200)));
         Check(w.StateForChecks.Preparing < 0 && m.End != end, "E7 changed while it is made: thrown away");
-        Check(await Until(() => w.StateForChecks.Preparing >= 0, 8000) && await Until(() => w.StateForChecks.Own, 60000), "E7 and made again, then it shows");
+        Check(await Until(() => w.StateForChecks.Preparing >= 0, 8000) && await Until(Result, 60000), "E7 and made again, then it shows");
         string second = w.PreparedFileForChecks!;
         Check(second != file && await Until(() => !File.Exists(file), 3000) && File.Exists(second), "E14 the one before is gone");
         bool closed = false;
@@ -138,7 +144,7 @@ public static partial class MovingFeelCheck {
         // E4, E9 in a narrow window: one line
         w = await Window("wide.mp4", 3000, 640, 663);
         hand = new Hand(w);
-        Check(w.CompactForChecks == "지금은 미리보기예요" && w.ButtonsForChecks.See.IsEffectivelyVisible, "E4 a narrow window: " + w.CompactForChecks);
+        Check(await Until(Live, 8000) && w.CompactForChecks == MovingPane.QueueHintNow() && w.ButtonsForChecks.See.IsEffectivelyVisible, "E4 a narrow window: " + w.CompactForChecks);
         await Press(hand, w.ButtonsForChecks.See);
         told.Clear();
         for (int i = 0; i < 1600 && w.StateForChecks.Preparing >= 0; i++) { told.Add(w.CompactForChecks); await Task.Delay(25); }
@@ -161,7 +167,7 @@ public static partial class MovingFeelCheck {
         w = await Window("wide.mp4", 3000);
         AppState.Change(AppSettings.Language, AppSettings.LanguageEnglish);
         await Settle(w, 150);
-        Check(Clean(w.ButtonsForChecks.Make.Content) == "Make" && w.GuideForChecks.StartsWith("This is the preview for now") && Said(w.SpeedForChecks.Reset) == "Reset(Z)", "the words follow the language at once: " + w.GuideForChecks.Split('|')[0]);
+        Check(await Until(Live, 8000) && Clean(w.ButtonsForChecks.Make.Content) == "Make" && w.CompactForChecks == MovingTexts.QueueWhenClosed.Now && Said(w.SpeedForChecks.Reset) == "Reset(Z)", "the words follow the language at once: " + w.CompactForChecks);
         AppState.Change(AppSettings.Language, AppSettings.LanguageKorean);
         await Settle(w, 100);
         Check(Clean(w.ButtonsForChecks.Make.Content) == "만들기", "and back");
@@ -174,9 +180,9 @@ public static partial class MovingFeelCheck {
         AppState.Change(AppSettings.MovingStripHeight, 100);
         w = await Window("wide.mp4", 3000);
         Check(Same(w.ModelForChecks.Start, 2500) && Same(w.ModelForChecks.End, 3500) && Same(w.ModelForChecks.Span, 5000), "G8 G9 half a second on each side, five seconds of strip: " + Ends(w.ModelForChecks));
-        Check(w.GuideForChecks.Contains("0.2초 간격") && Same(w.StripForChecks.PictureHeight, 100), "G12 G13 a scene every 0.2 s, pictures 100 tall");
+        Check(await Until(Live, 8000) && Same(w.StripForChecks.PictureHeight, 100), "G12 G13 live video, strip pictures 100 tall");
         AppState.Change(AppSettings.MovingPreviewStep, 100);
-        Check(await Until(() => w.GuideForChecks.Contains("0.1초 간격"), 5000), "E13 changed while it is open: " + w.GuideForChecks.Split('|')[1]);
+        Check(await Until(() => Live() && AppState.Settings.Get(AppSettings.MovingPreviewStep) == 100 && !w.StateForChecks.DraftOn, 5000), "E13 changing the draft interval does not replace the live video");
         AppState.Change(AppSettings.MovingQuality, 60);
         AppState.Change(AppSettings.MovingFormat, "gif");
         Check(w.OptionsForChecks is { Quality: 60, Format: "gif" }, "E13 a first value changed there is taken over");

@@ -331,8 +331,7 @@ public sealed partial class Catalog {
     // ----- watching, stopped and begun again -----
 
     static void StopWatching(Watch watch) {
-        var watcher = watch.Watcher;
-        watch.Watcher = null;
+        var watcher = DetachWatcher(watch);
         try { watcher?.Dispose(); } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
 

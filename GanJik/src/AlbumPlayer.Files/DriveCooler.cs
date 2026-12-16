@@ -36,6 +36,8 @@ public sealed class DriveCooler {
     readonly Lock gate = new();
     readonly Dictionary<string, DriveState> states = new(StringComparer.OrdinalIgnoreCase);
 
+    public static double CoolingTarget(double target, double room, double trigger) => Math.Clamp(target, room + 2.0, trigger - 2.0);
+
     /// <summary>Newton's law of cooling: t = τ × ln((T_now − T_room) / (T_target − T_room)), in minutes.</summary>
     public static double NewtonRestMinutes(double currentC, double targetC, double roomC, double tauMinutes) {
         if (currentC <= targetC || targetC <= roomC || tauMinutes <= 0) return 0;
@@ -70,7 +72,7 @@ public sealed class DriveCooler {
         double tau = Math.Clamp(settings.TauMinutes, 5.0, 60.0);
         double room = settings.RoomTempC;
         double startThreshold = Math.Clamp(settings.StartTempC, 40.0, 75.0);
-        double targetTemp = Math.Clamp(settings.TargetTempC, room + 2.0, startThreshold - 2.0);
+        double targetTemp = CoolingTarget(settings.TargetTempC, room, startThreshold);
         double activeMin = Math.Max(0.0, elapsedMinutes);
         double baseBytesPerMin = Math.Max(0.5, settings.BaseGbPerMin) * 1024.0 * 1024.0 * 1024.0;
         double bytesMin = bytes > 0 ? bytes / baseBytesPerMin : 0.0;
@@ -113,7 +115,7 @@ public sealed class DriveCooler {
 
                 if (currentC < triggerC) continue;
 
-                double effectiveTarget = Math.Clamp(targetTemp, room + 2.0, triggerC - 2.0);
+                double effectiveTarget = CoolingTarget(targetTemp, room, triggerC);
                 double restMin = NewtonRestMinutes(currentC, effectiveTarget, room, tau);
                 if (restMin <= 0) continue;
 

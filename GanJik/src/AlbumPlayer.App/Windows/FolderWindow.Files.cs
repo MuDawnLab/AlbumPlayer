@@ -70,20 +70,17 @@ public sealed partial class FolderWindow {
     int menuNumber;
 
     void SetupFileWork() {
-        grid.DragAsked += DragTiles;
+        if (playlistTarget == null) grid.DragAsked += DragTiles;
         grid.MarkDragAsked += DragMark;
-        pane.DragAsked += (_, folders) => DragOut(folders);
-        // Folders and tiles are never chosen at the same time: F2, Delete, Ctrl+C and Ctrl+X go only to what was pressed last.
-        pane.Taken += grid.ClearSelection;
-        grid.SelectionChanged += () => { if (grid.SelectedCount > 0) pane.ClearChosen(); };
+        if (playlistTarget == null) pane.DragAsked += (_, folders) => DragOut(folders);
+        pane.Taken += keep => { if (!keep) grid.ClearSelection(); Texts(); };
+        grid.ReplaceFolderSelection += () => { if (pane.ChosenCount > 0) { pane.ClearChosen(); Texts(); } };
         AddHandler(PointerPressedEvent, (_, e) => {
             bool inTree = InTree(e.Source);
             tree.LetKeysGo();
             // (The arrow keys after a press in the tree are the photos'.)
             if (inTree) FocusPhotos();
             treeLast = inTree;
-            // (Also a press on the empty space of the tiles; scrolling them by their bar is not one.)
-            if (e.Source is Visual at && (ReferenceEquals(at, grid) || grid.IsVisualAncestorOf(at)) && at.FindAncestorOfType<Avalonia.Controls.Primitives.ScrollBar>(includeSelf: true) == null) pane.ClearChosen();
         }, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(GotFocusEvent, (_, e) => {
             if (InTree(e.Source) && e.NavigationMethod == NavigationMethod.Tab && !tree.Keys) { treeLast = true; tree.TakeKeys(); }
@@ -93,6 +90,7 @@ public sealed partial class FolderWindow {
         grid.IsFaded = tile => FileMarks.IsCut(tile.Path);
         FileMarks.Changed += grid.Redraw;
         catalog.FolderMoved += FolderMovedTo;
+        catalog.FilesRenamed += KeepNames;
         catalog.DrivesApplied += FollowDrives;
         Activated += (_, _) => FileMarks.ClipboardMayHaveChanged();
         dropHint[!Border.BackgroundProperty] = dropHint.GetResourceObservable("CardBack").ToBinding();
@@ -102,6 +100,7 @@ public sealed partial class FolderWindow {
         dropHint.ZIndex = 6;
         center.Children.Add(dropHint);
         dropHintTimer.Tick += (_, _) => HideDropHint();
+        if (playlistTarget != null) return;
         DragDrop.SetAllowDrop(this, true);
         AddHandler(DragDrop.DragOverEvent, OnDragOver);
         AddHandler(DragDrop.DropEvent, OnDrop);
@@ -112,6 +111,7 @@ public sealed partial class FolderWindow {
     void TeardownFileWork() {
         FileMarks.Changed -= grid.Redraw;
         catalog.FolderMoved -= FolderMovedTo;
+        catalog.FilesRenamed -= KeepNames;
         catalog.DrivesApplied -= FollowDrives;
         dropHintTimer.Stop();
     }
@@ -154,6 +154,10 @@ public sealed partial class FolderWindow {
     bool InTree(object? source) => source is Avalonia.Visual at && (ReferenceEquals(at, tree) || tree.IsVisualAncestorOf(at)) && !(ReferenceEquals(at, aiBox) || aiBox.IsVisualAncestorOf(at));
 
     bool FileKey(Key key, bool control) {
+        if (playlistTarget != null && (key is Key.Delete or Key.F2 || control && key is Key.X or Key.V or Key.Z)) {
+            if (key == Key.Delete) { grid.ClearSelection(); pane.ClearChosen(); }
+            return true;
+        }
         if (treeLast && tree.IsVisible) {
             // F2 gives the tree's folder a new name (the old app's FolderForRename). A drive, a collection and a heading
             // have none to give, and nothing that is chosen elsewhere is meant.
@@ -162,6 +166,11 @@ public sealed partial class FolderWindow {
                 return true;
             }
             if (key == Key.Delete || control && key is Key.C or Key.X) return true;
+        }
+        if (grid.SelectedCount > 0 && pane.ChosenCount > 0 && (key is Key.Delete or Key.F2 || control && key is Key.C or Key.X)) {
+            Warn(L.P("폴더와 파일을 함께 선택했습니다.", "Folders and files are both selected."),
+                L.P("이 작업은 폴더나 파일 중 한 종류만 선택해 주세요.", "Select only folders or only files for this action."));
+            return true;
         }
         if (control && key == Key.C) { CopySelection(false, null); return true; }
         if (control && key == Key.X) { CopySelection(true, null); return true; }
@@ -185,20 +194,14 @@ public sealed partial class FolderWindow {
 
     // ----- the clipboard -----
 
-    // Copy or cut: the originals of the chosen tiles, or the chosen folders. In the cover collection the covers
-    // themselves are copied (under their originals' names); a cover never leaves without its original.
+    // Keyboard shortcuts always use original files.
     async void CopySelection(bool cut, Tile? asked, IReadOnlyList<string>? folders = null) {
         try {
             var tiles = TargetsOf(asked);
             List<string> files;
             if (folders == null && tiles.Count == 0 && pane.Chosen.Count > 0) folders = pane.Chosen;
             if (folders != null) files = folders.ToList();
-            else if (view.Place.Kind == PlaceKind.Covered) {
-                files = new List<string>();
-                foreach (var tile in tiles.Where(t => t.Cover != null))
-                    if (await catalog.NamedCoverCopy(tile.Cover!, tile.Name) is { } copy) files.Add(copy);
-                cut = false;
-            } else if (view.Place.Kind == PlaceKind.CoverBin) return;
+            else if (view.Place.Kind == PlaceKind.CoverBin) return;
             else files = OriginalsOf(tiles);
             if (files.Count == 0 || gone) return;
             var (done, sequence) = await Task.Run(() => (FileClipboard.SetFiles(files, cut), FileClipboard.Sequence));
@@ -207,12 +210,6 @@ public sealed partial class FolderWindow {
             FileMarks.SetCut(cut ? files : [], sequence);
             Notices.Show(new Notice((cut ? WorkTexts.CutDone : WorkTexts.Copied).Now, (cut ? WorkTexts.CutBody : WorkTexts.CopiedBody).Now, NoticeKind.Done));
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
-    }
-
-    // A cover goes on the clipboard as a file named after its original. "For upload" also puts its full path there
-    // as text: a site's file window takes the path with Ctrl+V and opens it with Enter.
-    void CopyCover(Tile tile, bool forUpload) {
-        if (tile.Cover != null) _ = Covers.CoverMenu.Copy(catalog, tile.Cover, tile.Name, forUpload, notice => { if (!gone) Notices.Show(notice); }, () => gone);
     }
 
     // The clipboard is being read for a paste, in this folder window or another (screen thread only): a Ctrl+V meanwhile is the
@@ -288,9 +285,9 @@ public sealed partial class FolderWindow {
                         if (!gone) Notices.Show(new Notice(WorkTexts.UndoGivenUp.Now, WorkTexts.UndoGivenUpBody.Now));
                         return;
                     }
-                    answers[one.From] = new SameNameAnswer(choice, one.SeenSize, one.SeenModifiedFt);
+                    answers[one.From] = new SameNameAnswer(choice, one.SeenSize, one.SeenModifiedFt) { SeenFileId = one.SeenFileId };
                     if (all) always = choice;
-                } else answers[one.From] = new SameNameAnswer(always.Value, one.SeenSize, one.SeenModifiedFt);
+                } else answers[one.From] = new SameNameAnswer(always.Value, one.SeenSize, one.SeenModifiedFt) { SeenFileId = one.SeenFileId };
             }
             var result = await engine.Enqueue(request with { Answers = answers });
             // (Only the putting back that took it lets it go: a paste or a drop sent meanwhile has nothing to do with it.)
@@ -316,6 +313,12 @@ public sealed partial class FolderWindow {
 
     // Ctrl+Z: puts the files of the latest move back where they were (or gives a renamed file its old name back).
     // A move waits its turn in the file queue too, so it never touches a file another batch is sending.
+    void KeepNames(IEnumerable<(string From, string To)> changes) {
+        var plan = changes.Where(p => !PathText.Same(p.From, p.To)).Select(p => (Here(p.From), Here(p.To))).ToArray();
+        view.RenamingTogether(plan);
+        grid.RenamingTogether(plan);
+    }
+
     async void UndoFileWork() {
         var engine = catalog.Files;
         if (engine == null || undoTaken != null || namingBack) return;
@@ -327,17 +330,24 @@ public sealed partial class FolderWindow {
         var entry = engine.TakeUndo(out bool held);
         if (held) { Notices.Show(new Notice(WorkTexts.UndoHeld.Now, WorkTexts.UndoHeldBody.Now)); return; }
         if (entry == null) { Notices.Show(new Notice(WorkTexts.NothingToUndo.Now)); return; }
+        if (entry.Bin.Count != 0) {
+            namingBack = true;
+            try {
+                await engine.RestoreOriginals(entry);
+                if (!gone) Notices.Show(new Notice(WorkTexts.PutBack.Now, null, NoticeKind.Done));
+            } catch (Exception problem) {
+                if (!gone) Warn(FileTexts.RestoreFailed.Now, problem.Message +
+                    (problem.Data["rest"] is UndoRest left && FolderWindows.RestWords(left) is { } rest ? "\n" + rest : ""));
+            }
+            finally { namingBack = false; }
+            return;
+        }
         if (entry.Rename) {
             namingBack = true;
             try {
-                // (Behind: it looks at the disk before it does anything.)
-                // (The tile stays chosen, and where it is, under the name it has again.)
-                foreach (var (from, to) in entry.Pairs) { view.Renaming(Here(to), Here(from)); grid.Renaming(Here(to), Here(from)); }
-                await Task.Run(() => engine.UndoRename(entry));
+                await engine.UndoRename(entry);
                 if (!gone) Notices.Show(new Notice(WorkTexts.PutBack.Now, null, NoticeKind.Done));
             } catch (Exception problem) {
-                // (Not put back: the tile is under the name the file still has, as after an F2 that failed.)
-                if (!gone) foreach (var (from, to) in entry.Pairs) { view.Renaming(Here(from), Here(to)); grid.Renaming(Here(from), Here(to)); }
                 if (problem is IOException or UnauthorizedAccessException or OperationCanceledException)
                     Warn(WorkTexts.CouldNotRename.Now, problem.Message + (problem.Data["rest"] is UndoRest left && FolderWindows.RestWords(left) is { } rest ? "\n" + rest : ""), WorkTexts.CouldNotRename);
                 else ErrorLog.Quiet(problem);
@@ -362,9 +372,16 @@ public sealed partial class FolderWindow {
 
     // ----- renaming (F2) -----
 
+    static Dictionary<string, FileFacts> SeenOriginals(IEnumerable<Tile> tiles) {
+        var seen = new Dictionary<string, FileFacts>(StringComparer.OrdinalIgnoreCase);
+        foreach (var tile in tiles) seen.TryAdd(tile.Path, FileFacts.Of(tile.File));
+        return seen;
+    }
+
     async void RenameSelected(Tile? tile, string? folder) {
         var engine = catalog.Files;
         if (engine == null) return;
+        using var lifetime = AppWindow.KeepInputAlive();
         if (tile == null && folder == null) {
             if (grid.SelectedCount > 0) tile = grid.Focused ?? grid.Selected[0];
             else if (pane.Chosen.Count == 1) folder = pane.Chosen[0];
@@ -372,8 +389,19 @@ public sealed partial class FolderWindow {
         string? path = folder ?? tile?.Path;
         if (path == null || view.Place.Kind == PlaceKind.CoverBin || PathText.IsRoot(path)) return;
         try {
+            if (folder == null && tile != null && TargetsOf(tile) is { } targets && OriginalsOf(targets) is { Count: > 1 } chosen) {
+                var seen = SeenOriginals(targets);
+                var ordered = grid.Tiles.Select(t => t.Path).Intersect(chosen, StringComparer.OrdinalIgnoreCase).ToList();
+                if (ordered.Count != chosen.Count) return;
+                var changes = await BatchNamesWindow.Ask(this, ordered);
+                if (changes == null) return;
+                var before = engine.LastUndo;
+                await engine.RenameFiles(changes, seen);
+                if (!gone && !ReferenceEquals(before, engine.LastUndo) && engine.LastUndo is { Rename: true }) ShowUndo(WorkTexts.RenamedDone.Now, WorkTexts.CanUndo.Now);
+                return;
+            }
             string? name = await RenameWindow.Ask(this, PathText.NameOf(path), folder != null);
-            if (name == null || gone || name == PathText.NameOf(path)) return;
+            if (name == null || name == PathText.NameOf(path)) return;
             void Done() { if (!gone) Notices.Show(new Notice(WorkTexts.RenamedDone.Now, WorkTexts.RenamedFromTo.Format(PathText.NameOf(path), name), NoticeKind.Done)); }
             if (folder != null) {
                 string now = await engine.RenameFolder(path, name);
@@ -381,12 +409,7 @@ public sealed partial class FolderWindow {
                 if (!gone && PathText.Parent(path) is { } parent) pane.Renamed(path, PathText.Join(parent, PathText.NameOf(now)));
                 Done();
             } else {
-                // (Told before: the folder's list may have the new name before the answer is here.)
-                string now = PathText.Join(PathText.Parent(path)!, name);
-                void Tell(string from, string to) { view.Renaming(from, to); grid.Renaming(from, to); }
-                Tell(path, now);
-                try { await engine.RenameFile(path, name); }
-                catch { if (!gone) Tell(now, path); throw; }
+                await engine.RenameFile(path, name, FileFacts.Of(tile!.File));
                 Done();
             }
         } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or OperationCanceledException) {
@@ -398,17 +421,28 @@ public sealed partial class FolderWindow {
 
     // In the cover collection Delete takes covers to the cover bin; anywhere else it sends originals to the Windows
     // Recycle Bin. The tiles leave the page at once; one that could not be sent comes back with the reason.
+    void ShowUndo(string title, string body) {
+        var mark = catalog.Files?.LastUndo;
+        Notices.Show(new Notice(title, body, NoticeKind.Done) {
+            Actions = mark == null ? [] : [new NoticeAction(ViewerTexts.Undo.Now, () => {
+                if (ReferenceEquals(catalog.Files?.LastUndo, mark)) UndoFileWork();
+                else Notices.Show(new Notice(WorkTexts.UndoHeld.Now));
+            })],
+        });
+    }
+
     async void DeleteSelected(Tile? asked) {
         if (OnSimilar) { SimilarDelete(asked); return; }
         var tiles = TargetsOf(asked);
         if (tiles.Count == 0 || view.Place.Kind == PlaceKind.CoverBin) return;
         if (view.Place.Kind == PlaceKind.Covered) {
             var covers = tiles.Where(t => t.Cover != null).Select(t => t.Cover!.Id).ToHashSet();
-            grid.ChooseNextAfter(t => t.Cover != null && covers.Contains(t.Cover.Id));
             DeleteCovers(covers.ToList());
             return;
         }
         var originals = OriginalsOf(tiles);
+        var expected = SeenOriginals(tiles);
+        if (asked != null && expected.ContainsKey(asked.Path)) expected[asked.Path] = FileFacts.Of(asked.File);
         try {
             // An original with several cover tiles is one original.
             if (originals.Count > 1 && !await AskWindow.Ask(this, WorkTexts.RecycleOriginal, WorkTexts.RecycleAsk.Format(originals.Count), WorkTexts.RecycleAskBody.Now, WorkTexts.RecycleYes.Now)) return;
@@ -416,12 +450,16 @@ public sealed partial class FolderWindow {
             var leaving = originals.ToHashSet(StringComparer.OrdinalIgnoreCase);
             grid.ChooseNextAfter(t => leaving.Contains(t.Path));
             grid.ClearSelection();
-            var report = await catalog.RecycleOriginals(originals);
+            var report = await catalog.RecycleOriginals(originals, expected, undoable: true);
             if (report == null || report.Recycled.Count < originals.Count) grid.StopChoosingNext();
             if (gone || report == null) return;
             if (report.Failed.Count > 0) Warn(WorkTexts.NotRecycled.Now, Lines(report.Failed), WorkTexts.NotRecycled);
-            else if (report.Recycled.Count == 1) Notices.Show(new Notice(WorkTexts.Recycled.Format(PathText.NameOf(report.Recycled[0])), WorkTexts.RecycledBody.Now, NoticeKind.Done) { Seconds = 3 });
-            else if (report.Recycled.Count > 1) Notices.Show(new Notice(WorkTexts.RecycledMany.Format(report.Recycled.Count), WorkTexts.RecycledBody.Now, NoticeKind.Done) { Seconds = 3 });
+            if (report.Recycled.Count > 0) {
+                string title = report.Recycled.Count == 1 ? WorkTexts.Recycled.Format(PathText.NameOf(report.Recycled[0])) : WorkTexts.RecycledMany.Format(report.Recycled.Count);
+                if (catalog.Files?.LastUndo is { Bin.Count: > 0 } recent && recent.Bin.All(b => report.Recycled.Contains(b.Path, StringComparer.OrdinalIgnoreCase)))
+                    ShowUndo(title, WorkTexts.RecycledBody.Now);
+                else Notices.Show(new Notice(title, WorkTexts.RecycledBody.Now, NoticeKind.Done));
+            }
             // The one a thumbnail is being made from stayed: said every time, also when the others went (the old app's
             // WithoutCoverWork; it was said only when nothing went).
             if (report.Held > 0) Warn(WorkTexts.HeldByCover.Now, null);
@@ -458,40 +496,17 @@ public sealed partial class FolderWindow {
         int originals = OriginalsOf(targets).Count;
         bool covers = view.Place.Kind == PlaceKind.Covered, canWrite = catalog.Files != null;
         if (tile.Cover != null) {
-            var copies = Covers.CoverMenu.CopyLines(catalog, tile.Cover, () => CopyCover(tile, false), () => CopyCover(tile, true)).ToList();
-            entries.Add(copies[0]);
-            // Right under it: the few seconds that move, of this cover and of every other chosen one that has them.
-            var moving = targets.Where(t => t.Cover is { HasClip: true }).Select(t => (t.Cover!, t.Name)).DistinctBy(c => c.Item1.Id).ToList();
-            if (moving.Count > 0) entries.Add(new MenuEntry(moving.Count == 1 ? WorkTexts.CopyClip.Now : WorkTexts.CopyClips.Format(moving.Count), () => _ = Covers.CoverMenu.CopyClips(catalog, moving, notice => { if (!gone) Notices.Show(notice); }, () => gone)) { About = WorkTexts.AboutCopyClip.Now });
-            entries.Add(copies[1]);
-            // (Right under the copies: the thumbnail clicked, as a file of its own at the original's quality.)
             entries.Add(Covers.CoverMenu.SaveFileLine(catalog, tile.Cover, notice => { if (!gone) Notices.Show(notice); }, () => gone));
         }
         if (!covers) entries.Add(new MenuEntry(WorkTexts.Cut.Now + "\tCtrl+X", () => CopySelection(true, tile)) { Enabled = canWrite });
-        entries.Add(new MenuEntry(WorkTexts.Copy.Now + "\tCtrl+C", () => CopySelection(false, tile)));
-        entries.Add(new MenuEntry(WorkTexts.ShareWindows.Now, () => _ = ShareTiles(targets)) { About = WorkTexts.AboutShareTile.Now });
+        entries.AddRange(Covers.Sharing.Menu(this, catalog, targets.Select(t => new Covers.ShareItem(t.Path, t.File.Kind, t.Cover)).ToList(),
+            notice => { if (!gone) Notices.Show(notice); }, () => gone));
         if (FolderOnScreen != null) entries.Add(new MenuEntry(WorkTexts.Paste.Now + "\tCtrl+V", () => PasteInto(null)) { Enabled = canWrite && FileClipboard.HasFiles() });
-        if (originals == 1) entries.Add(new MenuEntry(WorkTexts.Rename.Now + "\tF2", () => RenameSelected(tile, null)) { Enabled = canWrite });
+        if (originals > 0) entries.Add(new MenuEntry(WorkTexts.Rename.Now + "\tF2", () => RenameSelected(tile, null)) { Enabled = canWrite });
         if (tile.ItemId != 0 && catalog.Model.Item(tile.ItemId) is { MissingSinceUtc: not 0 })
             entries.Add(new MenuEntry(WorkTexts.FindOriginal.Now, () => FindOriginal(tile)) { Enabled = canWrite });
         if (!covers) entries.Add(new MenuEntry((originals > 1 ? WorkTexts.RecycleOriginals.Format(originals) : WorkTexts.RecycleOriginal.Now) + "\tDelete", () => DeleteSelected(tile)) { Enabled = canWrite });
         return entries;
-    }
-
-    // Shares the selected tiles via the Windows Share window: a cover tile shares its thumbnail, an original tile shares its original.
-    async Task ShareTiles(IReadOnlyList<Tile> targets) {
-        try {
-            var paths = new List<string>();
-            foreach (var t in targets) {
-                if (t.Cover != null) {
-                    if (await catalog.NamedCoverCopy(t.Cover, t.Name) is { } file) paths.Add(file);
-                } else if (!string.IsNullOrEmpty(t.Path)) {
-                    paths.Add(t.Path);
-                }
-            }
-            if (gone) return;
-            await Covers.CoverMenu.ShareFiles(this, paths, notice => { if (!gone) Notices.Show(notice); }, () => gone);
-        } catch (Exception problem) { ErrorLog.Quiet(problem); }
     }
 
     // For the menu of a folder (in the folders area or the tree) and of the page's empty space.
@@ -697,40 +712,30 @@ public sealed partial class FolderWindow {
 
     // ----- dragging out, and dropping in -----
 
-    // Tiles pulled away. A folder of GanJik (the tree, the folders area, the page of another window) takes the originals
-    // and moves or copies them itself, exactly as before. Another program is handed what the settings say: for a tile
-    // with a thumbnail, the thumbnail's picture under its original's name (the one at the original's size where there is
-    // one) and the moving pictures made from that original (the old app's Sharing.AttachDrag and ShareFiles.Immediate). A
-    // tile without a thumbnail hands over its original, as it always did. Nothing can be moved out of the program this
-    // way: only copied.
+    // Internal drops take the originals. External drops use the selected sharing mode.
     void DragTiles(PointerPressedEventArgs press, Tile tile) {
         if (view.Place.Kind == PlaceKind.CoverBin) return;
         var targets = TargetsOf(tile);
         var originals = OriginalsOf(targets);
         string what = AppState.Settings.Get(AppSettings.DragOut);
-        if (what == AppSettings.DragOriginal || !targets.Any(t => t.Cover != null)) { RunDrag(originals, null); return; }
         // The thumbnails go under their originals' names: copies on C:, made behind from the moment the pointer leaves the
         // program's windows. The drag itself begins at once, as it did in the old app (Sharing.AttachDrag): a folder of the
         // program takes the originals and needs no copy. Nothing here waits on the screen thread, and no drive is asked: the
         // made files are handed over by their paths as the records in memory have them.
         var model = catalog.Model;
-        RunDrag(originals, new FilesToCome(stop => HandedFiles(targets, model, what, stop), originals));
+        RunDrag(originals, new FilesToCome(stop => {
+            if (what != AppSettings.DragOriginal)
+                Dispatcher.UIThread.Post(() => { if (!gone) Notices.Show(new Notice(WorkTexts.GettingReady.Now) { Seconds = 2 }); });
+            var files = HandedFiles(targets, model, what, stop);
+            if (files.Count == 0 && !stop.IsCancellationRequested)
+                Dispatcher.UIThread.Post(() => { if (!gone) Notices.Show(new Notice((what == AppSettings.DragOriginal ? FolderTexts.OriginalGone : WorkTexts.CoverFileGone).Now)); });
+            return files;
+        }, []));
     }
 
     // What another program is handed for these tiles (see above). On a worker.
     List<string> HandedFiles(IReadOnlyList<Tile> tiles, LibraryModel model, string what, CancellationToken stop) {
-        var covered = tiles.Where(t => t.Cover != null).ToList();
-        var copies = catalog.NamedCoverCopies(covered.Select(t => (t.Cover!, t.Name, t.Path, t.File.Kind, t.ItemId)).ToList(), model, stop);
-        var files = new List<string>(tiles.Count);
-        int at = 0;
-        foreach (var t in tiles) {
-            string? picture = t.Cover == null ? null : copies[at++];
-            if (picture == null) { files.Add(t.Path); continue; }
-            files.Add(picture);
-            if (what != AppSettings.DragCover) files.AddRange(MadeOfTile(model, t, null));
-            if (what == AppSettings.DragAll) files.Add(t.Path);
-        }
-        return files.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        return Covers.Sharing.Prepare(catalog, model, tiles.Select(t => new Covers.ShareItem(t.Path, t.File.Kind, t.Cover)).ToList(), what, stop);
     }
 
     void RunDrag(IReadOnlyList<string> originals, FilesToCome? handed) {
@@ -1045,7 +1050,7 @@ public static partial class FolderWindows {
             case CutTrouble.CantCopy:
                 // (One button that makes it again exactly, as in the large view.)
                 card = new Notice(CutTexts.CantCopy.Now, null, NoticeKind.Warning) {
-                    Seconds = 6, Actions = [new NoticeAction(CutTexts.DoExact.Now, () => hooked?.CutPart(source, part, true).ContinueWith(task => {
+                    Seconds = 6, Actions = [new NoticeAction(CutTexts.DoExact.Now, () => hooked?.CutPart(source, part, CutHow.Exact).ContinueWith(task => {
                         if (task.IsCompletedSuccessfully) CutResumed(source, part, task.Result);
                     }, TaskScheduler.Default))],
                 };

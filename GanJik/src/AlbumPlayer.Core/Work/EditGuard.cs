@@ -19,6 +19,8 @@ public sealed class EditGuard {
         public string Original { get; }
         /// <summary>The cover being changed; 0 for a new one.</summary>
         public long CoverId { get; }
+        /// <summary>A preview can finish while its thumbnail is in the bin. Its files must still be kept.</summary>
+        internal bool AllowsCoverBin { get; init; }
         /// <summary>What the work is, for the line that says why a file was left alone.</summary>
         public string What { get; }
         public void Dispose() => owner.Release(this);
@@ -27,9 +29,9 @@ public sealed class EditGuard {
     /// <summary>Raised (on whatever thread) when something was taken or let go.</summary>
     public event Action? Changed;
 
-    public Hold Take(string original, long coverId = 0, string what = "") {
+    public Hold Take(string original, long coverId = 0, string what = "", bool allowsCoverBin = false) {
         // (Held as the file really is: one reached through a letter that stands for a folder or a share is the file there.)
-        var hold = new Hold(this, PathText.TrimEnd(Real(original ?? "")), coverId, what);
+        var hold = new Hold(this, PathText.TrimEnd(Real(original ?? "")), coverId, what) { AllowsCoverBin = allowsCoverBin };
         lock (gate) holds.Add(hold);
         Changed?.Invoke();
         return hold;
@@ -54,6 +56,7 @@ public sealed class EditGuard {
     }
 
     public bool HoldsCover(long coverId) => coverId != 0 && Find(h => h.CoverId == coverId) != null;
+    public bool BlocksCoverBin(long coverId) => coverId != 0 && Find(h => h.CoverId == coverId && !h.AllowsCoverBin) != null;
 
     /// <summary>The work that holds this file, or null.</summary>
     public Hold? HolderOf(string path) {

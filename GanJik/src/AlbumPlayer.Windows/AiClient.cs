@@ -15,8 +15,17 @@ public sealed record AiConfig(
     string Endpoint,
     string Effort = AppSettings.EffortAuto,
     AppPaths? Paths = null) {
-    public string EffectiveModel => string.IsNullOrWhiteSpace(Model) ? AppSettings.DefaultAiModelFor(Provider) : Model.Trim();
-    public string EffectiveEffort => Effort is AppSettings.EffortLow or AppSettings.EffortMedium or AppSettings.EffortHigh ? Effort : "";
+    public bool ForSubtitles { get; init; }
+    public string EffectiveModel => string.IsNullOrWhiteSpace(Model) ? AppSettings.DefaultAiModelFor(Provider) : AppSettings.CurrentAiModelName(Provider, Model);
+    public bool Thinks => Provider == AppSettings.AiDeepSeek
+        ? EffectiveEffort.Length > 0 || Effort == AppSettings.EffortAuto && Model.Contains("reasoner", StringComparison.OrdinalIgnoreCase)
+        : AiClient.IsReasoningModel(Provider, EffectiveModel);
+    public string EffectiveEffort => (Provider, Effort) switch {
+        (AppSettings.AiDeepSeek, "medium" or "xhigh") => "high",
+        (AppSettings.AiDeepSeek, "max") => "max",
+        (_, "low" or "medium" or "high") => Effort,
+        _ => ""
+    };
     public bool IsEnabled => Provider != AppSettings.AiOff;
     public bool IsReady => Provider switch {
         AppSettings.AiOff => false,
@@ -26,12 +35,22 @@ public sealed record AiConfig(
     };
 }
 
+public enum AiServiceIssue { None, Credit, Access, Limit, Model }
+
 public sealed record AiResult(bool Ok, string Text, string Error, bool Transient = false) {
+    public AiServiceIssue Issue { get; init; }
+    /// <summary>Too many requests for now: sent again after a wait it goes through (an empty balance is not this).</summary>
+    public bool RateLimited { get; init; }
+    /// <summary>How long the service asked to wait, null when it did not say.</summary>
+    public double? RetryAfterSec { get; init; }
+    /// <summary>Only the person can mend it (a wrong key, no balance): sending again is no use.</summary>
+    public bool Fatal { get; init; }
     public static AiResult Success(string text) => new(true, text, "");
     public static AiResult Fail(string error, bool transient = false) => new(false, "", error, transient);
 }
 
 public sealed record AiModelsResult(bool Ok, IReadOnlyList<string> Models, string Error) {
+    public HttpStatusCode? Status { get; init; }
     /// <summary>Said in place of "N models loaded" when the list is a fixed one offered because the real one could not be read.</summary>
     public string Note { get; init; } = "";
     public static AiModelsResult Success(IReadOnlyList<string> models) => new(true, models, "");
@@ -44,6 +63,55 @@ public sealed record AiModelsResult(bool Ok, IReadOnlyList<string> Models, strin
 /// UseCookies = false, explicit timeouts, and CancellationToken support.
 /// </summary>
 public static class AiClient {
+    // Speech and translation share this transport. Remove echoed credentials before
+    // an error body reaches either a status message or a diagnostic log.
+    sealed class SafeErrors(HttpMessageHandler inner) : DelegatingHandler(inner) {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) {
+            var response = await base.SendAsync(request, ct).ConfigureAwait(false);
+            if (response.IsSuccessStatusCode) return response;
+            string? key = request.Headers.Authorization?.Parameter;
+            if (request.Headers.TryGetValues("x-api-key", out var api)) key = api.FirstOrDefault();
+            if (request.Headers.TryGetValues("x-goog-api-key", out var google)) key = google.FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(key)) return response;
+            try {
+                var content = response.Content;
+                string body = await content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                string safe = body.Replace(key, "•••", StringComparison.Ordinal);
+                if (safe != body) {
+                    response.Content = new StringContent(safe, Encoding.UTF8, "application/json");
+                    content.Dispose();
+                }
+                return response;
+            } catch { response.Dispose(); throw; }
+        }
+    }
+
+    internal static readonly HttpClient Client = new(new SafeErrors(new SocketsHttpHandler {
+        UseCookies = false, AllowAutoRedirect = true, PooledConnectionLifetime = TimeSpan.FromMinutes(5)
+    })) { Timeout = Timeout.InfiniteTimeSpan };
+
+    public static void Warm(AiConfig config, CancellationToken stop) => WarmRoot(config.Provider switch {
+        AppSettings.AiGemini => "https://generativelanguage.googleapis.com",
+        AppSettings.AiAnthropic => "https://api.anthropic.com",
+        AppSettings.AiDeepSeek => DeepSeekBase,
+        AppSettings.AiOpenAi => "https://api.openai.com",
+        AppSettings.AiGrok => "https://api.x.ai",
+        AppSettings.AiOpenRouter => "https://openrouter.ai",
+        _ => null
+    }, stop);
+
+    internal static void WarmRoot(string? address, CancellationToken stop) {
+        if (!Uri.TryCreate(address, UriKind.Absolute, out var uri) || uri.IsLoopback) return;
+        _ = Task.Run(async () => {
+            try {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(stop);
+                timeout.CancelAfter(TimeSpan.FromSeconds(5));
+                using var request = new HttpRequestMessage(HttpMethod.Head, new Uri(uri, "/"));
+                using var response = await Client.SendAsync(request, timeout.Token).ConfigureAwait(false);
+            } catch (Exception) { }
+        });
+    }
+
     public static string LoadKey(AppPaths? paths, string provider) {
         if (paths == null || provider == AppSettings.AiOff) return "";
         string key = AiSecretStore.LoadKey(paths.AiKeyFileFor(provider));
@@ -100,7 +168,7 @@ public static class AiClient {
 
     public static AiConfig SubtitleConfig(SettingsSnapshot settings, AppPaths? paths) {
         string subProv = settings.Get(AppSettings.SubAiProvider);
-        if (subProv == AppSettings.SubAiSame) return CurrentConfig(settings, paths);
+        if (subProv == AppSettings.SubAiNone) return CurrentConfig(settings, paths);
         string model = settings.Get(AppSettings.SubAiModel);
         string endpoint = settings.Get(AppSettings.SubAiEndpoint);
         string effort = settings.Get(AppSettings.SubAiEffort);
@@ -110,11 +178,24 @@ public static class AiClient {
 
     public static bool IsSubtitleReady(SettingsSnapshot settings, AppPaths? paths) {
         string subProv = settings.Get(AppSettings.SubAiProvider);
-        if (subProv == AppSettings.SubAiSame) return IsReady(settings, paths);
+        if (subProv == AppSettings.SubAiNone) return IsReady(settings, paths);
         if (subProv == AppSettings.AiOff) return false;
         if (subProv == AppSettings.AiChatGpt) return ChatGptOAuth.IsPlanReady(paths);
         if (subProv == AppSettings.AiCustom) return !string.IsNullOrWhiteSpace(settings.Get(AppSettings.SubAiEndpoint));
         return HasKey(paths, subProv);
+    }
+
+    /// <summary>True when no translation AI is chosen and the general AI, which is connected, translates instead.</summary>
+    public static bool SubtitleUsesGeneral(SettingsSnapshot settings, AppPaths? paths) =>
+        settings.Get(AppSettings.SubAiProvider) == AppSettings.SubAiNone && IsReady(settings, paths);
+
+    /// <summary>The one line that says which AI translates subtitles ("" when none can): the chosen one, or that the general
+    /// AI translates because none was chosen.</summary>
+    public static string SubtitleAiLine(SettingsSnapshot settings, AppPaths? paths) {
+        if (!IsSubtitleReady(settings, paths)) return "";
+        string summary = SubtitleDisplaySummary(settings, paths);
+        if (string.IsNullOrWhiteSpace(summary)) return "";
+        return SubtitleUsesGeneral(settings, paths) ? AiConnectTexts.SubFallbackGeneral.Format(summary) : AiConnectTexts.SubAiCurrentLabel.Format(summary);
     }
 
     public static string ProviderShortName(string provider) => provider switch {
@@ -155,12 +236,12 @@ public static class AiClient {
             if (request == null) {
                 return AiModelsResult.Fail(AiConnectTexts.ModelsInvalidUrl.Now);
             }
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-            using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+            using var response = await Client.SendAsync(request, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode)
-                return AiModelsResult.Fail(FriendlyHttpError(response.StatusCode, body));
+                return AiModelsResult.Fail(FriendlyHttpError(response.StatusCode, body, config.ApiKey)) with { Status = response.StatusCode };
             var models = ExtractModels(config.Provider, body);
             if (models.Count == 0)
                 return AiModelsResult.Fail(AiConnectTexts.ModelsEmpty.Now);
@@ -194,9 +275,9 @@ public static class AiClient {
             using var req = new HttpRequestMessage(HttpMethod.Get, "https://api.openai.com/v1/models");
             req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
             req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(30) };
-            using var resp = await client.SendAsync(req, ct).ConfigureAwait(false);
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(30));
+            using var resp = await Client.SendAsync(req, requestTimeout.Token).ConfigureAwait(false);
             string body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (resp.StatusCode == HttpStatusCode.Unauthorized && !refreshed && config.Paths != null) {
                 refreshed = true;
@@ -225,7 +306,7 @@ public static class AiClient {
         }
         string modelsUrl = config.Provider switch {
             AppSettings.AiOpenAi => "https://api.openai.com/v1/models",
-            AppSettings.AiDeepSeek => "https://api.deepseek.com/v1/models",
+            AppSettings.AiDeepSeek => DeepSeekBase + "/v1/models",
             AppSettings.AiGrok => "https://api.x.ai/v1/models",
             AppSettings.AiOpenRouter => "https://openrouter.ai/api/v1/models",
             _ => NormalizeModelsEndpoint(config.Endpoint),
@@ -438,9 +519,41 @@ public static class AiClient {
     }
 
     static int DeepSeekRank(string id) {
-        if (id.Equals("deepseek-chat", StringComparison.OrdinalIgnoreCase)) return 0;
-        if (id.Equals("deepseek-reasoner", StringComparison.OrdinalIgnoreCase)) return 1;
-        return 2;
+        if (id.Equals("deepseek-flash", StringComparison.OrdinalIgnoreCase)) return 0;
+        if (id.Contains("flash", StringComparison.OrdinalIgnoreCase)) return 1;
+        if (id.Equals("deepseek-v4-pro", StringComparison.OrdinalIgnoreCase)) return 2;
+        return 3;
+    }
+
+    /// <summary>DeepSeek's address (the checks put their own server here).</summary>
+    internal static string DeepSeekBase = "https://api.deepseek.com";
+
+    static bool SaysNoSuchModel(HttpStatusCode status, string body) =>
+        status is HttpStatusCode.BadRequest or HttpStatusCode.NotFound
+        && body.Contains("model", StringComparison.OrdinalIgnoreCase)
+        && (body.Contains("not exist", StringComparison.OrdinalIgnoreCase) || body.Contains("not found", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("not_found", StringComparison.OrdinalIgnoreCase) || body.Contains("unknown model", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("invalid model", StringComparison.OrdinalIgnoreCase)
+            || body.Contains("supported api model", StringComparison.OrdinalIgnoreCase));
+
+    static AiResult MissingModel(AiConfig config) {
+        string section = config.ForSubtitles ? L.P("자막 만들기·번역", "Make & translate subtitles") : L.P("AI 연결", "AI connection");
+        return AiResult.Fail(L.PF("고른 모델({0})을 쓸 수 없습니다. 설정 > {1}에서 모델을 다시 골라 주세요.",
+            "The selected model ({0}) is unavailable. Choose another model in Settings > {1}.", config.EffectiveModel, section))
+            with { Fatal = true, Issue = AiServiceIssue.Model };
+    }
+
+    static AiResult HttpFailure(HttpResponseMessage response, string body, string key) {
+        var status = response.StatusCode;
+        bool outOfCredit = status == HttpStatusCode.PaymentRequired || status == HttpStatusCode.TooManyRequests && RateLimits.OutOfCredit(body);
+        bool tooMany = status == HttpStatusCode.TooManyRequests && !outOfCredit;
+        bool transient = tooMany || status is HttpStatusCode.InternalServerError or HttpStatusCode.BadGateway or HttpStatusCode.ServiceUnavailable or HttpStatusCode.GatewayTimeout;
+        return AiResult.Fail(FriendlyHttpError(outOfCredit ? HttpStatusCode.PaymentRequired : status, body, key), transient) with {
+            Issue = ServiceIssue(status, tooMany),
+            RateLimited = tooMany,
+            RetryAfterSec = tooMany ? RateLimits.RetryAfter(response, body) : null,
+            Fatal = outOfCredit || status is HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden,
+        };
     }
 
     static bool IsOpenAiReasoningModel(string model) =>
@@ -463,6 +576,10 @@ public static class AiClient {
             || model.Contains("thinking", StringComparison.OrdinalIgnoreCase)
             || model.Contains("-r1", StringComparison.OrdinalIgnoreCase);
     }
+
+    public static int RecommendedMaxTokens(AiConfig config, bool forTranslation) =>
+        forTranslation && config.Provider == AppSettings.AiDeepSeek ? (config.Thinks ? 32768 : 8192)
+        : RecommendedMaxTokens(config.Provider, config.EffectiveModel, forTranslation);
 
     public static int RecommendedMaxTokens(string provider, string model, bool forTranslation) {
         if (!forTranslation) return provider == AppSettings.AiAnthropic ? 8192 : 0;
@@ -548,25 +665,22 @@ public static class AiClient {
         bool allowEffortFallback,
         bool omitTemperature) {
         try {
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 600)) };
+            using var requestTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            requestTimeout.CancelAfter(TimeSpan.FromSeconds(Math.Clamp(timeoutSeconds, 10, 600)));
             using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: false, omitTemperature: omitTemperature);
-            using var response = await client.SendAsync(request, ct).ConfigureAwait(false);
+            using var response = await Client.SendAsync(request, requestTimeout.Token).ConfigureAwait(false);
             string body = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
+                if (SaysNoSuchModel(response.StatusCode, body)) return MissingModel(config);
                 if (response.StatusCode == HttpStatusCode.BadRequest) {
                     if (!omitTemperature && IsTemperatureError(body)) {
                         return await SendStandardAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback, omitTemperature: true).ConfigureAwait(false);
                     }
-                    if (allowEffortFallback && config.EffectiveEffort.Length > 0) {
+                    if (allowEffortFallback && config.Provider != AppSettings.AiDeepSeek && config.EffectiveEffort.Length > 0) {
                         return await SendStandardAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, ct, maxTokens, allowEffortFallback: false, omitTemperature).ConfigureAwait(false);
                     }
                 }
-                bool transient = response.StatusCode is HttpStatusCode.TooManyRequests
-                    or HttpStatusCode.BadGateway
-                    or HttpStatusCode.ServiceUnavailable
-                    or HttpStatusCode.GatewayTimeout;
-                return AiResult.Fail(FriendlyHttpError(response.StatusCode, body), transient);
+                return HttpFailure(response, body, config.ApiKey);
             }
             var (text, blockReason) = ExtractText(config.Provider, body);
             if (string.IsNullOrWhiteSpace(text)) {
@@ -631,25 +745,20 @@ public static class AiClient {
         try {
             using var totalCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             totalCts.CancelAfter(TimeSpan.FromSeconds(totalSec));
-            using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-            using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
             using var request = BuildRequest(config, systemPrompt, userPrompt, jsonMode, maxTokens, stream: true, omitTemperature: omitTemperature);
-            using var response = await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, totalCts.Token).ConfigureAwait(false);
+            using var response = await Client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, totalCts.Token).ConfigureAwait(false);
             if (!response.IsSuccessStatusCode) {
                 string errBody = await response.Content.ReadAsStringAsync(totalCts.Token).ConfigureAwait(false);
+                if (SaysNoSuchModel(response.StatusCode, errBody)) return MissingModel(config);
                 if (response.StatusCode == HttpStatusCode.BadRequest) {
                     if (!omitTemperature && IsTemperatureError(errBody)) {
                         return await SendStandardStreamingAsync(config, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback, omitTemperature: true).ConfigureAwait(false);
                     }
-                    if (allowEffortFallback && config.EffectiveEffort.Length > 0) {
+                    if (allowEffortFallback && config.Provider != AppSettings.AiDeepSeek && config.EffectiveEffort.Length > 0) {
                         return await SendStandardStreamingAsync(config with { Effort = AppSettings.EffortAuto }, systemPrompt, userPrompt, jsonMode, timeoutSeconds, maxTokens, onReasoningDelta, onContentDelta, ct, allowEffortFallback: false, omitTemperature).ConfigureAwait(false);
                     }
                 }
-                bool transient = response.StatusCode is HttpStatusCode.TooManyRequests
-                    or HttpStatusCode.BadGateway
-                    or HttpStatusCode.ServiceUnavailable
-                    or HttpStatusCode.GatewayTimeout;
-                return AiResult.Fail(FriendlyHttpError(response.StatusCode, errBody), transient);
+                return HttpFailure(response, errBody, config.ApiKey);
             }
 
             string? mediaType = response.Content.Headers.ContentType?.MediaType;
@@ -881,7 +990,7 @@ public static class AiClient {
         // OpenAI, DeepSeek, Grok, OpenRouter, or Custom (OpenAI-compatible, e.g. local Ollama)
         string chatUrl = config.Provider switch {
             AppSettings.AiOpenAi => "https://api.openai.com/v1/chat/completions",
-            AppSettings.AiDeepSeek => "https://api.deepseek.com/v1/chat/completions",
+            AppSettings.AiDeepSeek => DeepSeekBase + "/v1/chat/completions",
             AppSettings.AiGrok => "https://api.x.ai/v1/chat/completions",
             AppSettings.AiOpenRouter => "https://openrouter.ai/api/v1/chat/completions",
             _ => NormalizeOpenAiEndpoint(config.Endpoint),
@@ -894,7 +1003,7 @@ public static class AiClient {
             openReq.Headers.TryAddWithoutValidation("X-Title", "Album Player");
         }
         bool openAiReasoning = config.Provider == AppSettings.AiOpenAi && IsOpenAiReasoningModel(model);
-        bool deepSeekReasoning = config.Provider == AppSettings.AiDeepSeek && IsReasoningModel(config.Provider, model);
+        bool deepSeekReasoning = config.Provider == AppSettings.AiDeepSeek && config.Thinks;
         bool skipOpenAiTemp = omitTemperature || openAiReasoning || deepSeekReasoning;
         byte[] openJson = WriteJson(w => {
             w.WriteStartObject();
@@ -906,6 +1015,12 @@ public static class AiClient {
             }
             if (config.EffectiveEffort.Length > 0) {
                 w.WriteString("reasoning_effort", config.EffectiveEffort);
+            }
+            if (config.Provider == AppSettings.AiDeepSeek) {
+                w.WritePropertyName("thinking");
+                w.WriteStartObject();
+                w.WriteString("type", deepSeekReasoning ? "enabled" : "disabled");
+                w.WriteEndObject();
             }
             if (stream) w.WriteBoolean("stream", true);
             if (jsonMode && config.Provider is AppSettings.AiOpenAi or AppSettings.AiDeepSeek or AppSettings.AiGrok or AppSettings.AiOpenRouter) {
@@ -1116,17 +1231,16 @@ public static class AiClient {
                     w.WriteEndObject();
                 });
 
-                using var handler = new HttpClientHandler { UseCookies = false, AllowAutoRedirect = true };
-                using var client = new HttpClient(handler) { Timeout = Timeout.InfiniteTimeSpan };
                 using var req = new HttpRequestMessage(HttpMethod.Post, "https://api.openai.com/v1/responses");
                 req.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
                 req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("text/event-stream"));
                 req.Content = new ByteArrayContent(reqJson);
                 req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/json") { CharSet = "utf-8" };
 
-                using var resp = await client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, totalCts.Token).ConfigureAwait(false);
+                using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, totalCts.Token).ConfigureAwait(false);
                 if (!resp.IsSuccessStatusCode) {
                     string errBody = await resp.Content.ReadAsStringAsync(totalCts.Token).ConfigureAwait(false);
+                    if (SaysNoSuchModel(resp.StatusCode, errBody)) return MissingModel(config);
                     var (errCode, errParam, _) = ExtractChatGptErrorFields(errBody);
                     if (errCode == "subscription_sharing_unsupported_capability" && effort.Length > 0 && errParam.Contains("reasoning", StringComparison.OrdinalIgnoreCase)) {
                         effort = "";
@@ -1331,33 +1445,50 @@ public static class AiClient {
             + (msg.Length > 0 ? " " + msg : "");
     }
 
-    static string FriendlyHttpError(HttpStatusCode status, string body) {
-        string detail = ExtractErrorMessage(body);
+    internal static AiServiceIssue ServiceIssue(HttpStatusCode? status, bool limited) => status switch {
+        HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => AiServiceIssue.Access,
+        HttpStatusCode.TooManyRequests when limited => AiServiceIssue.Limit,
+        HttpStatusCode.PaymentRequired or HttpStatusCode.TooManyRequests => AiServiceIssue.Credit,
+        HttpStatusCode.NotFound => AiServiceIssue.Model,
+        _ => AiServiceIssue.None
+    };
+
+    static string FriendlyHttpError(HttpStatusCode status, string body, string key) {
+        string Detail() {
+            string detail = ExtractErrorMessage(body, key);
+            return detail.Length == 0 ? "" : " " + detail;
+        }
         return status switch {
             HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden => L.P(
                 "API 키가 올바르지 않거나 권한이 없어요. 키를 다시 확인해 주세요.",
-                "The API key is invalid or unauthorized. Please check your key.") + (detail.Length > 0 ? " (" + detail + ")" : ""),
+                "The API key is invalid or unauthorized. Please check your key."),
+            HttpStatusCode.PaymentRequired => L.P(
+                "이 AI 서비스의 잔액이 없어요. 그 서비스에서 충전한 뒤 다시 시도해 주세요.",
+                "This AI service has no balance left. Top it up there and try again."),
             HttpStatusCode.TooManyRequests => L.P(
-                "요청 한도(사용량)를 초과했어요. 잠시 뒤 다시 시도하거나 잔여 크레딧을 확인해 주세요.",
-                "Rate limit or quota exceeded. Please try again later or check your quota.") + (detail.Length > 0 ? " (" + detail + ")" : ""),
+                "요청이 많습니다. 잠시 뒤 다시 시도하세요.",
+                "Too many requests. Try again shortly."),
             HttpStatusCode.NotFound => L.P(
                 "모델 이름이나 서버 주소를 찾지 못했어요. 모델 이름과 주소를 확인해 주세요.",
-                "Model or endpoint not found. Please check the model name and URL.") + (detail.Length > 0 ? " (" + detail + ")" : ""),
-            _ => L.PF("AI 서버가 오류({0})를 돌려줬어요.", "AI server returned error {0}.", (int)status) + (detail.Length > 0 ? " " + detail : ""),
+                "Model or endpoint not found. Please check the model name and URL."),
+            _ => L.PF("서버 오류({0})입니다. 잠시 뒤 다시 시도하세요.", "Server error {0}. Try again later.", (int)status) + Detail(),
         };
     }
 
-    static string ExtractErrorMessage(string body) {
+    static string ExtractErrorMessage(string body, string key = "") {
+        string Safe(string value) => Shorten(string.IsNullOrWhiteSpace(key) ? value : value.Replace(key.Trim(), "•••", StringComparison.Ordinal));
         if (string.IsNullOrWhiteSpace(body)) return "";
         try {
             using var doc = JsonDocument.Parse(body);
+            if (doc.RootElement.ValueKind == JsonValueKind.String) return Safe(doc.RootElement.GetString() ?? "");
             if (doc.RootElement.TryGetProperty("error", out var err)) {
-                if (err.ValueKind == JsonValueKind.String) return Shorten(err.GetString() ?? "");
-                if (err.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String) return Shorten(msg.GetString() ?? "");
+                if (err.ValueKind == JsonValueKind.String) return Safe(err.GetString() ?? "");
+                if (err.TryGetProperty("message", out var msg) && msg.ValueKind == JsonValueKind.String) return Safe(msg.GetString() ?? "");
             }
             if (doc.RootElement.TryGetProperty("message", out var top) && top.ValueKind == JsonValueKind.String)
-                return Shorten(top.GetString() ?? "");
-        } catch { }
+                return Safe(top.GetString() ?? "");
+        } catch (JsonException) { return body.TrimStart().StartsWith('<') ? "" : Safe(body); }
+        catch (InvalidOperationException) { }
         return "";
     }
 

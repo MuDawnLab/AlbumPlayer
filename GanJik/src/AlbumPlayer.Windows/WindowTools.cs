@@ -17,6 +17,15 @@ public sealed record WindowPicture(int Width, int Height, byte[] Bgra, int Clien
 
 /// <summary>Reading a window's real place, size and pixels, for the checks (and later for window placement).</summary>
 public static unsafe partial class WindowTools {
+    // Windows opens its own device picker. Only the person can select a display.
+    public static void ConnectDisplay() {
+        const uint KEYEVENTF_KEYUP = 2;
+        keybd_event(0x5B, 0, 0, 0);
+        keybd_event(0x4B, 0, 0, 0);
+        keybd_event(0x4B, 0, KEYEVENTF_KEYUP, 0);
+        keybd_event(0x5B, 0, KEYEVENTF_KEYUP, 0);
+    }
+
     public readonly record struct Edges(int Left, int Top, int Right, int Bottom) {
         public int Width => Right - Left;
         public int Height => Bottom - Top;
@@ -96,6 +105,9 @@ public static unsafe partial class WindowTools {
     [LibraryImport("user32.dll", EntryPoint = "PostMessageW")] [return: MarshalAs(UnmanagedType.Bool)]
     private static partial bool PostMessage(nint window, uint message, nint wParam, nint lParam);
 
+    /// <summary>How close together two presses must be to make a double click (Windows' own setting, in milliseconds).</summary>
+    public static long DoubleClickMs => GetDoubleClickTime();
+    [LibraryImport("user32.dll")] private static partial uint GetDoubleClickTime();
     [LibraryImport("kernel32.dll")] private static partial nint GetCurrentProcess();
     [LibraryImport("psapi.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static partial bool EmptyWorkingSet(nint process);
 
@@ -202,6 +214,17 @@ public static unsafe partial class WindowTools {
 
     /// <summary>A second start lets the copy already running come to the front (Windows gave the start that right, not the copy).</summary>
     public static void LetOthersComeForward() => AllowSetForegroundWindow(-1);
+
+    /// <summary>
+    /// A window the program thinks is up but Windows keeps hidden (a start with "hidden" asked of it can take the first
+    /// showing): shown for real, small in the taskbar when <paramref name="small"/>. Nothing for a window already shown.
+    /// </summary>
+    public static void ShowForReal(nint window, bool small) {
+        const int SW_SHOWMINNOACTIVE = 7, SW_RESTORE = 9;
+        if (window == 0) return;
+        if (!IsWindowVisible(window)) Native.ShowWindow(window, small ? SW_SHOWMINNOACTIVE : SW_RESTORE);
+        else if (!small && IsIconic(window)) Native.ShowWindow(window, SW_RESTORE);
+    }
 
     [LibraryImport("user32.dll")] private static partial short GetAsyncKeyState(int key);
     [LibraryImport("user32.dll")] private static partial int GetSystemMetrics(int index);

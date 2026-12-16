@@ -35,7 +35,16 @@ public sealed record StartArgs {
                 FacesSwitch => ChildJob.Faces,
                 SimilarSwitch => ChildJob.Similar, _ => ChildJob.None
             };
-            if (child != ChildJob.None) return new StartArgs { Child = child, ChildArgs = args.Skip(1).ToArray() };
+            if (child != ChildJob.None) {
+                var positional = new List<string>();
+                string? root = null;
+                for (int i = 1; i < args.Count; i++) {
+                    if (args[i] != "--data") positional.Add(args[i]);
+                    else if (++i < args.Count && !string.IsNullOrWhiteSpace(args[i])) root = args[i];
+                    else return new StartArgs { Child = child };
+                }
+                return new StartArgs { Child = child, ChildArgs = positional, DataRoot = root };
+            }
         }
         string? data = null, oldApp = null, check = null, checkOut = null, open = null;
         bool noFocus = false;

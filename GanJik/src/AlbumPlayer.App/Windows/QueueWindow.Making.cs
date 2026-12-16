@@ -87,17 +87,28 @@ public sealed partial class QueueWindow {
         Closed += (_, _) => catalog.JobsChanged -= RefreshMaking;
     }
 
+    readonly Dictionary<long, int> waitingOrder = new();
+    readonly Dictionary<long, int> completedOrder = new();
+    void MoveEntry(long id, int direction) {
+        waitingOrder.Clear();
+        catalog.Line.Move(id, direction);
+    }
+
     void RefreshMaking() {
         var line = catalog.Line;
-        var entries = line.Snapshot();
+        var waiting = line.Snapshot().Where(e => catalog.Jobs.Find(e.Id)?.IsOpen == true).ToArray();
+        foreach (var entry in waiting) waitingOrder.TryAdd(entry.Id, waitingOrder.Count);
+        IReadOnlyList<MakeEntry> entries = waiting.OrderBy(e => waitingOrder[e.Id]).ToArray();
         var finished = catalog.Jobs.Snapshot()
             .Where(j => !j.IsOpen && j.Kind != JobKind2.Transfer)
-            .OrderByDescending(j => j.EndedAt)
+            .OrderBy(j => completedOrder.GetValueOrDefault(j.Id, int.MaxValue))
+            .ThenByDescending(j => j.EndedAt)
             .ThenByDescending(j => j.Id)
             .ToList();
 
+        foreach (var job in finished) completedOrder.TryAdd(job.Id, completedOrder.Count);
         makingCard.IsVisible = entries.Count > 0 || finished.Count > 0;
-        empty.IsVisible = entries.Count == 0 && finished.Count == 0;
+        emptyPanel.IsVisible = engine.Batches.Count == 0 && !makingCard.IsVisible && attention.Children.Count == 0;
         clear.IsEnabled = engine.Batches.Any(b => !b.Active) || finished.Count > 0;
 
         activeSection.IsVisible = entries.Count > 0;
@@ -105,23 +116,31 @@ public sealed partial class QueueWindow {
             makingShown = "";
             makingRows.Children.Clear();
         } else {
-            makingCount.Text = line.HeldAll
+            makingCount.Text = entries.All(line.StoppedFor)
                 ? MakeTexts.Count.Format(entries.Count) + " · " + MakeTexts.PausedNow.Now
                 : MakeTexts.Count.Format(entries.Count);
             bool paused = line.HeldAll;
             startAll.Content = (paused ? MakeTexts.ResumeQueue : MakeTexts.StartAll).Now;
-            ToolTip.SetTip(startAll, (paused ? MakeTexts.ResumeQueueTip : MakeTexts.StartAllTip).Now);
+            ToolTip.SetTip(startAll, (paused ? MakeTexts.ResumeQueueTip : MakeTexts.StartAllTip).Now +
+                L.P(" 미리 담은 파일과 멈춘 외부 전송은 그대로 둡니다.", " Prepared files and paused uploads are left alone."));
             if (paused) { if (!startAll.Classes.Contains("chosen")) startAll.Classes.Add("chosen"); }
             else startAll.Classes.Remove("chosen");
             holdAll.Content = MakeTexts.PauseQueue.Now;
             ToolTip.SetTip(holdAll, MakeTexts.PauseQueueTip.Now);
-            startAll.IsEnabled = paused || entries.Any(e => !e.Running && line.WhyOf(e) == MakeTexts.Kept.Now);
-            holdAll.IsEnabled = !paused;
-            makingHint.Text = TextRules.KeepWords(MakeTexts.WhenSetting.Now);
+            startAll.IsEnabled = entries.Any(e => !e.External && (paused || !e.Running && line.WhyOf(e) == MakeTexts.Kept.Now));
+            holdAll.IsEnabled = !paused || entries.Any(e => !line.StoppedFor(e));
+            // Explain a shared wait once. Other entries keep their own reason and exit behavior.
+            var kept = entries.Where(e => !e.External && !e.Running && !line.StoppedFor(e) && line.WhyOf(e) == MakeTexts.Kept.Now).ToList();
+            bool shared = kept.Count > 1;
+            bool allStored = shared && kept.All(e => e.Stored != null);
+            makingHint.Text = TextRules.KeepWords(shared
+                ? L.PF("대기 중인 {0}개는 [모두 시작]을 누르면 만들어요.", "Press [Start all] to make the {0} queued items.", kept.Count)
+                    + (allStored ? " " + MakeTexts.KeepOnExit.Now + "." : "")
+                : MakeTexts.WhenSetting.Now);
             if (!Equals(openWhenSetting.Content, MakeTexts.OpenWhenSetting.Now))
                 openWhenSetting.Content = MakeTexts.OpenWhenSetting.Now;
             // The rows are made again only when what is on the line or its order changed; their words and progress change in place.
-            string shape = L.Code + "|" + string.Join(",", entries.Select(e => e.Id + (e.Running ? "r" : "") + (e.Now ? "n" : "") + (e.LiveLog != null ? "l" : "")));
+            string shape = L.Code + "|" + paused + "|" + string.Join(",", entries.Select(e => e.Id + (e.Held ? "h" : e.Running ? "r" : "") + (e.Now ? "n" : "") + (e.LiveLog != null ? "l" : "") + (line.StoppedFor(e) ? "s" : "")));
             if (shape != makingShown) {
                 makingShown = shape;
                 makingRows.Children.Clear();
@@ -129,8 +148,9 @@ public sealed partial class QueueWindow {
             }
             foreach (var row in makingRows.Children.OfType<MakingRowView>()) {
                 var entry = row.Entry;
-                UpdateMakingBar(row.Bar, entry, paused);
-                string text = StateOf(entry, line.WhyOf(entry), paused);
+                UpdateMakingBar(row.Bar, entry, line.StoppedFor(entry));
+                string why = line.WhyOf(entry);
+                string text = StateOf(entry, why, line.StoppedFor(entry), shared && !entry.Running && why == MakeTexts.Kept.Now, allStored);
                 if (row.State.Text != text) row.State.Text = text;
                 row.UpdateLiveLog(expandedLogs.Contains(entry.Id));
             }
@@ -240,7 +260,7 @@ public sealed partial class QueueWindow {
         return MakeTexts.ElapsedMin.Format(total / 60, total % 60);
     }
 
-    string StateOf(MakeEntry entry, string why, bool paused) {
+    string StateOf(MakeEntry entry, string why, bool paused, bool shared = false, bool sharedExit = false) {
         var parts = new List<string>();
         if (!entry.Asked) parts.Add(MakeTexts.MadeByItself.Now);
         var job = catalog.Jobs.Find(entry.Id);
@@ -252,6 +272,7 @@ public sealed partial class QueueWindow {
                 parts.Add(why.Length > 0 ? why : MakeTexts.Waiting.Now);
                 if (job is { Progress: >= 0 }) parts.Add(((int)Math.Floor(job.Progress * 100)).ToString(CultureInfo.InvariantCulture) + "%");
             } else {
+                if (why.Length > 0) parts.Add(why);
                 string detail = job?.Detail ?? "";
                 if (detail.Length > 0 && detail != why) {
                     parts.Add(detail);
@@ -266,8 +287,12 @@ public sealed partial class QueueWindow {
             if (job is { StartedAt: > 0 }) parts.Add(ElapsedWords(job.ElapsedSeconds));
         } else {
             parts.Add(paused ? MakeTexts.PausedNow.Now : MakeTexts.Waiting.Now);
-            if (why.Length > 0 && !paused) parts.Add(why);
+            if (why.Length > 0 && !paused && !shared) parts.Add(why);
         }
+        if (entry.Stored != null && (paused || why == MakeTexts.Kept.Now)) {
+            if (!shared || !sharedExit) parts.Add(MakeTexts.KeepOnExit.Now);
+        }
+        else if (entry.Beside) parts.Add(MakeTexts.SubtitleOnExit.Now);
         return TextRules.KeepWords(string.Join(" · ", parts));
     }
 
@@ -420,15 +445,18 @@ public sealed partial class QueueWindow {
             logBox[!Border.BorderBrushProperty] = logBox.GetResourceObservable("Line").ToBinding();
         }
 
-        if (!entry.Running && !entry.Now) Small(MakeTexts.MakeNow, MakeTexts.MakeNowTip, () => line.MakeNow(id));
+        if (entry.External && line.StoppedFor(entry))
+            Small(new("전송 재개", "Resume sending"), new("이 작업만 이어서 진행합니다. 추가 요금이 발생할 수 있습니다.",
+                "Only this job resumes. Further charges may apply."), () => line.ResumeExternal(id));
+        if ((!entry.Running || entry.Held) && !entry.Now && !line.StoppedFor(entry) && !entry.Beside) Small(MakeTexts.MakeNow, MakeTexts.MakeNowTip, () => line.MakeNow(id));
         if (!entry.Running) {
             // (Earlier or later among those of its kind: what the person asked for stays before what is made by itself.)
             var waiting = entries.Where(e => !e.Running).ToList();
             int at = waiting.IndexOf(entry);
             bool up = at > 0 && waiting[at - 1].Asked == entry.Asked && waiting[at - 1].Now == entry.Now;
             bool down = at >= 0 && at < waiting.Count - 1 && waiting[at + 1].Asked == entry.Asked && waiting[at + 1].Now == entry.Now;
-            Small(MakeTexts.Earlier, null, () => line.Move(id, -1)).IsEnabled = up;
-            Small(MakeTexts.Later, null, () => line.Move(id, 1)).IsEnabled = down;
+            Small(MakeTexts.Earlier, null, () => MoveEntry(id, -1)).IsEnabled = up;
+            Small(MakeTexts.Later, null, () => MoveEntry(id, 1)).IsEnabled = down;
         }
         Small(MakeTexts.TakeOff, MakeTexts.TakeOffTip, () => catalog.Jobs.Cancel(id));
         DockPanel.SetDock(buttons, Dock.Right);
@@ -436,9 +464,9 @@ public sealed partial class QueueWindow {
         var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
         words.Children.Add(new TextBlock { Text = TextRules.KeepWords(entry.Title), FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis });
         var bar = new ProgressBar { Height = 5, MinHeight = 5, Minimum = 0, Maximum = 1, Margin = new Thickness(0, 4, 8, 2), CornerRadius = new CornerRadius(2.5), IsVisible = false };
-        UpdateMakingBar(bar, entry, line.HeldAll);
+        UpdateMakingBar(bar, entry, line.StoppedFor(entry));
         words.Children.Add(bar);
-        var stateBlock = new TextBlock { Text = StateOf(entry, line.WhyOf(entry), line.HeldAll), FontSize = 12, TextWrapping = TextWrapping.Wrap, Classes = { "subtle" } };
+        var stateBlock = new TextBlock { Text = StateOf(entry, line.WhyOf(entry), line.StoppedFor(entry)), FontSize = 12, TextWrapping = TextWrapping.Wrap, Classes = { "subtle" } };
         words.Children.Add(stateBlock);
         row.Children.Add(words);
 

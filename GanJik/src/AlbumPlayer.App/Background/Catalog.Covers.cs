@@ -12,6 +12,7 @@ namespace AlbumPlayer.App.Background;
 
 /// <summary>What a cover is to be made from: the original, the part of it, and how it is turned and adjusted.</summary>
 public sealed record CoverDraft {
+    public bool? Export { get; init; }
     /// <summary>The original, as Windows names it now.</summary>
     public required string Path { get; init; }
     /// <summary>What the folder's list knows of it (size, times, file number); null to ask the disk.</summary>
@@ -75,9 +76,9 @@ public sealed partial class Catalog {
         SweepFullParts();
         // (The copies to play 4K videos from: their list, read behind. One there plays without the tools.)
         StartCopies();
+        ReadWaiting();
         if (FfmpegPath == null) return;
         ReadWants();
-        ReadWaiting();
         string driver = "";
         try { driver = Graphics.DriverSignature(); } catch (Exception problem) { ErrorLog.Quiet(problem); }
         clips = new ClipMaker(FfmpegPath, paths.WorkDir, new H264Chooser(FfmpegPath, Path.Combine(paths.Root, "encoder.txt"), driver), FfprobePath);
@@ -126,7 +127,7 @@ public sealed partial class Catalog {
     // is looking at a file on it, so it is awake) and gets its record. Null when it can't be told (a cloned disk).
     // A letter that only stands for a folder or a share (a network drive, subst) is taken for what it stands for, the way the
     // file work and [Keep] take it: a file there has one record, whichever way it was opened.
-    async Task<StoredPath?> StoreFor(string path) {
+    internal async Task<StoredPath?> StoreFor(string path) {
         path = Volumes.RealPath(path);
         if (path.StartsWith(@"\\", StringComparison.Ordinal)) return new StoredPath(StoredPath.NoVolume, path);
         // The table of drives is a moment old, and at the start only assumed from last time until every drive has answered (a
@@ -144,6 +145,7 @@ public sealed partial class Catalog {
         var volumes = await library.LoadVolumes().ConfigureAwait(false);
         var table = new VolumeTable(volumes, all);
         Swap(m => m.WithVolumes(table));
+        drives = all;
         return table.TryStore(path, out var place) ? place : null;
     }
 
@@ -169,6 +171,10 @@ public sealed partial class Catalog {
         var have = model.ItemAt(place.Value, caseExact);
         // (Another file may have the name by now: the record goes to its own first, where that is found.)
         if (have != null && file != null && !LooksSame(have, file)) have = await StillAt(have, path, place.Value, caseExact).ConfigureAwait(false);
+        if (have != null && file != null && !MayBeSame(have, file)) {
+            if (!await MakeRoom(path, file, caseExact).ConfigureAwait(false)) return null;
+            have = null;
+        }
         if (have != null) return have;
         // Restored from the Recycle Bin, and its folder was not read since: it has its record, no new one is made.
         // (Of a file the program made this moment it is never asked: it may be the same to the last byte, and is not that one.)
@@ -288,10 +294,9 @@ public sealed partial class Catalog {
                         DeleteFolderQuietly(paths.CoverFolder(saved.Id));
                         return new CoverOutcome(null, problem.Message);
                     }
-                    // From here on the cover has its number and is held by it: it can't be thrown away while the
-                    // few seconds that move in its tile are being made.
+                    // Keep the picture on disk while handing it to the preview job.
                     hold.Dispose();
-                    hold = Guard.Take(draft.Path, saved.Id, "cover");
+                    hold = Guard.Take(draft.Path, saved.Id, "cover", allowsCoverBin: true);
                 } else {
                     // A changed cover is written as a new file beside the old one; the record then points at the new one.
                     int revision = existing.Revision + 1;
@@ -353,12 +358,14 @@ public sealed partial class Catalog {
                 // The picture at the original's size too, when the settings ask for it: behind, now that the thumbnail is
                 // saved and shown. From the picture in hand when that is at the original's size (a video's scene always is),
                 // else from the file, read again whole (a photo was read no bigger than the thumbnail needed).
+                Task? full = null;
                 if (AppState.Settings.Get(AppSettings.CoverFull)) {
                     bool whole = picture.Width == sourceWidth && picture.Height == sourceHeight;
                     string file = draft.Frame != null ? "" : outside ? Path.Combine(paths.CoverFolder(cover.Id), cover.OutsidePicture) : draft.Path;
                     handedOn = whole;
-                    QueueFull(cover, draft.Crop, draft.Rotation, adjust, draft.Spots, whole ? picture : null, sourceWidth, sourceHeight, file);
+                    full = QueueFull(cover, draft.Crop, draft.Rotation, adjust, draft.Spots, whole ? picture : null, sourceWidth, sourceHeight, file);
                 }
+                UpdateExport(cover, draft.Export, full);
                 return new CoverOutcome(cover);
             } finally { if (!handedOn) picture.Dispose(); }
         } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException or IOException or UnauthorizedAccessException or TaskCanceledException) {
@@ -417,21 +424,19 @@ public sealed partial class Catalog {
             string stem = NewFiles.StemFor(PathText.NameOf(original ?? full), cover.SceneMs, CoverTexts.EditedSuffix.Now);
             foreach (string where in ViewerSetup.NewFilePlaces(wanted)) {
                 try {
-                    string? written = await Disk.Run(where, WorkRank.OnScreen, () => {
-                        Directory.CreateDirectory(where);
-                        string file = Pictures.ReserveName(where, stem, ".jpg");
-                        try { File.Copy(full, file, true); }
-                        catch { DeleteQuietly(file); throw; }
-                        return file;
-                    }).ConfigureAwait(false);
-                    if (written != null && original != null) _ = NoteMade(written, original, MadeHow.NewFile, cover.SceneMs);
+                    string? written = await Disk.Run(where, WorkRank.OnScreen, () =>
+                        SaveNewJpg(where, stem, part => File.Copy(full, part))).ConfigureAwait(false);
+                    if (written != null && original != null && SameSource(Model, cover.ItemId, original))
+                        _ = NoteMade(written, original, MadeHow.NewFile, cover.SceneMs);
                     if (written != null) return (written, !PathText.Same(where, wanted), null);
                 } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or NotSupportedException) { ErrorLog.Quiet(problem); }
             }
             return (null, false, CoverTexts.FileNotSaved);
         }
         // (Without its original there is no place to put the new file beside, and nothing to tie it to.)
-        if (original == null) return (null, false, CoverTexts.SaveFileNoOriginal);
+        if (original == null || !cover.IsOutside && !SameSource(Model, cover.ItemId, original))
+            return (null, false, CoverTexts.SaveFileNoOriginal);
+        if (!cover.Drawings.IsEmpty) return (null, false, CoverTexts.FileNotSaved);
         var draft = new CoverDraft {
             Path = original, CoverId = cover.Id, SceneMs = cover.SceneMs, Crop = cover.Crop, Rotation = cover.Rotation, Adjust = cover.Adjust, Spots = cover.Spots,
         };
@@ -448,18 +453,33 @@ public sealed partial class Catalog {
             if (video && read.Item2 == null) return (null, false, CoverTexts.FileNotSaved);
             scene = read.Item2;
         }
-        var (file, elsewhere) = await WriteNewFile(draft, scene).ConfigureAwait(false);
+        var (file, elsewhere) = await WriteNewFile(draft, scene, cover).ConfigureAwait(false);
         return file != null ? (file, elsewhere, null) : (null, false, CoverTexts.FileNotSaved);
     }
 
+    // A partly written file never takes the final name. A simultaneous save wins its own name.
+    static string SaveNewJpg(string folder, string stem, Action<string> write) {
+        Directory.CreateDirectory(folder);
+        string part = Path.Combine(folder, Guid.NewGuid().ToString("N") + ".tmp");
+        try {
+            write(part);
+            for (int n = 1; ; n++) {
+                string target = Path.Combine(folder, (n == 1 ? stem : $"{stem} ({n})") + ".jpg");
+                try { File.Move(part, target); return target; }
+                catch (IOException) when (File.Exists(target)) { }
+            }
+        } finally { DeleteQuietly(part); }
+    }
+
     // The picture is the upright source when it is given (it is disposed here); else it is read as a cover is.
-    Task<(string? File, bool Elsewhere)> WriteNewFile(CoverDraft draft, SKBitmap? source = null) => Task.Run(async () => {
+    Task<(string? File, bool Elsewhere)> WriteNewFile(CoverDraft draft, SKBitmap? source = null, CoverRecord? saved = null) => Task.Run(async () => {
         using var hold = Guard.Take(draft.Path, draft.CoverId, "new file");
         try {
             var existing = draft.CoverId != 0 ? model.Cover(draft.CoverId) : null;
             var (picture, sourceWidth, sourceHeight) = source != null ? (source, source.Width, source.Height) : await ReadSource(draft, existing, 16384).ConfigureAwait(false);
             if (picture == null) return ((string?)null, false);
             using (picture) {
+                if (saved is { IsOutside: false } && !SameSource(Model, saved.ItemId, draft.Path)) return ((string?)null, false);
                 var plan = CoverPlan.From(sourceWidth, sourceHeight, draft.Crop, draft.Rotation, 16384);
                 using var still = CoverRender.Render(picture, plan.Inside(), draft.Adjust.Clamped(), draft.Spots);
                 string together = ViewerSetup.NewFilesFolder();
@@ -467,16 +487,11 @@ public sealed partial class Catalog {
                 string stem = NewFiles.StemFor(PathText.NameOf(draft.Path), draft.SceneMs, CoverTexts.EditedSuffix.Now);
                 foreach (string where in ViewerSetup.NewFilePlaces(wanted)) {
                     try {
-                        string? written = await Disk.Run(where, WorkRank.OnScreen, () => {
-                            Directory.CreateDirectory(where);
-                            // (The name is taken before the picture is written: nothing that was there is written over.)
-                            string file = Pictures.ReserveName(where, stem, ".jpg");
-                            try { Pictures.SaveJpeg(still, file, 95); }
-                            catch { DeleteQuietly(file); throw; }
-                            return file;
-                        }).ConfigureAwait(false);
+                        string? written = await Disk.Run(where, WorkRank.OnScreen, () =>
+                            SaveNewJpg(where, stem, part => Pictures.SaveJpeg(still, part, saved == null ? 95 : FullQuality))).ConfigureAwait(false);
                         // The new file stays tied to its original (behind; whoever asked does not wait for it).
-                        if (written != null) _ = NoteMade(written, draft.Path, MadeHow.NewFile, draft.SceneMs);
+                        if (written != null && (saved == null || SameSource(Model, saved.ItemId, draft.Path)))
+                            _ = NoteMade(written, draft.Path, MadeHow.NewFile, draft.SceneMs);
                         return (written, !PathText.Same(where, wanted));
                     } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException or NotSupportedException) { ErrorLog.Quiet(problem); }
                 }
@@ -596,6 +611,7 @@ public sealed partial class Catalog {
     /// <summary>The request as it is made: how hard a webp is worked on is the options' to say.</summary>
     public static MovingRequest WithWork(MovingRequest request) => request with {
         WebpWork = AppState.Settings.Get(AppSettings.MovingWebpWork) switch { AppSettings.WebpQuick => 1, AppSettings.WebpQuickest => 2, _ => 0 },
+        SoundChain = SoundRules.Chain(AppState.Settings),
     };
 
     /// <summary>Makes a GIF or WebP that is there already smaller: a copy beside it, never over anything. Null: it is not a moving picture.
@@ -676,8 +692,9 @@ public sealed partial class Catalog {
     /// changed right now is left alone. Returns the ones that go.</summary>
     public IReadOnlyList<long> TrashCovers(IReadOnlyCollection<long> coverIds) {
         var seen = model;
-        var going = coverIds.Where(id => !Guard.HoldsCover(id) && seen.Cover(id) is { TrashedUtc: 0 }).Distinct().ToList();
+        var going = coverIds.Where(id => !Guard.BlocksCoverBin(id) && seen.Cover(id) is { TrashedUtc: 0 }).Distinct().ToList();
         if (!canWrite || going.Count == 0) return [];
+        foreach (long id in going) CancelExport(id);
         long time = Clock.NowUtc();
         OnRecordsLine(() => {
             Swap(m => m.WithCovers(going.Select(m.Cover).Where(c => c is { TrashedUtc: 0 }).Select(c => c! with { TrashedUtc = time })));
@@ -808,7 +825,7 @@ public sealed partial class Catalog {
         string? folder = PathText.Parent(full);
         string name = PathText.NameOf(full);
         if (folder != null && Listings.Find(folder) is { } listing)
-            foreach (var file in listing.Files) if (string.Equals(file.Name, name, listing.NameComparison)) return file;
+            foreach (var file in listing.Files) if (string.Equals(file.Name, name, listing.NameComparison) && MayBeSame(item, file)) return file;
         return new FileEntry {
             Name = name, Size = item.Size, ModifiedFt = item.ModifiedFt, CreatedFt = item.CreatedFt, FileId = item.FileId,
             Kind = (MediaKind)(int)item.Kind, Width = item.Width, Height = item.Height,

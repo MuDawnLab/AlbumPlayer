@@ -56,9 +56,10 @@ public sealed class FolderPane : DockPanel {
 
     public event Action<string>? Opened;
     public event Action<string?, Control>? MenuAsked;
-    /// <summary>The person is choosing here now (a press, a range, a right click on a folder): what is chosen among the
-    /// tiles is let go, so a key goes only to what was pressed last.</summary>
-    public event Action? Taken;
+    /// <summary>True when tiles selected in the other pane should stay selected.</summary>
+    internal event Action<bool>? Taken;
+    internal bool PickMode { get; set; }
+    internal int ChosenCount => chosen.Count;
     /// <summary>Its height or fold changed: the window places it again.</summary>
     public event Action? Resized;
     /// <summary>A folder was pressed and pulled away: the chosen folders are being dragged.</summary>
@@ -384,11 +385,11 @@ public sealed class FolderPane : DockPanel {
         // The scroll bar and the line of column names keep their own clicks: nothing is let go, no range begins, no menu opens.
         if (OnBar(e.Source) || point.Position.Y + offset < HeaderRow) return;
         int at = FolderAt(point.Position);
-        bool control = (e.KeyModifiers & KeyModifiers.Control) != 0;
+        bool control = PickMode || (e.KeyModifiers & KeyModifiers.Control) != 0;
         if (point.Properties.IsLeftButtonPressed) {
             bool doubleOpen = AppState.Settings.Get(AppSettings.OpenBy) != AppSettings.OpenSingle;
             if (at >= 0 && e.ClickCount == 2) {
-                if (doubleOpen) Opened?.Invoke(folders[at]);
+                if (doubleOpen || PickMode) Opened?.Invoke(folders[at]);
                 e.Handled = true;
                 return;
             }
@@ -398,7 +399,7 @@ public sealed class FolderPane : DockPanel {
             if (path != null && !keep && !chosen.Remove(path)) chosen.Add(path);
             if (at >= 0 && !control) { pressArgs = e; pressAt = point.Position; pressFolder = at; } else pressFolder = -1;
             if (at < 0) Arm(e, point.Position, right: false, control);
-            Taken?.Invoke();
+            Taken?.Invoke(control);
             Focus();
             surface.InvalidateVisual();
             e.Handled = true;
@@ -413,13 +414,14 @@ public sealed class FolderPane : DockPanel {
 
     // ----- a range, as over the tiles: the right button anywhere, the left one from empty space -----
 
-    bool armed, drawing, drawRight;
+    bool armed, drawing, drawRight, drawAdds;
     Point drawFrom, drawTo;   // (on the whole list, however far it is scrolled)
     HashSet<string> drawBase = new();
 
     void Arm(PointerPressedEventArgs e, Point at, bool right, bool control) {
         armed = true;
         drawRight = right;
+        drawAdds = control;
         drawFrom = drawTo = new Point(at.X, at.Y + offset);
         drawBase = control ? new HashSet<string>(chosen, StringComparer.Ordinal) : new HashSet<string>(StringComparer.Ordinal);
         e.Pointer.Capture(this);
@@ -432,7 +434,6 @@ public sealed class FolderPane : DockPanel {
             drawing = true;
             hover = -1;
             ToolTip.SetTip(surface, null);
-            Taken?.Invoke();
         }
         var area = new Rect(drawFrom, drawTo).Normalize();   // (drawn upward or to the left as well)
         ClearChosen();
@@ -446,6 +447,7 @@ public sealed class FolderPane : DockPanel {
                 // What was chosen before and is touched is let go again (Ctrl), as in File Explorer.
                 if (new Rect(6 + column * cellWidth, HeaderRow + row * cellHeight, cellWidth, cellHeight).Deflate(1).Intersects(area) && !chosen.Add(folders[folder])) chosen.Remove(folders[folder]);
             }
+        Taken?.Invoke(drawAdds);
         surface.InvalidateVisual();
     }
 
@@ -471,8 +473,12 @@ public sealed class FolderPane : DockPanel {
         e.Handled = true;
         if (!menu) return;   // no menu after drawing
         int at = FolderAt(e.GetPosition(surface));
-        if (at >= 0 && !chosen.Contains(folders[at])) { ClearChosen(); chosen.Add(folders[at]); surface.InvalidateVisual(); }
-        if (at >= 0) Taken?.Invoke();
+        if (at >= 0 && !chosen.Contains(folders[at])) {
+            ClearChosen();
+            chosen.Add(folders[at]);
+            Taken?.Invoke(false);
+            surface.InvalidateVisual();
+        }
         MenuAsked?.Invoke(at >= 0 ? folders[at] : null, surface);
     }
 

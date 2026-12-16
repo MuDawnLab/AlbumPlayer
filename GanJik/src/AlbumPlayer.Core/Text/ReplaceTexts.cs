@@ -12,7 +12,9 @@ public static class ReplaceTexts {
     /// <summary>What the queue window calls it.</summary>
     public static readonly LocalText Job = new("원본 자리에 저장 · {0}", "Saving in the original’s place · {0}");
     public static readonly LocalText Done = new("원본 자리에 저장했어요. 옛 파일은 휴지통에 있어요", "Saved in the original’s place. The old file is in the Recycle Bin");
-    public static readonly LocalText Failed = new("원본 자리에 저장하지 못했어요. 원본은 그대로예요", "It couldn’t be saved in the original’s place. The original is as it was");
+    public static readonly LocalText Failed = new("원본 교체를 마치지 못했습니다. 원래 폴더와 휴지통을 확인하세요.", "Replacement failed. Check the original folder and the Recycle Bin.");
+    public static readonly LocalText OtherName = new("같은 이름의 파일이 있어 편집본을 다른 이름으로 저장했습니다. 원본은 휴지통에서 확인하세요. 편집본 위치는 {0}입니다.", "The name was taken. Check the Recycle Bin for the original. The edited file was saved as {0}.");
+    public static readonly LocalText CheckArrival = new("편집본을 확인할 수 없어 되돌리기를 중단했습니다. 휴지통과 다음 위치를 확인하세요. {0}", "The edited file could not be verified. Undo is unavailable. Check the Recycle Bin and {0}.");
     public static readonly LocalText NoBin = new("이 드라이브에는 휴지통이 없어서 원본은 그대로 두었어요", "This drive has no Recycle Bin, so the original was left as it is");
     public static readonly LocalText NoBinKept = new(
         "이 드라이브에는 휴지통이 없어서 원본은 그대로 두고 새 파일로 저장했어요",

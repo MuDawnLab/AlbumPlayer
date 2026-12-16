@@ -22,8 +22,10 @@ public enum CutTrouble { None, Stopped, CantCopy, TooShortForCopy, Unreadable, N
 /// <param name="Pieces">The parts of the original the new video holds, in its order, as they really begin and end (null: from
 /// <paramref name="StartMs"/> to <paramref name="EndMs"/>).</param>
 /// <param name="SourceMs">How long the original is (0: not read).</param>
+/// <param name="FellBack">Asked quick and exact, but this video or this PC couldn't be cut that way, so it was made again whole.</param>
+/// <param name="BurnLeft">The subtitles were to be drawn in, but there were none that could be.</param>
 public sealed record CutOutcome(string? File, bool Elsewhere, double StartMs, double EndMs, CutTrouble Trouble, string Problem = "", bool SubtitlesLeft = false,
-    double StayedMs = 0, double LengthMs = 0, IReadOnlyList<Part>? Pieces = null, double SourceMs = 0) {
+    double StayedMs = 0, double LengthMs = 0, IReadOnlyList<Part>? Pieces = null, double SourceMs = 0, bool FellBack = false, bool BurnLeft = false) {
     public static CutOutcome Not(CutTrouble trouble, string problem = "") => new(null, false, 0, 0, trouble, problem);
 
     /// <summary>How the times of the original are found in the new video (null: not known).</summary>
@@ -72,26 +74,31 @@ public sealed partial class Catalog {
     }
 
     /// <summary>Cuts the part of a video into a new video file where new files go, as a job behind with [Stop] in the list of work.
-    /// <paramref name="exact"/>: made again from the very start (an MP4); else copied with the quality as it is.</summary>
+    /// <paramref name="how"/>: made again only near the cuts with the rest copied (the kind of file stays; made again whole when that
+    /// can't be done here), made again from the very start (an MP4), or copied with the quality as it is.</summary>
     /// <param name="why">Told why it waits, whenever that changes ("" while it is made), any thread.</param>
-    public Task<CutOutcome> CutPart(string source, Part part, bool exact, Action<double>? told = null, Action<string>? why = null) =>
-        CutPart(source, part, exact, told, why, known: 0, kept: false);
+    /// <param name="ending">Put after the original's name instead of the part's start time ("_part2" for a part saved one by one).</param>
+    /// <param name="burn">The subtitles shown, drawn into its pictures (it is then made again whole); null: none.</param>
+    public Task<CutOutcome> CutPart(string source, Part part, CutHow how, Action<double>? told = null, Action<string>? why = null, string ending = "", SubtitleBurn? burn = null) =>
+        CutPart(source, part, how, told, why, known: 0, kept: false, ending, KeepBurn(burn));
 
     /// <param name="known">The record its original was followed by in the last run (0: none).</param>
     /// <param name="kept">It was kept from the last run (it keeps the line stopped when it was stopped then).</param>
-    Task<CutOutcome> CutPart(string source, Part part, bool exact, Action<double>? told, Action<string>? why, long known, bool kept) {
+    Task<CutOutcome> CutPart(string source, Part part, CutHow how, Action<double>? told, Action<string>? why, long known, bool kept, string ending = "", SubtitleBurn? burn = null) {
+        if (burn != null) how = CutHow.Exact;
         string title = CutTexts.Job.Format(PathText.NameOf(source));
         var job = Jobs.Start(JobKind2.Make, title, doing: CutTexts.Doing.Now);
         // In the line of makings from the moment it is asked for, and kept in the list of what waits on C: (made at the next
         // start when the program is closed or the computer goes off first).
         var (now, ready, id) = Follow(source, known);
-        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready, CutLine(source, part, exact, id), kept);
+        var entry = FfmpegPath == null ? null : Line.Add(job, asked: true, title, now, ready, CutLine(source, part, how, id, ending, burn), kept);
         if (entry != null) entry.Told = why;
         var work = Task.Run(async () => {
             CutOutcome outcome;
-            try { outcome = entry == null ? CutOutcome.Not(CutTrouble.Failed, "no FFmpeg") : await InLine(entry, now, source, part, exact, job, told).ConfigureAwait(false); }
+            try { outcome = entry == null ? CutOutcome.Not(CutTrouble.Failed, "no FFmpeg") : await InLine(entry, now, source, part, how, ending, burn, job, told).ConfigureAwait(false); }
             catch (OperationCanceledException) { outcome = CutOutcome.Not(CutTrouble.Stopped); }
             catch (Exception problem) { ErrorLog.Quiet(problem); outcome = CutOutcome.Not(CutTrouble.Failed, problem.Message); }
+            LetGoOfBurn(burn);
             if (outcome.File != null) { job.Done(); Made(outcome.File); }
             else if (outcome.Trouble == CutTrouble.Stopped) job.Cancelled();
             else job.Failed(WordsFor(outcome));
@@ -113,20 +120,31 @@ public sealed partial class Catalog {
 
     // In the line of makings (MakeLine: one at a time, resting while a video plays as the settings say), from where the original is
     // when its turn comes. Nothing is made and no name is taken before that.
-    async Task<CutOutcome> InLine(MakeEntry entry, Func<string?> now, string source, Part part, bool exact, JobRegistry.Handle job, Action<double>? told) {
+    async Task<CutOutcome> InLine(MakeEntry entry, Func<string?> now, string source, Part part, CutHow how, string named, SubtitleBurn? burn, JobRegistry.Handle job, Action<double>? told) {
         try {
             while (true) {
                 using var turn = await Line.Take(entry, job.Stop).ConfigureAwait(false);
                 using var either = CancellationTokenSource.CreateLinkedTokenSource(job.Stop, turn.Again);
                 try {
-                    using (turn.Tools()) return await Cut(now() ?? source, part, exact, job, told, either.Token).ConfigureAwait(false);
+                    using (turn.Tools()) return await Cut(now() ?? source, part, how, named, burn, job, told, either.Token).ConfigureAwait(false);
                 } catch (OperationCanceledException) when (!job.Stop.IsCancellationRequested && turn.Again.IsCancellationRequested) { }
             }
         } finally { Line.Leave(entry); }
     }
 
-    async Task<CutOutcome> Cut(string source, Part part, bool exact, JobRegistry.Handle job, Action<double>? told, CancellationToken stop) {
+    // Quick and exact first; when this video or this PC can't be cut that way, nothing of that try is left and the part is made again whole.
+    async Task<CutOutcome> Cut(string source, Part part, CutHow how, string named, SubtitleBurn? burn, JobRegistry.Handle job, Action<double>? told, CancellationToken stop) {
+        if (how == CutHow.Quick && await CutOnce(source, part, CutHow.Quick, named, null, job, told, stop).ConfigureAwait(false) is { } quick) return quick;
+        var made = await CutOnce(source, part, how == CutHow.Copy ? CutHow.Copy : CutHow.Exact, named, how == CutHow.Exact ? burn : null, job, told, stop).ConfigureAwait(false) ?? CutOutcome.Not(CutTrouble.Failed);
+        return how == CutHow.Quick && made.Trouble == CutTrouble.None ? made with { FellBack = true } : made;
+    }
+
+    // Null: quick and exact can't be done for this video here (nothing of it is left).
+    async Task<CutOutcome?> CutOnce(string source, Part part, CutHow how, string nameEnding, SubtitleBurn? burn, JobRegistry.Handle job, Action<double>? told, CancellationToken stop) {
         if (FfmpegPath is not { } ffmpeg || FfprobePath is not { } ffprobe) return CutOutcome.Not(CutTrouble.Failed, "no FFmpeg");
+        bool exact = how == CutHow.Exact, quick = how == CutHow.Quick;
+        // (Quick and exact keeps the original's kind of file, and only some kinds can be joined that way.)
+        if (quick && !SmartCut.FileKindFits(source)) return null;
         // The original is not moved, renamed or sent away while it is read.
         using var hold = Guard.Take(source, 0, "new file");
         // Its length and size, and where a copy really begins.
@@ -134,16 +152,17 @@ public sealed partial class Catalog {
             var read = Ffmpeg.Probe(ffprobe, source, stop);
             long size = 0;
             try { size = new FileInfo(source).Length; } catch (Exception problem) when (problem is IOException or UnauthorizedAccessException) { }
-            return (read, size, exact || read == null ? null : KeyBefore(ffprobe, source, part.StartMs, stop));
+            return (read, size, how != CutHow.Copy || read == null ? null : KeyBefore(ffprobe, source, part.StartMs, stop));
         }, stop).ConfigureAwait(false);
         if (facts is not { DurationMs: > 0 }) return CutOutcome.Not(CutTrouble.Unreadable);
-        double startMs = exact ? part.StartMs : Math.Min(part.StartMs, key ?? part.StartMs);
+        double startMs = how != CutHow.Copy ? part.StartMs : Math.Min(part.StartMs, key ?? part.StartMs);
         double endMs = Math.Min(part.EndMs, facts.DurationMs);
         string ending = exact ? ".mp4" : Path.GetExtension(source);
         string together = ViewerSetup.NewFilesFolder();
         string wanted = NewFiles.FolderFor(source, AppState.Settings.Get(AppSettings.NewFilePlace), together);
-        string stem = NewFiles.StemFor(PathText.NameOf(source), startMs, "");
-        long need = exact ? 0 : CutRules.Expected(bytes, facts.DurationMs, endMs - startMs);
+        string stem = nameEnding.Length > 0 ? NewFiles.StemFor(PathText.NameOf(source), null, nameEnding) : NewFiles.StemFor(PathText.NameOf(source), startMs, "");
+        // (Quick and exact: the stretches lie beside the new file until they are joined into it.)
+        long need = exact ? 0 : CutRules.Expected(bytes, facts.DurationMs, endMs - startMs) * (quick ? 2 : 1);
 
         // The name first, then the hidden file beside it, in the places new files go, in order.
         (string Final, string Temp, string Where)? spot = null;
@@ -171,6 +190,8 @@ public sealed partial class Catalog {
         if (spot is not { } at) return missing > 0 ? CutOutcome.Not(CutTrouble.NoRoom, FileTexts.NoRoom.Format(FileTexts.Bytes(missing))) : CutOutcome.Not(CutTrouble.Failed);
         var (named, temp, place) = at;
         bool placed = false;
+        var stretches = new List<string>();
+        string sound = SoundRules.Chain(AppState.Settings);
         try {
             double length = Math.Max(1, endMs - startMs);
             void Told(string line) {
@@ -179,8 +200,26 @@ public sealed partial class Catalog {
                 job.Report(share);
                 told?.Invoke(share);
             }
-            bool subtitlesLeft = false;
-            if (!exact) {
+            bool subtitlesLeft = false, burnLeft = false;
+            if (quick) {
+                SmartOutcome made;
+                string place2 = place, named2 = named;
+                using (BehindThreads.Enter())
+                    made = new SmartCutter(ffmpeg, ffprobe).Make(source, [new Part(startMs, endMs)], temp, n => {
+                        var files = HiddenBeside(place2, named2, n);
+                        stretches.AddRange(files);
+                        return files;
+                    }, QuickH264(stop), MathParams.Current.QuickCutQuality, MathParams.Current.QuickCutReach, sound, stop, share => {
+                        share = Math.Clamp(share, 0, 1);
+                        job.Report(share);
+                        told?.Invoke(share);
+                    });
+                foreach (string stretch in stretches) if (FileCopier.DeleteTemp(stretch)) CutJournal.Remove(CutJournalFile, stretch);
+                if (made.End != SmartEnd.Made) return null;
+                startMs = made.Pieces[0].StartMs;
+                endMs = made.Pieces[^1].EndMs;
+                subtitlesLeft = made.SubtitlesLeft;
+            } else if (!exact) {
                 // The copy itself runs outside the drive's line, as a copy in the file queue does (its own thread), so the short
                 // readings the screen needs from that drive meanwhile (a folder opened for the first time, a video's subtitles) do
                 // not stand behind it for as long as it takes. They are short, so the copy only slows for those moments; and one
@@ -188,7 +227,7 @@ public sealed partial class Catalog {
                 int way = -1;
                 for (int w = 0; w < CutRules.Ways; w++) {
                     stop.ThrowIfCancellationRequested();
-                    var (exit, errors) = Ffmpeg.RunLines(ffmpeg, CutRules.CopyArguments(source, temp, part.StartMs, endMs, w), CutTimeoutMs, stop, Told);
+                    var (exit, errors) = Ffmpeg.RunLines(ffmpeg, CutRules.CopyArguments(source, temp, part.StartMs, endMs, w, sound), CutTimeoutMs, stop, Told);
                     if (exit == 0 && Usable(ffprobe, temp, stop)) { way = w; break; }
                     ErrorLog.Note("Cutting a part", "way " + w + ": " + LastLines(errors));
                     Empty(temp);
@@ -197,7 +236,13 @@ public sealed partial class Catalog {
                 subtitlesLeft = way == CutRules.Ways - 1 && HasSubtitles(ffprobe, source, stop);
             } else {
                 CutTrouble made;
-                using (BehindThreads.Enter()) made = MakeExact(ffmpeg, ffprobe, source, temp, part.StartMs, endMs, facts, stop, Told);
+                string taken = "", burnFilter = "";
+                if (burn != null) {
+                    if (BurnFile(ffmpeg, source, burn, stop, out taken) is { } drawn) burnFilter = BurnRules.Filter(drawn, burn, ViewerSetup.FontsFolder(paths), part.StartMs / 1000);
+                    else burnLeft = true;
+                }
+                try { using (BehindThreads.Enter()) made = MakeExact(ffmpeg, ffprobe, source, temp, part.StartMs, endMs, facts, sound, burnFilter, stop, Told); }
+                finally { DeleteTaken(taken); }
                 if (made != CutTrouble.None) return CutOutcome.Not(made);
             }
             stop.ThrowIfCancellationRequested();
@@ -209,10 +254,26 @@ public sealed partial class Catalog {
             CutJournal.Remove(CutJournalFile, temp);
             // The new file stays tied to its original (behind; nobody waits for it).
             _ = NoteMade(named, source, MadeHow.PartCut, startMs, realEnd);
-            return new CutOutcome(named, !PathText.Same(place, wanted), startMs, realEnd, CutTrouble.None, "", subtitlesLeft, SourceMs: facts.DurationMs);
+            return new CutOutcome(named, !PathText.Same(place, wanted), startMs, realEnd, CutTrouble.None, "", subtitlesLeft,
+                LengthMs: realEnd - startMs, SourceMs: facts.DurationMs, BurnLeft: burnLeft);
         } finally {
-            if (!placed) LetGo(temp, named);
+            if (!placed) {
+                foreach (string stretch in stretches) LetGo(stretch, named);
+                LetGo(temp, named);
+            }
         }
+    }
+
+    // The H.264 encoders quick and exact tries, in the order they were found to work here (as a part made again whole tries them).
+    IReadOnlyList<SmartCut.Encoder> QuickH264(CancellationToken stop) {
+        if (clips is not { } maker) return [];
+        var usual = maker.Encoders.Choose(stop);
+        if (usual == H264Encoder.None) return [];
+        return H264Chooser.ToTry(usual).Select(e => e switch {
+            H264Encoder.MediaFoundationHardware => SmartCut.Encoder.H264WindowsHardware,
+            H264Encoder.MediaFoundationSoftware => SmartCut.Encoder.H264WindowsSoftware,
+            _ => SmartCut.Encoder.H264OpenH264,
+        }).ToList();
     }
 
     // What was made for one cut goes, and its line in the list with it once nothing of it is left: the hidden file being written, and the
@@ -241,18 +302,19 @@ public sealed partial class Catalog {
     }
 
     // Made again, with the encoders in the order they were found to work (as the moving part of a tile is made).
-    CutTrouble MakeExact(string ffmpeg, string ffprobe, string source, string temp, double startMs, double endMs, MediaFacts facts, CancellationToken stop, Action<string> told) {
+    // (burn: the filters that draw the subtitles first, "" for none.)
+    CutTrouble MakeExact(string ffmpeg, string ffprobe, string source, string temp, double startMs, double endMs, MediaFacts facts, string sound, string burn, CancellationToken stop, Action<string> told) {
         if (clips is not { } maker) return CutTrouble.NoEncoder;
         var usual = maker.Encoders.Choose(stop);
         if (usual == H264Encoder.None) return CutTrouble.NoEncoder;
         var (width, height) = facts.Upright;
         double rate = Ffmpeg.PicturesASecond(ffprobe, source, stop);
-        string chain = CutRules.ExactChain(width, height, Untagged(source));
+        string chain = (burn.Length > 0 ? burn + "," : "") + CutRules.ExactChain(width, height, Untagged(source));
         bool usualTried = false;
         foreach (var encoder in H264Chooser.ToTry(usual)) {
             stop.ThrowIfCancellationRequested();
             if (encoder == usual) usualTried = true;
-            var (exit, errors) = Ffmpeg.RunLines(ffmpeg, CutRules.ExactArguments(source, temp, startMs, endMs, chain, H264.Arguments(encoder, ExactQuality, width, height, rate)), CutTimeoutMs, stop, told);
+            var (exit, errors) = Ffmpeg.RunLines(ffmpeg, CutRules.ExactArguments(source, temp, startMs, endMs, chain, H264.Arguments(encoder, ExactQuality, width, height, rate), sound), CutTimeoutMs, stop, told);
             if (exit == 0 && Usable(ffprobe, temp, stop)) {
                 if (encoder != usual && usualTried) maker.Encoders.Doubt(usual, stop);
                 return CutTrouble.None;

@@ -16,12 +16,12 @@ namespace AlbumPlayer.App.Viewer;
 /// The [렉 줄이기] window, opened from the small window that comes up when a lag was judged or from the controls window:
 /// explains the current stutter cause and video spec in plain language, offers 1-click
 /// [렉 줄이는 설정 자동 적용] with 1-click [원래대로 되돌리기] snapshot rollback,
-/// links to [직접 설정 보러 가기] and (when AI is ready) [AI로 원인 자세히 보기],
+/// a link to playback settings,
 /// and, while that small window may come up, a link that turns it off (<see cref="AppSettings.LagAutoHint"/>).
 /// </summary>
 public sealed class LagFixWindow : ToolWindow {
     readonly TextBlock title, specLine, causeLine, helpLine, resultLine;
-    readonly Button applyButton, undoButton, optionsButton, aiButton, hideButton;
+    readonly Button applyButton, undoButton, optionsButton, hideButton;
     bool leaving;
 
     // Session-level snapshot of settings modified by [렉 줄이는 설정 자동 적용] so [원래대로 되돌리기] survives popup reopen.
@@ -59,17 +59,11 @@ public sealed class LagFixWindow : ToolWindow {
         resultLine = new TextBlock { FontSize = 12, TextWrapping = TextWrapping.Wrap, MaxWidth = 370, Margin = new Thickness(0, 6, 0, 0), LineHeight = 18, IsVisible = false };
         resultLine[!TextBlock.ForegroundProperty] = resultLine.GetResourceObservable("Accent").ToBinding();
 
-        // Secondary actions: [직접 설정 보러 가기], [AI로 원인 자세히 보기] (only if AI is ready)
         optionsButton = Small(ViewerTexts.LagFixOpenOptions.Now, () => {
             if (!leaving) Close();
             OptionsWindow.Open(Viewer, "large.fourk", AppSettings.LightDrawing.Key);
         });
-        aiButton = Small(ViewerTexts.LagFixOpenAi.Now, () => {
-            if (!leaving) Close();
-            Viewer.OpenLagDiagnose();
-        });
-        aiButton.IsVisible = AiClient.IsReady(AppState.Settings, AppState.Paths);
-        var secondaryRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 8, 0, 0), Children = { optionsButton, aiButton } };
+        var secondaryRow = new WrapPanel { ItemSpacing = 6, LineSpacing = 6, Margin = new Thickness(0, 8, 0, 0), Children = { optionsButton } };
 
         // Bottom link: no small window when it stutters (only while it may come up).
         hideButton = new Button {
@@ -127,7 +121,6 @@ public sealed class LagFixWindow : ToolWindow {
         helpLine.Text = TextRules.KeepWords(s.StutterHelp);
         helpLine.IsVisible = s.StutterHelp.Length > 0;
 
-        aiButton.IsVisible = AiClient.IsReady(AppState.Settings, AppState.Paths);
     }
 
     void ApplyRecommended() {

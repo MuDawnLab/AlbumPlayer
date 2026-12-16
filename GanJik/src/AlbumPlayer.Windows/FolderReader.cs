@@ -155,6 +155,7 @@ public static unsafe partial class FolderReader {
         var files = new List<FileEntry>();
         var folders = new List<SubfolderEntry>();
         var subtitles = new List<string>();
+        Dictionary<string, long>? subtitleCreated = null;
         foreach (var entry in raw) {
             if (entry.IsFolder) {
                 folders.Add(new SubfolderEntry {
@@ -164,7 +165,10 @@ public static unsafe partial class FolderReader {
             }
             if (entry.IsHidden || skipCloudOnly && entry.IsCloudOnly) continue;
             var kind = FileKinds.Of(entry.Name);
-            if (kind == MediaKind.Subtitle) subtitles.Add(entry.Name);
+            if (kind == MediaKind.Subtitle) {
+                subtitles.Add(entry.Name);
+                (subtitleCreated ??= new(StringComparer.Ordinal))[entry.Name] = entry.Size is > 0 and <= 67108864 ? entry.CreatedFt : -1;
+            }
             else if (FileKinds.IsMedia(kind))
                 files.Add(new FileEntry {
                     Name = entry.Name, Size = entry.Size, ModifiedFt = entry.ModifiedFt, CreatedFt = entry.CreatedFt,
@@ -175,7 +179,7 @@ public static unsafe partial class FolderReader {
         folders.Sort((a, b) => NaturalNameComparer.Compare(a.Name, b.Name));
         subtitles.Sort(NaturalNameComparer.Instance);
         return new FolderListing {
-            Path = PathText.TrimEnd(folder), Files = files, Folders = folders, Subtitles = subtitles,
+            Path = PathText.TrimEnd(folder), Files = files, Folders = folders, Subtitles = subtitles, SubtitleCreated = subtitleCreated,
             CaseSensitive = caseSensitive, ReadUtc = Clock.NowUtc(),
         };
     }

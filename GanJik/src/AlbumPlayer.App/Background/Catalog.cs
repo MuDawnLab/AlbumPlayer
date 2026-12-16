@@ -53,6 +53,8 @@ public sealed partial class Catalog {
 
     public ListingBook Listings { get; } = new();
     public VolumeQueues Disk { get; } = new(1);
+    internal AiHistory AiHistory { get; }
+    internal AiDrafts AiDrafts { get; }
     public JobRegistry Jobs { get; } = new();
     public TileSupply<Bitmap> Tiles { get; }
     public AppPaths Paths => paths;
@@ -86,6 +88,11 @@ public sealed partial class Catalog {
 
     public Catalog(AppPaths paths, LibraryStore library, CacheStore cache, DbOpenState libraryState) {
         this.paths = paths;
+        AiHistory = new(paths.Root, Jobs);
+        AiDrafts = new(paths.Root);
+        var results = new Windows.AiResultNotice(this);
+        AiHistory.Finished += results.Finished;
+        AiHistory.AttentionChanged += results.RefreshAttention;
         this.library = library;
         this.cache = cache;
         // (A letter that only stands for a folder or a share is, to the records, the place it stands for.)
@@ -156,10 +163,10 @@ public sealed partial class Catalog {
             foreach (var folder in shelf) shelfAlive[folder.Id] = folder.Generation;
             lock (modelGate) model = first;
             // What was looked at, and how each page was left: in memory before the first window asks.
-            var (viewed, resume) = await library.LoadWatched().ConfigureAwait(false);
-            Watched = new Watched(canWrite ? library : null, viewed, resume);
-            var audioSync = await library.LoadAudioSync().ConfigureAwait(false);
-            AudioSync = new AudioSyncStore(canWrite ? library : null, audioSync);
+            var (viewed, resume) = await library.LoadWatched(VolumeTable.Empty).ConfigureAwait(false);
+            Watched = new Watched(canWrite ? library : null, viewed, resume) { Drives = () => PlaybackVolumes };
+            var audioSync = await library.LoadAudioSync(VolumeTable.Empty).ConfigureAwait(false);
+            AudioSync = new AudioSyncStore(canWrite ? library : null, audioSync) { Drives = () => PlaybackVolumes };
             if (last is { HasPath: true } && first.Volumes.TryStore(last.Path, out var place) && first.ShelfFor(place) != null) {
                 var remembered = await cache.LoadFolder(place).ConfigureAwait(false);
                 if (remembered != null) Listings.Put(CacheStore.ListingOf(last.Path, remembered), quiet: true);
@@ -175,6 +182,7 @@ public sealed partial class Catalog {
     /// </summary>
     public Task AfterFirstScreen() => Task.Run(async () => {
         try {
+            _ = AiHistory.Saved.ContinueWith(_ => AiHistory.RestoreAttention(), TaskScheduler.Default);
             var tools = Ffmpeg.Find();
             FfmpegPath = tools.Ffmpeg;
             FfprobePath = tools.Ffprobe;
@@ -189,8 +197,8 @@ public sealed partial class Catalog {
             TrimSavedTiles();
             // Last, once the drives have really answered: what an earlier run left in the middle of sending, and
             // (slowly) whether the originals of covers are still there.
-            ResumeClips();
             ResumeMakings();
+            ResumeClips();
             RemakeOddEdgeClips();
             await StartFileWorkBehind().ConfigureAwait(false);
             // Files made by an earlier build are tied to their originals by their names (from the lists in memory).
@@ -199,7 +207,7 @@ public sealed partial class Catalog {
         } catch (Exception problem) { ErrorLog.Quiet(problem); }
     });
 
-    async Task LoadRest() {
+    internal async Task LoadRest() {
         var now = model;
         try {
             var all = await cache.LoadFolders().ConfigureAwait(false);
@@ -223,7 +231,7 @@ public sealed partial class Catalog {
     async Task CheckDrives() {
         var mounted = new ConcurrentBag<MountedVolume>();
         await ReadDrives(mounted.Add).ConfigureAwait(false);
-        ApplyDrives(mounted.ToList());
+        await ApplyDrives(mounted.ToList()).ConfigureAwait(false);
     }
 
     volatile IReadOnlyList<MountedVolume> drives = [];
@@ -235,11 +243,11 @@ public sealed partial class Catalog {
         if (closed) return;
         var (volumes, shelf, items, covers) = await library.LoadModelParts().ConfigureAwait(false);
         var currentDrives = drives;
-        var table = currentDrives.Count > 0 ? new VolumeTable(volumes, currentDrives) : VolumeTable.Provisional(volumes, DriveLetters());
+        var table = new VolumeTable(volumes, currentDrives);
         var (tagNames, tagPairs) = await library.LoadTags().ConfigureAwait(false);
         var made = await library.LoadMade().ConfigureAwait(false);
-        var (viewed, resume) = await library.LoadWatched().ConfigureAwait(false);
-        var audioSync = await library.LoadAudioSync().ConfigureAwait(false);
+        var (viewed, resume) = await library.LoadWatched(table).ConfigureAwait(false);
+        var audioSync = await library.LoadAudioSync(table).ConfigureAwait(false);
 
         foreach (var folder in shelf) shelfAlive[folder.Id] = folder.Generation;
         Swap(_ => new LibraryModel(table, shelf, items, covers, new TagTable(tagNames, tagPairs), new MadeTable(made)));
@@ -254,7 +262,10 @@ public sealed partial class Catalog {
     /// <summary>The drives were asked and the table of them is made anew. Raised on the screen thread.</summary>
     public event Action? DrivesApplied;
 
-    void ApplyDrives(List<MountedVolume> mounted) {
+    // Before the actual drives answer, guessed letters may be used for cached pictures only.
+    internal VolumeTable PlaybackVolumes => drives.Count == 0 ? VolumeTable.Empty : model.Volumes;
+
+    async Task ApplyDrives(List<MountedVolume> mounted) {
         var drivesBefore = drives;
         drives = mounted;
         var before = model;
@@ -284,8 +295,20 @@ public sealed partial class Catalog {
         if (canWrite) {
             foreach (var (record, drive) in table.PluggedIn) {
                 if (record.LastLetter == drive.Letter) continue;
-                library.EnsureVolume(drive, mounted).ContinueWith(t => ErrorLog.Quiet(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
+                _ = library.EnsureVolume(drive, mounted).ContinueWith(t => ErrorLog.Quiet(t.Exception!), TaskContinuationOptions.OnlyOnFaulted);
             }
+        }
+        if (closed || before.Volumes.Known.Count == 0 || library.Problem != null) return;
+        try {
+            var (viewed, resume) = await library.LoadWatched(table).ConfigureAwait(false);
+            var audioSync = await library.LoadAudioSync(table).ConfigureAwait(false);
+            Dispatcher.UIThread.Post(() => {
+                if (closed || !ReferenceEquals(drives, mounted)) return;
+                Watched.Reload(viewed, resume);
+                AudioSync.Reload(audioSync);
+            });
+        } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException) {
+            ErrorLog.Quiet(problem);
         }
     }
 
@@ -721,7 +744,7 @@ public sealed partial class Catalog {
                     if (model.ShelfFor(listing.Path) != null) continue;
                     Listings.Change(listing.Path, now => now == null ? null : new FolderListing {
                         Path = now.Path, Files = now.Files.Select(f => f.TileSaved ? f with { TileSaved = false } : f).ToArray(),
-                        Folders = now.Folders, Subtitles = now.Subtitles, CaseSensitive = now.CaseSensitive, ReadUtc = now.ReadUtc,
+                        Folders = now.Folders, Subtitles = now.Subtitles, SubtitleCreated = now.SubtitleCreated, CaseSensitive = now.CaseSensitive, ReadUtc = now.ReadUtc,
                     }, quiet: true);
                 }
         } catch (Exception problem) when (problem is RecordsClosedException or Microsoft.Data.Sqlite.SqliteException) { ErrorLog.Quiet(problem); }
@@ -1072,16 +1095,22 @@ public sealed partial class Catalog {
         string path = watch.Path;
         bool withSubfolders = watch.Under;
         _ = Disk.Run(path, WorkRank.Soon, () => {
+            if (closed || Volatile.Read(ref watch.Users) <= 0) return;
+            FileSystemWatcher? pending = null;
             try {
-                var watcher = new FileSystemWatcher(path) {
+                var watcher = pending = new FileSystemWatcher(path) {
                     IncludeSubdirectories = withSubfolders, InternalBufferSize = 64 * 1024,
                     NotifyFilter = NotifyFilters.FileName | NotifyFilters.DirectoryName | NotifyFilters.LastWrite | NotifyFilters.Size,
                 };
                 void Touched(string? full) {
                     string? parent = full == null ? null : PathText.Parent(full);
-                    watch.Changed[parent ?? path] = 0;
                     // Many changes in a row (a copy in progress) are read once, a moment after the last of them.
-                    lock (watch) { watch.Soon ??= new Timer(_ => Flush(watch, path), null, Timeout.Infinite, Timeout.Infinite); watch.Soon.Change(400, Timeout.Infinite); }
+                    lock (watch) {
+                        if (closed || Volatile.Read(ref watch.Users) <= 0) return;
+                        watch.Changed[parent ?? path] = 0;
+                        watch.Soon ??= new Timer(_ => Flush(watch, path), null, Timeout.Infinite, Timeout.Infinite);
+                        watch.Soon.Change(400, Timeout.Infinite);
+                    }
                 }
                 watcher.Created += (_, e) => Touched(e.FullPath);
                 watcher.Deleted += (_, e) => Touched(e.FullPath);
@@ -1089,17 +1118,23 @@ public sealed partial class Catalog {
                 watcher.Renamed += (_, e) => { Touched(e.FullPath); Touched(e.OldFullPath); };
                 watcher.Error += (_, _) => Touched(null);
                 watcher.EnableRaisingEvents = true;
-                if (Volatile.Read(ref watch.Users) > 0 && !closed && watch.Watcher == null) watch.Watcher = watcher; else watcher.Dispose();
+                lock (watch) {
+                    if (Volatile.Read(ref watch.Users) > 0 && !closed && watch.Watcher == null) {
+                        watch.Watcher = watcher;
+                        pending = null;
+                    }
+                }
             } catch (Exception problem) when (problem is IOException or ArgumentException or UnauthorizedAccessException) {
                 // A folder that can't be watched (a network place that does not tell, a drive that left) is simply
                 // read again when the person presses F5.
-            }
+            } finally { pending?.Dispose(); }
         });
     }
 
     void Flush(Watch watch, string root) {
         if (closed) return;
         foreach (string folder in watch.Changed.Keys.ToList()) {
+            if (closed || Volatile.Read(ref watch.Users) <= 0) return;
             watch.Changed.TryRemove(folder, out _);
             // Only folders the program holds a list of matter: a new subfolder shows up through its parent's list.
             if (Listings.Find(folder) != null || PathText.Same(folder, root)) Open(folder, WorkRank.Soon, fresh: true);
@@ -1113,10 +1148,21 @@ public sealed partial class Catalog {
         string key = PathText.TrimEnd(folder) + (withSubfolders ? "|*" : "");
         if (!watches.TryGetValue(key, out var watch) || Interlocked.Decrement(ref watch.Users) > 0) return;
         watches.TryRemove(key, out _);
-        var watcher = watch.Watcher;
-        watch.Watcher = null;
-        lock (watch) { watch.Soon?.Dispose(); watch.Soon = null; }
-        if (watcher != null) _ = Task.Run(watcher.Dispose);
+        ReleaseWatch(watch);
+    }
+
+    static FileSystemWatcher? DetachWatcher(Watch watch) {
+        lock (watch) {
+            var watcher = watch.Watcher;
+            watch.Watcher = null;
+            watch.Soon?.Dispose();
+            watch.Soon = null;
+            return watcher;
+        }
+    }
+
+    static void ReleaseWatch(Watch watch) {
+        if (DetachWatcher(watch) is { } watcher) _ = Task.Run(watcher.Dispose);
     }
 
     // ----- end -----
@@ -1134,11 +1180,7 @@ public sealed partial class Catalog {
         FlushTouched();
         StopScan();
         Jobs.CancelAll();
-        foreach (var watch in watches.Values) {
-            var watcher = watch.Watcher;
-            watch.Watcher = null;
-            if (watcher != null) _ = Task.Run(watcher.Dispose);
-        }
+        foreach (var watch in watches.Values) ReleaseWatch(watch);
         TilePlayer.Dispose();
         Tiles.Dispose();
         Disk.Dispose();

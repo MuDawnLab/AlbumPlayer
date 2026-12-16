@@ -9,12 +9,14 @@ public static class PhotoAiTexts {
         "Enlarge small or blurry photos and short videos by 2× or 4× using free local AI (Real-ESRGAN) or an external AI API without touching the original.");
     public static readonly LocalText MenuErase = new("글자·물체 지우기", "Erase text or objects");
     public static readonly LocalText MenuEraseTip = new(
-        "사진이나 동영상 속 글자·워터마크·불필요한 물체를 네모나 브러시로 표시해 지워요. 무료 오프라인 방식과 선택 AI 방식을 고를 수 있고 원본은 건드리지 않아요.",
+        "사진이나 동영상 속 글자·워터마크·불필요한 물체를 사각형이나 브러시로 표시해 지워요. 무료 오프라인 방식과 선택 AI 방식을 고를 수 있고 원본은 건드리지 않아요.",
         "Mark text, watermarks, or unwanted objects on photos or videos to erase them using free offline modes or optional AI without touching the original.");
 
     // Settings tree sub-items under "AI 연결 (선택)"
-    public static readonly LocalText TreeAiChat = new("대화·자막 번역 AI", "Chat & subtitle translation AI");
-    public static readonly LocalText TreeAiStt = new("음성으로 자막 만들기", "Speech-to-text subtitles");
+    public static readonly LocalText TreeAiChat = new("기본 AI (질문·요약)", "General AI (questions and summaries)");
+    // Settings tree sub-items under "자막 만들기·번역"
+    public static readonly LocalText TreeAiStt = new("자막 만들기 (음성 인식)", "Make subtitles (speech to text)");
+    public static readonly LocalText TreeSubTranslate = new("자막 번역", "Subtitle translation");
     public static readonly LocalText TreeAiMedia = new("화질 높이기 · 글자 지우기 (로컬·API)", "Upscale & erase (local & API)");
 
     // Readiness summary card
@@ -31,8 +33,8 @@ public static class PhotoAiTexts {
     // How-to 3-step guide & Free vs Paid comparison table
     public static readonly LocalText HowToTitle = new("어떻게 쓰나요?", "How do I use this?");
     public static readonly LocalText HowToStep1 = new(
-        "① 사진·영상을 열고 뷰어 오른쪽 아래 [[⋯]] 또는 오른쪽 클릭 → [[화질 높이기 (업스케일)]] / [[글자·물체 지우기]]를 누르세요.",
-        "① Open a photo or video, click [[⋯]] at the bottom-right or right-click → [[Upscale photo / video]] / [[Erase text or objects]].");
+        "① 사진·영상을 열고 뷰어 오른쪽 아래 [[⋯]] 또는 오른쪽 클릭 → [[더 보기]] → [[화질 높이기 (업스케일)]] / [[글자·물체 지우기]]를 누르세요.",
+        "① Open a photo or video, click [[⋯]] at the bottom-right or right-click → [[More]] → [[Upscale photo / video]] / [[Erase text or objects]].");
     public static readonly LocalText HowToStep2 = new(
         "② 무료로 쓰기: 동영상 고정 글자 지우기는 추가 설치 없이 바로 무료, 사진·짧은 영상 AI는 아래 [[내려받기]] 한 번만 누르면 무료예요.",
         "② Free options: Fixed-text video erasing works offline with no install. For photo and short-video AI, click [[Download]] once below to use them free.");
@@ -53,7 +55,7 @@ public static class PhotoAiTexts {
     public static readonly LocalText CompareRow2Prep = new("1번 내려받기", "1-time download");
     public static readonly LocalText CompareRow2Use = new("사진 & 외장 GPU 짧은 영상", "Photos & short videos (discrete GPU)");
     public static readonly LocalText CompareRow3Method = new("외부 AI API", "External AI API");
-    public static readonly LocalText CompareRow3Cost = new("사진 약 7–60원 · 짧은 영상 초당 70–200원", "Photos ~$0.005–$0.04 · Video ~$0.05–$0.15/s");
+    public static readonly LocalText CompareRow3Cost = new("모델별 요금 미확인", "Rates unknown");
     public static readonly LocalText CompareRow3Prep = new("API 키 연결", "API key");
     public static readonly LocalText CompareRow3Use = new("내장 그래픽 & 고품질", "Integrated GPU & top quality");
 
@@ -132,12 +134,8 @@ public static class PhotoAiTexts {
 
     // GPU automatic advice
     public static readonly LocalText GpuAdviceTitle = new("내 컴퓨터 그래픽 카드 맞춤 안내", "Advice for your PC's graphics card");
-    public static readonly LocalText GpuDiscrete = new(
-        "감지된 그래픽 카드: {0} (외장 GPU)\n• 무료 로컬 AI 추천: 그래픽 카드 가속으로 사진 업스케일 2–5초, LaMa 지우기 1–3초 안에 0원으로 처리돼요.\n• 외부 API는 아주 복잡한 배경을 새로 그려 넣어야 할 때만 선택해도 충분해요.",
-        "Detected GPU: {0} (Discrete GPU)\n• Free local AI recommended: Graphics card acceleration finishes photo upscaling in ~2–5 s and LaMa erasing in ~1–3 s at $0.\n• Use external APIs only when you need generative cloud inpainting for complex backgrounds.");
-    public static readonly LocalText GpuIntegrated = new(
-        "감지된 그래픽 카드: {0} (내장 그래픽)\n• 무료 로컬 AI(0원): 사진 1장당 업스케일 8–25초, LaMa 지우기 3–8초 정도 걸리지만 개인정보 유출 없이 무제한 무료예요.\n• 외부 AI API: 1장당 약 7–60원 수준으로 2–5초 만에 끝나서, 큰 사진을 자주 다룰 때 보조로 쓰기 좋아요.",
-        "Detected GPU: {0} (Integrated graphics)\n• Free local AI ($0): Photo upscaling takes ~8–25 s and LaMa erasing takes ~3–8 s, completely private and free.\n• External AI API: Costs roughly $0.005–$0.04 per photo and finishes in ~2–5 s—handy when editing large photos frequently.");
+    public static readonly LocalText GpuDiscrete = new("외장 그래픽 {0} · 내 컴퓨터에서 사진을 무료로 확대하거나 선택한 곳을 지울 수 있습니다.", "Discrete graphics {0} · Upscale or remove an area locally for free.");
+    public static readonly LocalText GpuIntegrated = new("내장 그래픽 {0} · 내 컴퓨터에서 무료로 처리할 수 있습니다. 큰 사진은 시간이 더 걸릴 수 있습니다.", "Integrated graphics {0} · Local edits are free. Large photos may take longer.");
     public static readonly LocalText GpuUnknown = new(
         "감지된 그래픽 카드: 확인 안 됨\n• 무료 로컬 AI(0원)로 먼저 시험해 보고, 속도가 느리게 느껴지면 외부 AI API를 선택해 연결할 수 있어요.",
         "Detected GPU: Unknown\n• Try the free local AI ($0) first; if it feels slow on your PC, you can connect an external AI API anytime.");
@@ -161,10 +159,8 @@ public static class PhotoAiTexts {
     public static readonly LocalText ApiReplicateKeyHint = new("여기에 Replicate API 토큰(r8_…)을 붙여 넣으세요", "Paste your Replicate API token (r8_…) here");
     public static readonly LocalText ApiUpscaleModelLabel = new("화질 높이기(업스케일) 모델", "Upscale model");
     public static readonly LocalText ApiEraseModelLabel = new("글자·물체 지우기 모델", "Erase / inpainting model");
-    public static readonly LocalText ApiPricingTitle = new("대략적인 요금 안내 (참고용)", "Approximate pricing guide (for reference)");
-    public static readonly LocalText ApiPricingBody = new(
-        "• 사진 업스케일 (fal.ai / Replicate): 1장당 약 7–15원 ($0.005–$0.01)\n• 사진 글자·물체 지우기 (fal.ai / Replicate): 1장당 약 15–55원 ($0.01–$0.04)\n• 사진 지우기 (OpenAI gpt-image-1 / Gemini): 1장당 약 40–60원 ($0.03–$0.04)\n• 짧은 영상 편집 API (참고): 1초당 약 70–200원 ($0.05–$0.15)\n※ 실제 요금은 제공사 정책과 이미지 크기에 따라 달라질 수 있어요.",
-        "• Photo upscale (fal.ai / Replicate): ~$0.005–$0.01 per photo\n• Photo erase (fal.ai / Replicate): ~$0.01–$0.04 per photo\n• Photo erase (OpenAI gpt-image-1 / Gemini): ~$0.03–$0.04 per photo\n• Short video editing API (reference): ~$0.05–$0.15 per second\n* Actual pricing varies by provider policy and image resolution.");
+    public static readonly LocalText ApiPricingTitle = new("외부 서비스 요금", "External fees");
+    public static readonly LocalText ApiPricingBody = new("사진 크기와 영상 길이, 모델에 따라 다릅니다. 전송하기 전에 해당 서비스에서 단가를 확인하세요.", "Prices vary by size, duration and model. Check provider rates before uploading.");
 
     // PhotoAiEditWindow UI
     public static readonly LocalText WindowTitleUpscale = new("사진 화질 높이기 (업스케일)", "Upscale photo");
@@ -190,14 +186,14 @@ public static class PhotoAiTexts {
     public static readonly LocalText KindAnime = new("일러스트·애니 (realesr-animevideov3)", "Illustration / anime (realesr-animevideov3)");
 
     // Erase tools
-    public static readonly LocalText ToolBox = new("네모 지정 (기본)", "Box select (default)");
+    public static readonly LocalText ToolBox = new("지울 곳 표시 (기본)", "Box select (default)");
     public static readonly LocalText ToolBrush = new("자유 브러시", "Free brush");
     public static readonly LocalText ToolEraser = new("마스크 지우개", "Mask eraser");
     public static readonly LocalText BrushSize = new("굵기", "Size");
     public static readonly LocalText MaskUndo = new("되돌리기 (Ctrl+Z)", "Undo (Ctrl+Z)");
     public static readonly LocalText MaskClear = new("전체 지우기", "Clear all");
     public static readonly LocalText EraseHint = new(
-        "지울 글자나 물체 위를 마우스로 드래그해 표시하세요. 네모 지정이 기본이며, 위 버튼으로 자유 브러시로 바꿀 수 있어요.",
+        "지울 글자나 물체 위를 마우스로 드래그해 표시하세요. 지울 곳 표시이 기본이며, 위 버튼으로 자유 브러시로 바꿀 수 있어요.",
         "Drag over text or objects you want to remove. Box select is the default; switch to Free brush above anytime.");
     public static readonly LocalText UpscaleHint = new(
         "배율과 사진 종류를 고른 뒤 [실행하기]를 누르면 원본을 건드리지 않고 선명하게 키워 전/후를 비교해 볼 수 있어요.",
@@ -263,15 +259,15 @@ public static class VideoAiTexts {
 
     // Preview & box editing toolbar
     public static readonly LocalText CanvasHint = new(
-        "영상 위에서 마우스로 드래그해 지울 글자·워터마크를 네모로 표시하세요 (여러 개 가능). 네모를 눌러 이동·크기 조절, Delete 키로 지울 수 있어요.",
+        "영상 위에서 마우스로 지울 글자·워터마크를 드래그해 표시하세요 (여러 개 가능). 영역을 눌러 이동·크기 조절, Delete 키로 지울 수 있어요.",
         "Drag on the video frame to draw one or more boxes over text or watermarks. Click a box to move or resize it, or press Delete to remove it.");
-    public static readonly LocalText BoxCount = new("표시한 네모 {0}개", "{0} box(es)");
-    public static readonly LocalText BoxNone = new("네모 없음", "No boxes");
-    public static readonly LocalText DeleteBox = new("선택 네모 삭제", "Delete box");
+    public static readonly LocalText BoxCount = new("표시한 영역 {0}개", "{0} box(es)");
+    public static readonly LocalText BoxNone = new("영역 없음", "No boxes");
+    public static readonly LocalText DeleteBox = new("선택 영역 삭제", "Delete box");
     public static readonly LocalText ClearBoxes = new("모두 지우기", "Clear all");
     public static readonly LocalText SeekLabel = new("장면 위치", "Scene time");
     public static readonly LocalText LoadingFrame = new("장면을 불러오는 중…", "Loading frame…");
-    public static readonly LocalText NeedBox = new("먼저 영상 위에서 지울 글자·워터마크 영역을 네모로 표시해 주세요.", "Please draw at least one box over the text or watermark to erase.");
+    public static readonly LocalText NeedBox = new("먼저 영상 위에서 지울 글자·워터마크 영역을 드래그해 표시해 주세요.", "Please draw at least one box over the text or watermark to erase.");
 
     // Range selection
     public static readonly LocalText RangeLabel = new("적용 범위", "Range");
@@ -288,7 +284,7 @@ public static class VideoAiTexts {
     public static readonly LocalText MethodLabel = new("지우기 방식", "Erase method");
     public static readonly LocalText MethodDelogo = new("무료 오프라인 — 빠름 (주변 색으로 빠르게 채우기 · 0원)", "Free offline — Fast (fill from surrounding colors · $0)");
     public static readonly LocalText MethodDelogoDesc = new(
-        "지정한 네모 바깥쪽 색으로 안쪽을 부드럽게 채워요. 속도가 가장 빨라 긴 동영상에도 부담이 적어요.",
+        "지정한 영역 바깥쪽 색으로 안쪽을 부드럽게 채워요. 속도가 가장 빨라 긴 동영상에도 부담이 적어요.",
         "Smoothly interpolates pixels from the box border inward. Fastest option, suitable for long videos.");
     public static readonly LocalText MethodMedian = new("무료 오프라인 — 앞뒤 장면 배경 복원 (0원)", "Free offline — Temporal median background ($0)");
     public static readonly LocalText MethodMedianDesc = new(
@@ -330,7 +326,7 @@ public static class VideoAiTexts {
     public static readonly LocalText PreviewModeSplit = new("좌우 비교", "Split compare");
     public static readonly LocalText PreviewModeBefore = new("원본 보기", "Before");
     public static readonly LocalText PreviewModeAfter = new("지운 뒤 보기", "After");
-    public static readonly LocalText PreviewBackToEdit = new("네모 편집으로 돌아가기", "Back to box editing");
+    public static readonly LocalText PreviewBackToEdit = new("영역 편집으로 돌아가기", "Back to box editing");
     public static readonly LocalText PreviewCompareHint = new("가운데 선을 좌우로 끌어 원본과 지운 뒤를 비교해 보세요.", "Drag the divider left or right to compare before and after.");
 
     public static readonly LocalText EnqueueBtn = new("작업 대기열에 올리기", "Add to job queue");

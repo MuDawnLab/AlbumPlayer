@@ -10,6 +10,7 @@ using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using AlbumPlayer.App.Folder;
 using AlbumPlayer.App.Shell;
 using AlbumPlayer.App.Viewer;
@@ -29,7 +30,7 @@ public sealed partial class OptionsWindow : AppWindow {
     sealed class Card {
         public string Title = "";
         public string[] Lines = [], Steps = [], Example = [], Tips = [];
-        public (string What, string[] Keys)[] Keys = [];
+        public Shortcut[] Keys = [];
         public (string Label, Action Click)[] Buttons = [];
         /// <summary>A drawing under the lines (null: none).</summary>
         public Func<Control>? Picture;
@@ -97,7 +98,6 @@ public sealed partial class OptionsWindow : AppWindow {
     sealed class FoldGroup(string id, string title, params object[] items) {
         public readonly string Id = id, Title = title;
         public readonly object[] Items = items;
-        public Func<bool>? Shown;
     }
 
     sealed class Section(string id, string name, string? parentId = null) {
@@ -108,6 +108,41 @@ public sealed partial class OptionsWindow : AppWindow {
         public bool IsGroup => Children.Count > 0;
         public bool IsChild => ParentId != null;
         public void Add(object item) => Items.Add(item);
+        readonly HashSet<object> details = [];
+        /// <summary>The name of the chapter's fold of finer settings, where it is not the usual one.</summary>
+        public string? DetailsTitle;
+        public void Details(params object[] controls) => details.UnionWith(controls);
+        public void AddDetails(params object[] controls) {
+            Items.AddRange(controls);
+            Details(controls);
+        }
+        public void FinishDetails() {
+            if (details.Count == 0) return;
+            object[] optional = Items.Where(details.Contains).ToArray();
+            Items.RemoveAll(details.Contains);
+            Add(new FoldGroup(Id + ".details", DetailsTitle ?? T("더 세밀하게 설정하기", "More settings"), optional));
+            details.Clear();
+        }
+
+        // Settings of features most people do not need: one closed [더 보기] fold at the end of the chapter.
+        readonly HashSet<object> more = [];
+        public void More(params object[] items) => more.UnionWith(items);
+        public void FinishMore() {
+            if (more.Count == 0) return;
+            object[] folded = Items.Where(more.Contains).ToArray();
+            Items.RemoveAll(more.Contains);
+            Add(new FoldGroup(Id + ".more", T("더 보기", "More"), folded));
+            more.Clear();
+        }
+
+        // Settings that a button of the album or viewer window changes as well: one closed fold at the very end of the chapter.
+        public void FinishMain() {
+            object[] mine = Items.Where(item => item is Setting s && MainScreenIds.Contains(s.Id)).ToArray();
+            if (mine.Length == 0) return;
+            Items.RemoveAll(mine.Contains);
+            Add(new FoldGroup(Id + ".main", MainScreenTitle(), mine));
+        }
+
         public Section Child(string id, string name) {
             var sub = new Section(id, name, Id);
             Children.Add(sub);
@@ -122,7 +157,7 @@ public sealed partial class OptionsWindow : AppWindow {
     }
 
     sealed class Page {
-        public readonly StackPanel Cards = new() { Margin = new Thickness(28, 20, 28, 28), MaxWidth = 680 };
+        public readonly StackPanel Cards = new() { Margin = new Thickness(20, 16, 20, 26), MaxWidth = 744 };
         public readonly List<Action> Updates = [];
         public readonly Queue<Action> Waiting = new();
     }
@@ -154,6 +189,7 @@ public sealed partial class OptionsWindow : AppWindow {
     // The overview's rows by their setting, the one whose explanation was opened, and how far from the top of the page it stood.
     readonly Dictionary<string, Control> overviewRows = new();
     string? backTo;
+    Control? backRow;
     double backDelta = double.NaN;
     readonly Panel host = new();
     readonly DispatcherTimer savedTimer = new() { Interval = TimeSpan.FromSeconds(2.5) };
@@ -179,10 +215,11 @@ public sealed partial class OptionsWindow : AppWindow {
         contents.ItemTemplate = new FuncDataTemplate<TreeRow>(DrawTreeRow, supportsRecycling: false);
         var side = new Border { Classes = { "side" }, Width = 244, Child = new DockPanel { Children = { FindBox(), contents } } };
         DockPanel.SetDock(side, Dock.Left);
+        SizeChanged += (_, e) => side.Width = Math.Clamp(e.NewSize.Width * 0.26, 176, 256);
         scroller.Content = host;
         var back = Press("", Back);
         back.HorizontalAlignment = HorizontalAlignment.Left;
-        Tx.Follow(back, b => b.Content = BackWords.Now);
+        Tx.Follow(back, b => b.Content = returnSearch == null ? BackWords.Now : SearchBack.Now);
         backBar.Child = back;
         AlbumPlayer.App.Making.MakingParts.Paint(backBar, Border.BackgroundProperty, "Paper");
         AlbumPlayer.App.Making.MakingParts.Paint(backBar, Border.BorderBrushProperty, "Line");
@@ -191,6 +228,7 @@ public sealed partial class OptionsWindow : AppWindow {
         contents.SelectionChanged += (_, _) => {
             if (rebuilding || contents.SelectedItem is not TreeRow row) return;
             EndFind(back: false);
+            returnSearch = null;
             backBar.IsVisible = false;
             SelectTreeRow(row);
         };
@@ -289,6 +327,31 @@ public sealed partial class OptionsWindow : AppWindow {
         return section.Name;
     }
 
+    static string TreeLabel(Section section) {
+        if (L.Current != AppLanguage.Korean) return section.Name;
+        return section.Id switch {
+            "browse.basic" => "보기·선택·검색",
+            "browse.move" => "옮기기·하드 꺼내기",
+            "browse.speed" => "미리 읽기·깨우기",
+            "queue.make" => "작업 시점·속도",
+            "editor" => "썸네일·새 파일 만들기",
+            "editor.frame" => "틀·회전·여러 장",
+            "editor.motion" => "화질·움직임",
+            "save" => "새 파일 저장하기",
+            "save.cut" => "자르기·원본 처리",
+            "save.show" => "왼쪽 칸·앨범 표시",
+            "gif.guide" => "만드는 법·형식",
+            "large.basic" => "화면·열기·종료",
+            "large.cache" => "미리 읽기·메모리",
+            "large.fourk" => "4K·버벅임",
+            "math.drive" => "읽기·메모리·냉각",
+            "math.auto" => "자동 썸네일",
+            "math.cut" => "자르기·소리",
+            "system" => "연결·업데이트",
+            _ => section.Name,
+        };
+    }
+
     Control DrawTreeRow(TreeRow? row, INameScope _) {
         if (row == null) return new TextBlock();
         var s = row.Section;
@@ -303,9 +366,9 @@ public sealed partial class OptionsWindow : AppWindow {
             chevron.Click += (_, e) => { e.Handled = true; ToggleGroup(groupId); };
             DockPanel.SetDock(chevron, Dock.Right);
             var title = new TextBlock {
-                Text = s.Name, FontSize = 13.5, FontWeight = FontWeight.SemiBold,
+                Text = TextRules.KeepWords(TreeLabel(s)), FontSize = 13.5, FontWeight = FontWeight.SemiBold,
                 Margin = new Thickness(4, 0, 0, 0),
-                TextTrimming = TextTrimming.CharacterEllipsis, VerticalAlignment = VerticalAlignment.Center,
+                TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center,
             };
             var dock = new DockPanel { Children = { chevron, title } };
             ToolTip.SetTip(dock, s.Name);
@@ -321,21 +384,21 @@ public sealed partial class OptionsWindow : AppWindow {
             guide[!Border.BackgroundProperty] = guide.GetResourceObservable("Subtle").ToBinding();
             DockPanel.SetDock(guide, Dock.Left);
             var childLabel = new TextBlock {
-                Text = s.Name,
-                FontSize = 12.8,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                Text = TextRules.KeepWords(TreeLabel(s)),
+                FontSize = 13,
+                TextWrapping = TextWrapping.Wrap,
                 VerticalAlignment = VerticalAlignment.Center,
             };
-            childLabel.Classes.Add("subtle");
+
             var dock = new DockPanel { Children = { guide, childLabel } };
             ToolTip.SetTip(dock, DisplayPath(s));
             return dock;
         }
         var label = new TextBlock {
-            Text = s.Name,
+            Text = TextRules.KeepWords(TreeLabel(s)),
             FontSize = 13.5,
             Margin = new Thickness(4, 0, 0, 0),
-            TextTrimming = TextTrimming.CharacterEllipsis,
+            TextWrapping = TextWrapping.Wrap,
             VerticalAlignment = VerticalAlignment.Center,
         };
         ToolTip.SetTip(label, DisplayPath(s));
@@ -390,15 +453,22 @@ public sealed partial class OptionsWindow : AppWindow {
 
     internal void Go(string sectionId, string? settingId) {
         EndFind(back: false);
+        returnSearch = null;
         backBar.IsVisible = false;
         if (sectionId == "ai.photo" || sectionId == AppSettings.ImgEditProvider.Key) sectionId = "ai.media";
         Section? target = settingId != null ? FindOwnerOfSetting(settingId) : null;
         if (target == null && settingId != null) {
-            if (settingId == AppSettings.SttProvider.Key || settingId.StartsWith("stt.", StringComparison.Ordinal))
+            if (settingId == AppSettings.SubStart.Key || settingId == AppSettings.SubAfterMake.Key || settingId == AppSettings.SubKeepOriginal.Key || settingId == AppSettings.SttFirstPieceMinutes.Key
+                || settingId == AppSettings.SttPieceMinutes.Key || settingId == AppSettings.SubAtOnce.Key || settingId == AppSettings.SubReview.Key
+                || settingId == AppSettings.SubOpeningSeconds.Key || settingId == AppSettings.SubPieceMode.Key)
+                target = FindSection("ai.make");
+            else if (settingId == AppSettings.SttProvider.Key || settingId.StartsWith("stt.", StringComparison.Ordinal))
                 target = FindSection("ai.stt");
             else if (settingId == AppSettings.ImgEditProvider.Key || settingId.StartsWith("imgedit.", StringComparison.Ordinal))
                 target = FindSection("ai.media");
-            else if (settingId == AppSettings.AiProvider.Key || settingId == AppSettings.SubAiProvider.Key)
+            else if (settingId == AppSettings.SubAiProvider.Key || settingId == AppSettings.SubPreScan.Key || settingId == AppSettings.SubChunkLines.Key)
+                target = FindSection("ai.subtitle");
+            else if (settingId == AppSettings.AiProvider.Key)
                 target = FindSection("ai.chat");
         }
         target ??= FindSection(sectionId) ?? sections[0];
@@ -411,14 +481,26 @@ public sealed partial class OptionsWindow : AppWindow {
         RefreshTree(target.Id);
         Show(target, true);
         if (settingId == null) return;
+        settingId = SettingsOf(target).FirstOrDefault(s => s.Id == settingId || s.Of.Any(d => d.Key == settingId))?.Id ?? settingId;
         OpenFoldsFor(target, settingId);
         OpenFourKFor(settingId);
         FillAll();
         UpdateLayout();
         var card = FindCard(page.Cards, settingId);
+        for (Control? node = card; node != null; node = node.Parent as Control)
+            if (node is Border { Tag: Action reveal }) reveal();
         // A setting that is hidden now: the one above it, which has to be chosen first.
         for (int i = 0; i < 3 && card is { IsVisible: false } && SettingsOf(target).FirstOrDefault(s => s.Id == settingId)?.Under is { } above; i++) { settingId = above; card = FindCard(page.Cards, above); }
-        if (card != null && card.TranslatePoint(default, page.Cards) is { } at)
+        if (card is Border border) {
+            border.Classes.Add("located");
+            DispatcherTimer.RunOnce(() => border.Classes.Remove("located"), TimeSpan.FromSeconds(2));
+        }
+        if (card != null) ScrollToCard(card);
+    }
+
+    void ScrollToCard(Control card) {
+        UpdateLayout();
+        if (card.TranslatePoint(default, page.Cards) is { } at)
             scroller.Offset = new Vector(0, Math.Max(0, at.Y + page.Cards.Margin.Top - 12));
     }
 
@@ -426,6 +508,7 @@ public sealed partial class OptionsWindow : AppWindow {
         foreach (var child in container.Children) {
             if (Equals(child.Tag, id)) return child;
             if (child is Panel inner && FindCard(inner, id) is { } found) return found;
+            if (child is Border { Child: Panel nested } && FindCard(nested, id) is { } inside) return inside;
         }
         return null;
     }
@@ -472,12 +555,13 @@ public sealed partial class OptionsWindow : AppWindow {
                 crumb.Margin = new Thickness(2, 0, 0, 2);
                 next.Cards.Children.Add(crumb);
             }
-            next.Cards.Children.Add(new TextBlock { Text = section.Name, FontSize = 24, FontWeight = FontWeight.Bold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 14) });
+            next.Cards.Children.Add(new TextBlock { Text = section.Name, FontSize = 21, FontWeight = FontWeight.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(2, 0, 0, 14) });
             if (SettingsOf(section).Any()) {
                 var lagNote = Words(LagTexts.NoMarkMeansNoLag.Now, 12.5, subtle: true);
                 lagNote.Margin = new Thickness(2, -8, 0, 12);
                 next.Cards.Children.Add(lagNote);
             }
+            if (FormulaLinks(section.Id, null) is { } links) next.Cards.Children.Add(links);
             var made = next;
             foreach (object item in section.Items)
                 made.Waiting.Enqueue(() => made.Cards.Children.Add(DrawItem(item, made)));
@@ -582,7 +666,7 @@ public sealed partial class OptionsWindow : AppWindow {
     }
 
     static Border Box(bool setting) {
-        var box = new Border { Classes = { "card", "guide" }, Margin = new Thickness(0, 0, 0, 14) };
+        var box = new Border { Classes = { "card", "guide" }, Margin = new Thickness(0, 0, 0, 12), Padding = new Thickness(16, 14), CornerRadius = new CornerRadius(10) };
         if (setting) box.Classes.Add("setting");
         return box;
     }
@@ -593,12 +677,6 @@ public sealed partial class OptionsWindow : AppWindow {
         var block = Words(text, size, bold: true);
         block.Classes.Add("accent");
         return block;
-    }
-
-    static TextBlock SetHere() {
-        var label = Accent(T("⚙  여기서 바로 설정해요", "⚙  Set it right here"), 12);
-        label.Margin = new Thickness(0, 0, 0, 4);
-        return label;
     }
 
     TextBlock SavedLine(string id, Page on) {
@@ -638,7 +716,7 @@ public sealed partial class OptionsWindow : AppWindow {
 
     static bool With(string key) => key is "Ctrl+" or "Shift+" or "Alt+";
 
-    static Border Draw(Card card) {
+    static Border Draw(Card card, Page? on = null) {
         var box = Box(false);
         var stack = new StackPanel();
         box.Child = stack;
@@ -652,20 +730,26 @@ public sealed partial class OptionsWindow : AppWindow {
             DockPanel.SetDock(number, Dock.Left);
             stack.Children.Add(new DockPanel { Margin = new Thickness(0, 9, 0, 0), Children = { number, Rich(card.Steps[i], 14, false) } });
         }
-        foreach (var (what, keys) in card.Keys) {
-            var chips = new StackPanel { Orientation = Orientation.Horizontal, MinWidth = 170, VerticalAlignment = VerticalAlignment.Top };
-            for (int i = 0; i < keys.Length; i++) {
-                // "Ctrl+" then "A" draws Ctrl + A; other neighbours are alternatives shown side by side.
-                if (i > 0) {
-                    bool plus = With(keys[i - 1]);
-                    chips.Children.Add(new TextBlock { Text = plus ? "+" : "", FontSize = 12, Classes = { "subtle" }, Margin = new Thickness(plus ? 4 : 2, 0), VerticalAlignment = VerticalAlignment.Center });
+        foreach (var shortcut in card.Keys) {
+            var chips = new WrapPanel { ItemSpacing = 4, LineSpacing = 3, VerticalAlignment = VerticalAlignment.Center };
+            string? last = null;
+            void FillKeys() {
+                var keys = shortcut.Keys;
+                string now = string.Join("|", keys);
+                if (last == now) return;
+                last = now;
+                chips.Children.Clear();
+                for (int i = 0; i < keys.Length; i++) {
+                    if (i > 0 && With(keys[i - 1]))
+                        chips.Children.Add(new TextBlock { Text = "+", FontSize = 12, Classes = { "subtle" }, VerticalAlignment = VerticalAlignment.Center });
+                    chips.Children.Add(KeyChip(With(keys[i]) ? keys[i][..^1] : keys[i]));
                 }
-                chips.Children.Add(KeyChip(With(keys[i]) ? keys[i][..^1] : keys[i]));
             }
-            DockPanel.SetDock(chips, Dock.Left);
-            var text = Rich(what, 14, false);
-            text.Margin = new Thickness(10, 0, 0, 0);
-            stack.Children.Add(new DockPanel { Margin = new Thickness(0, 9, 0, 0), Children = { chips, text } });
+            FillKeys();
+            if (shortcut.Bindings != null) on?.Updates.Add(FillKeys);
+            var text = Rich(shortcut.What, 14, false);
+            text.Margin = new Thickness(0, 0, 8, 0);
+            stack.Children.Add(new NameAndKeys { Margin = new Thickness(0, 9, 0, 0), Children = { text, chips } });
         }
         if (card.Example.Length > 0) {
             var lines = new StackPanel();
@@ -686,7 +770,7 @@ public sealed partial class OptionsWindow : AppWindow {
     }
 
     Control DrawItem(object item, Page on) => item switch {
-        Card card => Draw(card),
+        Card card => Draw(card, on),
         Speakers => DrawSpeakers(on),
         Part part => part.Make(on),
         FoldGroup fold => DrawFold(fold, on),
@@ -694,24 +778,28 @@ public sealed partial class OptionsWindow : AppWindow {
     };
 
     Control DrawFold(FoldGroup fold, Page on) {
+        var label = Accent(fold.Title, 14);
         var btn = new Button {
-            Classes = { "plain" },
-            HorizontalAlignment = HorizontalAlignment.Left,
+            Classes = { "flat" }, Content = label,
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
             Margin = new Thickness(0, 2, 0, 12),
-            Padding = new Thickness(12, 6),
+            Padding = new Thickness(14, 10),
             FontSize = 13.5,
             FontWeight = FontWeight.SemiBold,
         };
         var body = new StackPanel();
         foreach (var child in fold.Items) body.Children.Add(DrawItem(child, on));
-        var wrap = new StackPanel { Children = { btn, body } };
+        TextBlock.SetTextWrapping(btn, TextWrapping.Wrap);
+        AutomationProperties.SetName(btn, fold.Title);
+        var line = new Border { BorderThickness = new Thickness(0, 1, 0, 0), Child = btn };
+        line[!Border.BorderBrushProperty] = line.GetResourceObservable("Line").ToBinding();
+        var wrap = new StackPanel { Children = { line, body } };
         void Sync() {
-            bool visible = fold.Shown == null || fold.Shown();
+            bool visible = body.Children.Any(c => c.IsVisible);
             wrap.IsVisible = visible;
-            if (!visible) return;
             bool isOpen = openFolds.Contains(fold.Id);
-            btn.Content = fold.Title + (isOpen ? "  ▴" : "  ▾");
-            btn.Classes.Set("chosen", isOpen);
+            label.Text = (isOpen ? "▾   " : "▸   ") + fold.Title;
             body.IsVisible = isOpen;
         }
         btn.Click += (_, _) => {
@@ -733,13 +821,19 @@ public sealed partial class OptionsWindow : AppWindow {
     }
 
     // The privacy policy's line in the [기록] chapter: underlined like a link, it opens the page in the browser.
+    // The Store edition keeps the mudawnlab.com page; the GitHub edition opens PRIVACY.md in its public repository.
+    static (string Line, string Address) PrivacyWords() => AlbumPlayer.Windows.Packaging.IsPackaged
+        ? (GuideTexts.PrivacyLine.Now, GuideTexts.PrivacyAddress.Now)
+        : (GuideTexts.GitHubPrivacyLine.Now, GuideTexts.GitHubPrivacyAddress.Now);
+
     static Border PrivacyLine() {
-        var words = Rich(GuideTexts.PrivacyLine.Now, 14, false);
+        var (line, address) = PrivacyWords();
+        var words = Rich(line, 14, false);
         words.TextDecorations = TextDecorations.Underline;
         var link = new Button { Classes = { "flat" }, Padding = new Thickness(0), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left,
             HorizontalContentAlignment = HorizontalAlignment.Left, Cursor = new Cursor(StandardCursorType.Hand), Content = words };
-        AutomationProperties.SetName(link, GuideTexts.PrivacyLine.Now);
-        link.Click += (_, _) => _ = AlbumPlayer.Windows.Feedback.Open(GuideTexts.PrivacyAddress.Now);
+        AutomationProperties.SetName(link, line);
+        link.Click += (_, _) => _ = AlbumPlayer.Windows.Feedback.Open(address);
         var box = Box(false);
         box.Child = link;
         return box;
@@ -750,7 +844,6 @@ public sealed partial class OptionsWindow : AppWindow {
         box.Tag = setting.Id;
         var stack = new StackPanel();
         box.Child = stack;
-        stack.Children.Add(SetHere());
         stack.Children.Add(Heading(setting.Title));
         AddLines(stack, setting.Gist is { } gist ? [gist, .. setting.Lines] : setting.Lines, 7);
         if (setting.Id == AppSettings.SkipCount.Key) stack.Children.Add(SkipLines(on));
@@ -795,6 +888,7 @@ public sealed partial class OptionsWindow : AppWindow {
             stack.Children.Add(line);
         }
         AddTips(stack, setting.Tips);
+        if (FormulaLinks("", setting.Id) is { } links) stack.Children.Add(links);
         stack.Children.Add(SavedLine(setting.Id, on));
         if (setting.Shown is { } shown) {
             void Appear() => box.IsVisible = shown();
@@ -1032,10 +1126,20 @@ public sealed partial class OptionsWindow : AppWindow {
         string shown = "";
         string InBox(double v) => setting.Blank is { } none && Math.Abs(v - none) < 1e-9 ? "" : Plain(v);
         void Put(double v) { local = v; shown = InBox(v); box.Text = shown; }
-        void Say(string text, bool wrong = false) { hint.Text = TextRules.KeepWords(text); hint.Classes.Set("amber", wrong); }
+        AutomationProperties.SetHelpText(box, range);
+        void Say(string text, bool wrong = false) {
+            hint.Text = TextRules.KeepWords(text);
+            hint.Classes.Set("error", wrong);
+            box.Classes.Set("invalid", wrong);
+            AutomationProperties.SetHelpText(box, wrong ? text + " " + range : range);
+        }
+        box.TextChanged += (_, _) => {
+            if ((box.Text ?? "") == shown) { Say(range); return; }
+            Say(range + " " + T("Enter를 누르거나 다른 곳을 누르면 저장됩니다. Esc로 입력을 취소할 수 있습니다.",
+                "Enter or leaving the field saves your edit. Esc cancels it."));
+        };
         var reset = Press(Texts.Reset.Now, () => { ToFirst(setting); Put(setting.Number!()); Say(range); });
         reset.MinHeight = 34;
-        reset.Focusable = false;
         void Show() {
             double now = setting.Number!();
             // While a number is being typed it is left alone; a box that only has the cursor in it follows.
@@ -1061,11 +1165,15 @@ public sealed partial class OptionsWindow : AppWindow {
         static bool Read(string? text, out double value) =>
             double.TryParse((text ?? "").Trim().Replace(',', '.'), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out value) && double.IsFinite(value);
         void Typed() {
-            if ((box.Text ?? "") == shown) return;
+            if ((box.Text ?? "") == shown) { Say(range); return; }
             if (Read(box.Text, out double value)) Commit(value);
             else Say(T("숫자만 넣어 주세요.", "Enter numbers only."), wrong: true);
         }
-        box.LostFocus += (_, _) => { Typed(); if ((box.Text ?? "") != shown) Put(setting.Number!()); };
+        box.LostFocus += (_, _) => {
+            if ((box.Text ?? "") == shown) return;
+            Typed();
+            if ((box.Text ?? "") != shown) Put(setting.Number!());
+        };
         // To the next step on the grid (0.07 to 0.08; 20 to 25), inside the range.
         double Stepped(int direction) {
             double at = ((box.Text ?? "") != shown && Read(box.Text, out double typed) ? typed : local) / setting.Step;
@@ -1080,11 +1188,7 @@ public sealed partial class OptionsWindow : AppWindow {
             else return;
             e.Handled = true;
         };
-        box.PointerWheelChanged += (_, e) => {
-            if (!box.IsFocused) return;
-            Commit(Stepped(e.Delta.Y > 0 ? 1 : -1));
-            e.Handled = true;
-        };
+        // The wheel scrolls the guide, including when a number box still has focus.
         Stepper Sign(string glyph, int direction, string name) {
             var button = new Stepper { Classes = { "plain" }, Content = glyph, Width = 34, MinHeight = 34, Padding = default, FontSize = 17, Delay = 420, Interval = 90, ClickMode = ClickMode.Press,
                 HorizontalContentAlignment = HorizontalAlignment.Center };
@@ -1127,6 +1231,17 @@ public sealed partial class OptionsWindow : AppWindow {
     // [See the explanation ›] at its right. At the top [Only what may lag]: then only the settings one of whose values
     // may lag, those whose chosen value may come first. Made a row at a time between the screen's own work, as every page
     // is.
+    /// <summary>Settings that a button of the album window changes the same way (the sort button, the [View] of the subfolders'
+    /// line): in every chapter and in the overview they are in a fold of their own at the very end, closed at first.</summary>
+    static readonly HashSet<string> MainScreenIds = ["folderView", "sort", "direction", AppSettings.ShuffleTogether.Key];
+    const string MainFoldId = "all.main";
+    static string MainScreenTitle() => T("메인 화면에서도 바꿀 수 있는 설정", "Settings the main windows change too");
+
+    /// <summary>At the top of the overview, open: the settings worth a look first. They are in their own places below as well,
+    /// and the rows are of one page, so a change in one shows in the other at once.</summary>
+    static readonly string[] CoreIds = [AppSettings.TileShape.Key, AppSettings.WideTiles.Key, AppSettings.FillGaps.Key, AppSettings.GapLook.Key,
+        AppSettings.GapDateUnit.Key, AppSettings.HoverPlay.Key, AppSettings.SubStart.Key, AppSettings.CloseWhileWorking.Key];
+
     void Overview(Page on) {
         overviewRows.Clear();
         on.Waiting.Enqueue(() => {
@@ -1138,9 +1253,23 @@ public sealed partial class OptionsWindow : AppWindow {
             on.Cards.Children.Add(header);
         });
         if (lagOnly) { LagOverview(on); return; }
+        var core = CoreIds.Select(id => LeafSections().SelectMany(leaf => SettingsOf(leaf).Where(s => s.Id == id).Select(s => (Leaf: leaf, Setting: s))).FirstOrDefault())
+            .Where(pair => pair.Setting != null).ToList();
+        if (core.Count > 0) {
+            var coreStack = new StackPanel { Children = { Heading(T("★ 먼저 보면 좋은 핵심 설정", "★ The settings worth a look first")) } };
+            on.Waiting.Enqueue(() => {
+                var about = Words(T("아래 제자리에도 같은 설정이 있어요. 어느 쪽에서 바꿔도 함께 바뀌어요.", "Each is in its own place below too; changing either changes both."), 12.5, subtle: true);
+                about.Margin = new Thickness(0, 4, 0, 0);
+                coreStack.Children.Add(about);
+                var box = Box(false);
+                box.Child = coreStack;
+                on.Cards.Children.Add(box);
+            });
+            foreach (var (leaf, setting) in core) on.Waiting.Enqueue(() => coreStack.Children.Add(OverviewRow(leaf, setting, on, chapter: true)));
+        }
         foreach (var top in sections) {
             var pairs = (top.IsGroup ? top.Children : [top])
-                .SelectMany(leaf => SettingsOf(leaf).Select(s => (Leaf: leaf, Setting: s))).ToList();
+                .SelectMany(leaf => SettingsOf(leaf).Where(s => !MainScreenIds.Contains(s.Id)).Select(s => (Leaf: leaf, Setting: s))).ToList();
             if (pairs.Count == 0) continue;
             var stack = new StackPanel { Children = { Heading(top.Name) } };
             on.Waiting.Enqueue(() => {
@@ -1151,6 +1280,37 @@ public sealed partial class OptionsWindow : AppWindow {
             // (Every row is made, the hidden ones too: one that something else turns on appears under it the moment it is.)
             foreach (var (leaf, setting) in pairs) on.Waiting.Enqueue(() => stack.Children.Add(OverviewRow(leaf, setting, on, chapter: false)));
         }
+        // Last, closed: what the album window's own buttons change as well.
+        var main = LeafSections().SelectMany(leaf => SettingsOf(leaf).Where(s => MainScreenIds.Contains(s.Id)).Select(s => (Leaf: leaf, Setting: s))).ToList();
+        if (main.Count == 0) return;
+        var body = new StackPanel();
+        on.Waiting.Enqueue(() => {
+            var label = Accent("", 15);
+            var fold = new Button {
+                Classes = { "flat" }, Content = label, HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Left,
+                Padding = new Thickness(0, 2), FontWeight = FontWeight.SemiBold,
+            };
+            TextBlock.SetTextWrapping(fold, TextWrapping.Wrap);
+            AutomationProperties.SetName(fold, MainScreenTitle());
+            var about = Words(T("앨범창의 정렬 버튼과 하위폴더 줄의 [보기]로도 똑같이 바꿀 수 있어요.", "The album window's sort button and the [View] of the subfolders' line change these in the same way."), 12.5, subtle: true);
+            about.Margin = new Thickness(0, 2, 0, 0);
+            void Sync() {
+                bool isOpen = openFolds.Contains(MainFoldId);
+                label.Text = (isOpen ? "▾   " : "▸   ") + MainScreenTitle();
+                body.IsVisible = isOpen;
+            }
+            fold.Click += (_, _) => {
+                if (!openFolds.Remove(MainFoldId)) openFolds.Add(MainFoldId);
+                Sync();
+                if (openFolds.Contains(MainFoldId)) Layouts.Renew(body);
+            };
+            Sync();
+            on.Updates.Add(Sync);
+            var box = Box(false);
+            box.Child = new StackPanel { Children = { fold, about, body } };
+            on.Cards.Children.Add(box);
+        });
+        foreach (var (leaf, setting) in main) on.Waiting.Enqueue(() => body.Children.Add(OverviewRow(leaf, setting, on, chapter: true)));
     }
 
     string NowWords(Setting setting) {
@@ -1159,9 +1319,11 @@ public sealed partial class OptionsWindow : AppWindow {
     }
 
     // Only the settings that may lag: those whose chosen value may lag first, then the rest, each with its chapter.
+    readonly Dictionary<string, int> lagOrder = new();
     void LagOverview(Page on) {
         var all = LeafSections().SelectMany(group => SettingsOf(group).Where(s => s.CanLag).Select(s => (Group: group, Setting: s)))
-            .OrderBy(x => x.Setting.LagNow().Kind == LagKind.MayLag ? 0 : 1).ToList();
+            .OrderBy(x => lagOrder.GetValueOrDefault(x.Setting.Id, x.Setting.LagNow().Kind == LagKind.MayLag ? 0 : 1)).ToList();
+        for (int i = 0; i < all.Count; i++) lagOrder[all[i].Setting.Id] = i;
         var stack = new StackPanel { Children = { Heading(LagTexts.OnlyLagTitle.Now) } };
         on.Waiting.Enqueue(() => {
             var box = Box(false);
@@ -1297,16 +1459,32 @@ public sealed partial class OptionsWindow : AppWindow {
 
     // [See the explanation ›]: to the setting's card, and [‹ Back to all settings] at the top until another chapter is chosen.
     void Explain(Section group, Setting setting, Control row) {
+        ((Button)backBar.Child!).Content = BackWords.Now;
         backTo = setting.Id;
+        backRow = row;
         backDelta = row.TranslatePoint(default, page.Cards) is { } at ? at.Y + page.Cards.Margin.Top - scroller.Offset.Y : double.NaN;
         Go(group.Id, setting.Id);
         backBar.IsVisible = true;
+        if (FindCard(page.Cards, setting.Id) is { } card) ScrollToCard(card);
     }
 
     // Back to the overview as it was left: the row that was opened where it stood, and pale for a moment.
     void Back() {
         if (!backBar.IsVisible) return;
         backBar.IsVisible = false;
+        if (returnSearch is { } saved) {
+            returnSearch = null;
+            find.Text = saved.Query;
+            typed = Finding.Of(saved.Query)?.Letters ?? "";
+            Search();
+            findFromId = saved.From;
+            findOffset = saved.FromOffset;
+            FillAll();
+            UpdateLayout();
+            scroller.Offset = new Vector(0, saved.Offset);
+            GoFind();
+            return;
+        }
         var allSec = FindSection("all");
         if (allSec == null) return;
         RefreshTree(allSec.Id);
@@ -1314,8 +1492,12 @@ public sealed partial class OptionsWindow : AppWindow {
         FillAll();
         UpdateLayout();
         string? opened = backTo;
+        Control? before = backRow;
         backTo = null;
-        if (opened == null || !overviewRows.TryGetValue(opened, out var row) || !row.IsVisible || row.TranslatePoint(default, page.Cards) is not { } at) return;
+        backRow = null;
+        if (opened != null && MainScreenIds.Contains(opened) && openFolds.Add(MainFoldId)) { Update(); UpdateLayout(); }
+        Control? row = before != null && page.Cards.IsVisualAncestorOf(before) ? before : opened != null ? overviewRows.GetValueOrDefault(opened) : null;
+        if (opened == null || row == null || !row.IsVisible || row.TranslatePoint(default, page.Cards) is not { } at) return;
         scroller.Offset = new Vector(0, Math.Max(0, at.Y + page.Cards.Margin.Top - (double.IsNaN(backDelta) ? 12 : backDelta)));
         if (row.Tag is Border shine) {
             shine.Opacity = 0.14;
@@ -1340,7 +1522,9 @@ public sealed partial class OptionsWindow : AppWindow {
                 versionRow = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10, Margin = new Thickness(0, 3, 0, 12), Children = { number, badge } };
             } else number.Margin = new Thickness(0, 3, 0, 12);
             box.Child = new StackPanel { Children = { Words(T("지금 쓰고 있는 버전", "The version you're using now"), 13, true), versionRow,
-                Press(GuideTexts.LicensesOpen.Now, () => LicensesWindow.Open(this)) } };
+                new WrapPanel { ItemSpacing = 8, LineSpacing = 6, Children = {
+                    Press(GuideTexts.NewsSee.Now, () => NewsWindow.Open(this)),
+                    Press(GuideTexts.LicensesOpen.Now, () => LicensesWindow.Open(this)) } } } };
             on.Cards.Children.Add(box);
         });
         if (AppEdition.IsPersonal) {
@@ -1353,6 +1537,7 @@ public sealed partial class OptionsWindow : AppWindow {
                 on.Cards.Children.Add(box);
             });
         }
+        on.Waiting.Enqueue(() => on.Cards.Children.Add(NewsPage.Current(this)));
         on.Waiting.Enqueue(() => {
             var box = Box(false);
             var body = Words(GuideTexts.MuDawnAboutBody.Now, 14);
@@ -1370,14 +1555,7 @@ public sealed partial class OptionsWindow : AppWindow {
         });
         foreach (var news in GuideTexts.AllNews) on.Waiting.Enqueue(() => {
             var box = Box(false);
-            var version = Words(T("버전 ", "Version ") + news.Version, 21);
-            version.FontWeight = FontWeight.Bold;
-            var line = Words(news.Highlight.Now, 16);
-            line.Margin = new Thickness(0, 6, 0, 0);
-            var body = Words(news.Body.Now, 14);
-            body.LineHeight = 22;
-            body.Margin = new Thickness(0, 8, 0, 0);
-            box.Child = new StackPanel { Children = { version, line, body } };
+            box.Child = NewsPage.History(news);
             on.Cards.Children.Add(box);
         });
     }

@@ -25,6 +25,7 @@ public sealed class SimilarFile {
     public bool HasHash { get; set; }
     /// <summary>Nearly one colour: its fingerprint says little, so it only joins exact copies.</summary>
     public bool Flat { get; set; }
+    public double? BrightnessSpread { get; set; }
     /// <summary>A moving picture (animated GIF or WebP): only exact copies are found.</summary>
     public bool Moving { get; set; }
     public bool Failed { get; set; }
@@ -94,24 +95,30 @@ public static class SimilarFiles {
     /// pHash: the picture as 32×32 brightness values, the low frequencies of its DCT, each above or below their
     /// middle value. <paramref name="flat"/>: nearly one colour, so the fingerprint says little.
     /// </summary>
-    public static ulong Fingerprint(double[,] gray, out bool flat) {
+    public static ulong Fingerprint(double[,] gray, out bool flat) => Fingerprint(gray, out flat, out _);
+
+    public static ulong Fingerprint(double[,] gray, out bool flat, out double deviation) {
         double mean = 0, spread = 0;
         for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++) mean += gray[y, x];
         mean /= Side * Side;
         for (int y = 0; y < Side; y++) for (int x = 0; x < Side; x++) spread += (gray[y, x] - mean) * (gray[y, x] - mean);
-        flat = Math.Sqrt(spread / (Side * Side)) < MathParams.Current.SimilarFlatStd;
+        deviation = Math.Sqrt(spread / (Side * Side));
+        flat = deviation < MathParams.Current.SimilarFlatStd;
         var c = cosines;
         var low = new double[64];
-        for (int u = 0; u < 8; u++)
-            for (int v = 0; v < 8; v++) {
+        Span<double> rows = stackalloc double[Side];
+        for (int v = 0; v < 8; v++) {
+            for (int y = 0; y < Side; y++) {
+                double row = 0;
+                for (int x = 0; x < Side; x++) row += gray[y, x] * c[v, x];
+                rows[y] = row;
+            }
+            for (int u = 0; u < 8; u++) {
                 double total = 0;
-                for (int y = 0; y < Side; y++) {
-                    double row = 0;
-                    for (int x = 0; x < Side; x++) row += gray[y, x] * c[v, x];
-                    total += row * c[u, y];
-                }
+                for (int y = 0; y < Side; y++) total += rows[y] * c[u, y];
                 low[u * 8 + v] = total;
             }
+        }
         // The first value is the overall brightness: left out of the middle.
         var sorted = low.Skip(1).Order().ToArray();
         double middle = (sorted[31] + sorted[32]) / 2;
@@ -213,41 +220,59 @@ public static class SimilarGroups {
         List<SimilarFile> files;
         ulong[] hashes;
         lock (SimilarFiles.Gate) {
-            files = Order(all.Where(f => f.HasHash && !f.Flat && !f.Moving).ToList());
+            double threshold = MathParams.Current.SimilarFlatStd;
+            files = Order(all.Where(f => f.HasHash && !f.Moving && (f.BrightnessSpread is { } sd ? sd >= threshold : !f.Flat)).ToList());
             hashes = files.Select(f => f.Hash).ToArray();
         }
         int count = files.Count;
         int bands = most + 1; // two fingerprints at most "most" bits apart share at least one of most+1 parts
         var starts = new int[bands + 1];
         for (int b = 0; b <= bands; b++) starts[b] = b * 64 / bands;
+        long visits = 0, pairs = (long)count * (count - 1) / 2;
         var index = new Dictionary<ulong, List<int>>[bands];
-        for (int b = 0; b < bands; b++) {
+        for (int b = 0; b < bands && visits < pairs; b++) {
+            stop.ThrowIfCancellationRequested();
             index[b] = new Dictionary<ulong, List<int>>();
             for (int i = 0; i < count; i++) {
                 ulong key = Part(hashes[i], starts[b], starts[b + 1]);
                 if (!index[b].TryGetValue(key, out var list)) index[b][key] = list = new List<int>();
+                visits += list.Count;
                 list.Add(i);
             }
         }
         stop.ThrowIfCancellationRequested();
         var neighbours = new List<int>[count];
-        var near = new HashSet<int>();
+        for (int i = 0; i < count; i++) neighbours[i] = [];
+        var seen = new int[count];
+        // Broad or highly clustered queries can visit more buckets than there are pairs.
+        bool direct = visits >= pairs;
         for (int i = 0; i < count; i++) {
-            if ((i & 0x3FF) == 0) stop.ThrowIfCancellationRequested();
-            near.Clear();
-            for (int b = 0; b < bands; b++)
-                foreach (int other in index[b][Part(hashes[i], starts[b], starts[b + 1])])
-                    if (other != i) near.Add(other);
-            var close = new List<int>();
-            foreach (int o in near) if (SimilarFiles.Distance(hashes[i], hashes[o]) <= most) close.Add(o);
-            close.Sort();
-            neighbours[i] = close;
+            stop.ThrowIfCancellationRequested();
+            void Compare(int other) {
+                if (SimilarFiles.Distance(hashes[i], hashes[other]) > most) return;
+                neighbours[i].Add(other);
+                neighbours[other].Add(i);
+            }
+            if (direct) {
+                for (int other = 0; other < i; other++) Compare(other);
+            } else {
+                for (int b = 0; b < bands; b++)
+                    foreach (int other in index[b][Part(hashes[i], starts[b], starts[b + 1])]) {
+                        if (other >= i) break;
+                        if (seen[other] == i) continue;
+                        seen[other] = i;
+                        Compare(other);
+                    }
+                // Earlier neighbours must precede later ones even when found in different buckets.
+                neighbours[i].Sort();
+            }
         }
         // The picture close to the most others leads first: the middle of a group, not an edited copy at its edge.
         var leads = Enumerable.Range(0, count).OrderByDescending(i => neighbours[i].Count).ThenBy(i => i).ToList();
         var taken = new bool[count];
         var groups = new List<SimilarGroup>();
         foreach (int lead in leads) {
+            stop.ThrowIfCancellationRequested();
             if (taken[lead] || neighbours[lead].Count == 0) continue;
             var members = new List<SimilarFile> { files[lead] };
             var chosen = new List<int> { lead };
@@ -273,10 +298,29 @@ public static class SimilarGroups {
     // The one suggested to keep: the most pixels (the best original; a cover moves to it when the other goes), then one
     // with a cover, then the one closest to all the others (a copy with a watermark or another change sits at the
     // edge), then the most recently modified. It is listed first.
-    static List<SimilarFile> Suggest(List<SimilarFile> members) =>
-        members.OrderByDescending(f => f.Pixels).ThenByDescending(f => f.HasCover)
-            .ThenBy(f => members.Sum(o => SimilarFiles.Distance(f.Hash, o.Hash))).ThenByDescending(f => f.ModifiedFt)
+    static List<SimilarFile> Suggest(List<SimilarFile> members) {
+        // For each bit, add the number of members with the opposite bit. For small
+        // groups a single population count per pair takes fewer operations.
+        int[]? ones = null;
+        if (members.Count > 2 * 64) {
+            ones = new int[64];
+            foreach (var member in members)
+                for (int bit = 0; bit < 64; bit++) ones[bit] += (int)(member.Hash >> bit & 1);
+        }
+        long DistanceSum(SimilarFile f) {
+            long sum = 0;
+            if (ones == null) {
+                foreach (var other in members) sum += SimilarFiles.Distance(f.Hash, other.Hash);
+            } else {
+                for (int bit = 0; bit < 64; bit++)
+                    sum += (f.Hash >> bit & 1) == 0 ? ones[bit] : members.Count - ones[bit];
+            }
+            return sum;
+        }
+        return members.OrderByDescending(f => f.Pixels).ThenByDescending(f => f.HasCover)
+            .ThenBy(DistanceSum).ThenByDescending(f => f.ModifiedFt)
             .ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase).ToList();
+    }
 
     static ulong Part(ulong hash, int from, int to) {
         int bits = to - from;
@@ -304,7 +348,7 @@ public static class SimilarGroups {
 
 /// <summary>What was worked out about a file, packed for cache.sqlite (files of added folders only).</summary>
 public static class SimilarCache {
-    const byte Format = 1;
+    const byte Format = 1, SpreadBit = 32;
     const byte HasHashBit = 1, FlatBit = 2, MovingBit = 4, FailedBit = 8, ShaBit = 16;
 
     /// <summary>Something was worked out that is worth keeping.</summary>
@@ -313,13 +357,17 @@ public static class SimilarCache {
     public static byte[] Pack(SimilarFile f) {
         lock (SimilarFiles.Gate) {
             byte[]? sha = f.Sha != null ? Convert.FromHexString(f.Sha) : null;
-            var data = new byte[1 + 1 + 4 + 4 + 8 + (sha?.Length ?? 0)];
+            var data = new byte[18 + (sha?.Length ?? 0) + (f.BrightnessSpread.HasValue ? sizeof(double) : 0)];
             data[0] = Format;
             data[1] = (byte)((f.HasHash ? HasHashBit : 0) | (f.Flat ? FlatBit : 0) | (f.Moving ? MovingBit : 0) | (f.Failed ? FailedBit : 0) | (sha != null ? ShaBit : 0));
             BitConverter.TryWriteBytes(data.AsSpan(2), f.Width);
             BitConverter.TryWriteBytes(data.AsSpan(6), f.Height);
             BitConverter.TryWriteBytes(data.AsSpan(10), f.Hash);
             sha?.CopyTo(data, 18);
+            if (f.BrightnessSpread is { } spread) {
+                data[1] |= SpreadBit;
+                BitConverter.TryWriteBytes(data.AsSpan(data.Length - sizeof(double)), spread);
+            }
             return data;
         }
     }
@@ -329,13 +377,18 @@ public static class SimilarCache {
         if (data.Length < 18 || data[0] != Format) return false;
         byte flags = data[1];
         bool hasSha = (flags & ShaBit) != 0;
-        if (hasSha && data.Length < 50) return false;
+        int offset = hasSha ? 50 : 18;
+        bool hasSpread = (flags & SpreadBit) != 0;
+        if (data.Length < offset + (hasSpread ? sizeof(double) : 0)) return false;
+        double? spread = hasSpread ? BitConverter.ToDouble(data, offset) : null;
+        if (spread is { } value && (!double.IsFinite(value) || value < 0 || value > 255)) return false;
         lock (SimilarFiles.Gate) {
             f.Width = BitConverter.ToInt32(data, 2);
             f.Height = BitConverter.ToInt32(data, 6);
             f.Hash = BitConverter.ToUInt64(data, 10);
             f.HasHash = (flags & HasHashBit) != 0;
             f.Flat = (flags & FlatBit) != 0;
+            f.BrightnessSpread = spread;
             f.Moving = (flags & MovingBit) != 0;
             f.Failed = (flags & FailedBit) != 0;
             if (hasSha) f.Sha = Convert.ToHexStringLower(data.AsSpan(18, 32));
@@ -347,6 +400,7 @@ public static class SimilarCache {
     public static void Take(SimilarFile from, SimilarFile to) {
         lock (SimilarFiles.Gate) {
             to.Width = from.Width; to.Height = from.Height; to.Hash = from.Hash; to.HasHash = from.HasHash;
+            to.BrightnessSpread = from.BrightnessSpread;
             to.Flat = from.Flat; to.Moving = from.Moving; to.Failed = from.Failed; to.Sha = from.Sha;
             to.TakenFt = from.TakenFt; to.DatesRead = from.DatesRead;
         }

@@ -31,9 +31,9 @@ public static class GuideTexts {
     public static readonly LocalText UpdateCheckingSize = new("다운로드 용량을 확인하고 있어요…", "Checking download size…");
     public static readonly LocalText UpdateDownloadSize = new("다운로드 용량 {0}", "Download size: {0}");
     public static readonly LocalText UpdateAlreadyDownloaded = new("이미 다운로드해 뒀어요", "Already downloaded");
-    public static readonly LocalText UpdateGroupNew = new("새로 생겼어요", "New");
-    public static readonly LocalText UpdateGroupBetter = new("더 편해졌어요", "Easier to use");
-    public static readonly LocalText UpdateGroupFixed = new("고쳤어요", "Fixed");
+    public static readonly LocalText UpdateGroupNew = new("새 기능", "New");
+    public static readonly LocalText UpdateGroupBetter = new("편리해진 점", "Easier to use");
+    public static readonly LocalText UpdateGroupFixed = new("고친 점", "Fixed");
     public static readonly LocalText UpdateNoNotes = new("새 버전({0})으로 업데이트할 준비가 되었어요.", "Ready to update to version {0}.");
     public static readonly LocalText UpdateDownloading = new("업데이트 파일을 받는 중… {0} / {1} ({2}%)", "Downloading update… {0} / {1} ({2}%)");
     public static readonly LocalText UpdatePreparing = new("업데이트를 준비하는 중…", "Preparing update…");
@@ -65,8 +65,8 @@ public static class GuideTexts {
     // ----- About MuDawn card in [버전과 새 소식] (v1.0.1) -----
     public static readonly LocalText MuDawnAboutTitle = new("MuDawn 소개", "About MuDawn");
     public static readonly LocalText MuDawnAboutBody = new(
-        "원하는 기능이나 불편한 부분이 있다면\n앱 내에서 적고 보내기 버튼만 누르면 해결될 수 있습니다.\n\n다른 이용자에게 영향이 가지 않도록 옵션에 추가되므로 어떤 것이든 요청할 수 있습니다.\n기존에 있는 많은 옵션도 다른 이용자들이 원해서 넣은 것입니다.\n\n불가능한 경우 업데이트 공지에 구체적인 이유를 기재합니다.\n만약 이메일 주소를 입력하신다면 그곳으로도 보내드립니다.\n\n소스코드는 Github에 공개합니다.\n\n앱 안에서는 활용된 계산식을 볼 수 있고 수치도 조정할 수 있습니다.",
-        "If there is a feature you want or anything that bothers you,\njust write it inside the app and press Send—it can be solved.\n\nNew requests are added as options so they don't affect other users, so you can ask for anything.\nMany existing options were added because other users asked for them.\n\nIf something is not possible, we explain the specific reason in the update notes.\nIf you enter an email address, we will send the reply there too.\n\nAll source code is open on GitHub.\n\nInside the app, you can view the formulas used and adjust their numbers yourself.");
+        "원하는 기능이나 불편한 부분이 있다면, 앱 내에서 적고 '보내기 버튼'만 누르면 해결될 수 있습니다.\n\n다른 이용자에게 영향이 가지 않도록 옵션에 추가되므로 어떤 것이든 부담없이 요청할 수 있습니다. \n지금 있는 많은 옵션 및 기능도 기존 사용자분들께서 원해서 넣은 것입니다.\n\n불가능한 경우 업데이트 공지에 구체적인 이유를 기재합니다.\n만약 이메일 주소를 입력하신다면 그곳으로 보내드립니다.\n\n모든 앱의 소스코드는 GitHub에서 볼 수 있습니다.\n활용된 계산식은 앱 안에서 볼 수 있으며, 수치를 조정할 수 있습니다.",
+        "If you have a feature in mind or run into a problem, describing it in the app and pressing 'Send' may be all it takes.\n\nFeel free to ask for anything. We make new features optional so they don't affect other users.\nMany of the options and features available today came from user requests.\n\nIf we can't fulfill a request, we explain exactly why in the release notes.\nIf you provide an email address, we'll send the explanation there.\n\nThe source code for all our apps is available on GitHub.\nIn each app, you can see the formulas it uses and adjust their values.");
     public static readonly LocalText MuDawnAboutGithub = new("GitHub 소스코드 보기", "View source on GitHub");
     public static readonly LocalText MuDawnAboutFormulas = new("계산식 보러 가기", "View formulas");
 
@@ -88,13 +88,17 @@ public static class GuideTexts {
     public static readonly LocalText AiHowLink = new("전송 원리", "How it's sent");
     public static readonly LocalText AiHowTitle = new("어떻게 보내지나요?", "How is it sent?");
     public static readonly LocalText AiHowBody = new(
-        "브라우저를 띄우거나 로그인하지 않아도, [보내기]를 누르면 앱이 적은 글(과 원해서 적은 이메일)만 제작자의 Google 설문지 제출 주소로 바로 전송해요. 쿠키나 로그인 정보, 사진·영상 파일 정보는 함께 보내지 않아요.",
-        "Without opening a browser or signing in, pressing [Send] sends only what you wrote (and any email you chose to enter) straight to the maker's Google Forms submission address. Cookies, sign-in info, and your photo or video files are never sent.");
-    public static readonly LocalText AiSendTip = new("브라우저나 로그인 없이 적은 글(과 원해서 적은 이메일)만 제작자의 Google 설문지(Google Forms) 제출 주소로 바로 전송돼요. 쿠키나 사진·영상 정보는 보내지 않아요. 자세한 것은 [설정 및 설명] › [기록]의 개인정보 처리방침에 있어요.",
-        "Without a browser or sign-in, only what you wrote (and any email you chose to enter) is sent straight to the maker's Google Forms address. Cookies and photo or video files are never sent. Details are in the privacy policy under [Records] in [Settings & Guide].");
+        "[보내기]를 누르면 작성한 글과 포함하기로 한 정보가 MuDawn의 Google 설문지로 전송됩니다. 로그인할 필요가 없고 사진이나 영상 파일은 첨부하지 않습니다.",
+        "[Send] submits your message and the information you include to MuDawn via Google Forms. No sign-in is needed. Photos and videos are not attached.");
+    public static readonly LocalText AiSendTip = new("작성한 글과 선택한 정보를 MuDawn의 Google 설문지(Google Forms)로 보냅니다. 자세한 것은 [설정 및 설명] › [기록]의 개인정보 처리방침에 있어요.",
+        "Send your message and selected information to MuDawn via Google Forms. Details are in the privacy policy under [Records] in [Settings & Guide].");
     // In the [기록] chapter: opens the Korean or English privacy policy page.
     public static readonly LocalText PrivacyLine = new("개인정보 처리방침: https://mudawnlab.com/privacy", "Privacy policy: https://mudawnlab.com/privacy");
     public static readonly LocalText PrivacyAddress = new("https://mudawnlab.com/privacy/", "https://mudawnlab.com/privacy/#en");
+    // The GitHub edition (not a Store package) points to PRIVACY.md in its own public repository instead.
+    public static readonly LocalText GitHubPrivacyLine = new("개인정보 처리방침: GitHub의 PRIVACY.md", "Privacy policy: PRIVACY.md on GitHub");
+    public static readonly LocalText GitHubPrivacyAddress = new("https://github.com/MuDawnLab/AlbumPlayer/blob/main/PRIVACY.md",
+        "https://github.com/MuDawnLab/AlbumPlayer/blob/main/PRIVACY.md#english");
     public static readonly LocalText AiErrorsStart = new("──── 오류기록 ────", "──── Error log ────");
     public static readonly LocalText AiErrorsEnd = new("────────────", "────────────");
     public static readonly LocalText AiSent = new("보냈습니다.", "Sent.");
@@ -107,6 +111,9 @@ public static class GuideTexts {
     public static readonly LocalText NewsSee = new("새 소식 보기", "See what's new");
     public sealed record News(string Version, string Date, LocalText Highlight, LocalText Body);
     public static readonly IReadOnlyList<News> AllNews = [
+        new("1.0.6", "2026-12-16", new("자막을 조각마다 바로 띄우기, 뷰어 오른쪽 클릭 메뉴 개편, 빠르고 정확한 구간 자르기", "Subtitles shown piece by piece, a new viewer right-click menu, and quick, exact cuts"), new(
+            "● [자막 만들기]를 누르면 바로 시작하고, 조각마다 만들어 번역한 뒤 바로 화면에 띄웁니다. 처음 값은 영상 처음부터이며, 설정에서 ‘지금 보는 곳부터’로 바꿀 수 있습니다.\n● 뷰어 오른쪽 클릭 메뉴를 한 줄짜리 메뉴와 하위 메뉴로 바꿨습니다. 배속·볼륨·밝기 같은 값은 [숫자로 넣기]에서 숫자로 넣을 수 있습니다.\n● 동영상 구간을 고른 장면에 딱 맞게 자르고, 자른 자리 근처만 다시 만들어 빠르게 저장합니다. 담은 구간을 하나씩 따로 저장하거나 소리 고르게·잡음 줄이기·자막 넣기를 켜고 만들 수 있습니다(처음에는 꺼짐).\n● 썸네일 영역을 직접 그려 한 장면을 어디까지 담을지 고르고, 움직이는 썸네일만 복사해 채팅에 붙여 넣을 수 있습니다.\n● 정렬에 ‘최근 본 순서’가 생겼고, 작업 중에 마지막 창을 닫으면 트레이에서 계속할지 묻습니다. 자주 쓰지 않는 기능은 [더 보기] 안으로 옮겼습니다.",
+            "● [Transcribe] starts right away, and each piece is transcribed, translated, and shown as soon as it is ready. It starts from the beginning of the video by default; choose “From the current position” in Settings to change that.\n● The viewer's right-click menu is now a one-line menu with submenus. Values such as speed, volume, and brightness can be entered under [Type a number].\n● Video parts are cut exactly at the chosen frames and saved quickly by making again only the area near each cut. Collected parts can be saved one by one, and even sound, noise reduction, and burned-in subtitles can be turned on (all start off).\n● Draw a thumbnail box to choose how much of a scene to keep, and copy just a moving thumbnail to paste into a chat.\n● A “Recently viewed first” sort is new, and closing the last window during work asks whether to keep going in the tray. Less common features have moved under [More].")),
         new("1.0.5", "2026-12-10", new("파일을 옮길 때 꺼지던 문제, 의견 보내기 글자 깨짐, 큰 글자에서 잘리던 글자 고침", "Fixes a crash while moving files, garbled feedback text, and cut-off labels at large text sizes"), new(
             "● 대기열에 일이 있을 때 대기열 창을 열어 두고 파일을 더 옮기면 앱이 꺼질 수 있던 문제를 고쳤습니다.\n● 의견 보내기에서 한글, 일본어, 중국어처럼 영어가 아닌 글자로 쓴 의견이 깨진 글자로 도착하던 문제를 고쳤습니다. 이제 쓴 그대로 도착합니다.\n● 설정의 [글자·버튼 크기]를 150–200%로 키우면 설정 창의 단추 글자가 잘리던 것을 두 줄로 보여 줍니다. 긴 선택지 목록은 \"…\"로 줄이고 마우스를 올리면 전체 이름을 보여 주며, 좁은 창에서 움짤 창 [자르기]를 열면 그림이 보이지 않던 문제도 고쳤습니다.\n● 메뉴의 흐린 줄에 마우스를 올리면 지금 누를 수 없는 까닭을 보여 줍니다. 같은 썸네일을 두 번 끌어 건네도 '이름 (2)' 복사본이 더 생기지 않고, 닫은 앨범창이 몇 초 동안 메모리를 붙잡던 문제를 고쳤습니다. 사진의 [화질 높이기 (업스케일)]·[글자·물체 지우기] 창은 창을 먼저 띄우고 사진을 뒤에서 읽어 들이며, 앱 안 AI 도우미가 사진·영상 AI 편집 설정 3가지도 읽고 바꿀 수 있습니다.",
             "● Fixed a crash that could happen when the queue window was open while the queue had work and you moved more files.\n● Fixed feedback written in Korean, Japanese, Chinese, or other non-English characters arriving garbled. It now arrives exactly as written.\n● With [Text and button size] set to 150–200%, button labels in the Settings window that used to be cut off now wrap onto two lines. Long option lists end in \"…\" with the full name shown on hover, and opening [Crop] in the GIF window in a narrow window no longer hides the picture.\n● Hovering over a grayed-out menu item now shows why it can't be used right now. Dragging the same thumbnail out twice no longer makes another \"name (2)\" copy, and a closed album window no longer holds on to memory for a few seconds. For photos, the [Upscale photo] and [Erase text or objects] windows now open first and load the photo in the background, and the in-app AI assistant can also read and change the three photo and video AI editing settings.")),

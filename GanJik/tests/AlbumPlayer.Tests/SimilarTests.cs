@@ -14,6 +14,34 @@ public class SimilarTests {
         return f;
     }
 
+    [Fact]
+    public void Dense_group_keeps_the_same_representative_and_tie_order() {
+        var files = Enumerable.Range(0, 300).Select(i => File($@"C:\P\{i}.jpg", hash: (ulong)(i % 128))).ToArray();
+        var group = Assert.Single(SimilarGroups.Near(files, 8, new HashSet<(long, long)>()));
+        var expected = files.OrderBy(f => files.Sum(g => SimilarFiles.Distance(f.Hash, g.Hash)))
+            .ThenBy(f => f.Path, StringComparer.OrdinalIgnoreCase);
+        Assert.Equal(expected, group.Files);
+    }
+
+    [Fact]
+    public void Fingerprint_preserves_the_direct_transform() {
+        var random = new Random(15);
+        var gray = new double[32, 32];
+        var low = new double[64];
+        for (int y = 0; y < 32; y++) for (int x = 0; x < 32; x++) gray[y, x] = random.Next(256);
+        for (int u = 0; u < 8; u++) for (int v = 0; v < 8; v++) {
+            for (int y = 0; y < 32; y++) {
+                double row = 0;
+                for (int x = 0; x < 32; x++) row += gray[y, x] * Math.Cos((2 * x + 1) * v * Math.PI / 64);
+                low[u * 8 + v] += row * Math.Cos((2 * y + 1) * u * Math.PI / 64);
+            }
+        }
+        double middle = low.Skip(1).Order().Skip(31).Take(2).Average();
+        ulong expected = 0;
+        for (int i = 0; i < 64; i++) if (low[i] > middle) expected |= 1UL << i;
+        Assert.Equal(expected, SimilarFiles.Fingerprint(gray, out _));
+    }
+
     static SKBitmap Blocks(int seed, int width = 320, int height = 240) {
         var random = new Random(seed);
         var bitmap = new SKBitmap(new SKImageInfo(width, height, SKColorType.Bgra8888, SKAlphaType.Opaque));
@@ -302,15 +330,18 @@ public class SimilarTests {
         await store.AddNotSame([(b.Id, a.Id), (a.Id, a.Id)]);
         Assert.Equal([(Math.Min(a.Id, b.Id), Math.Max(a.Id, b.Id))], await store.LoadNotSame());
         var cover = await store.AddCover(new CoverRecord { ItemId = a.Id, Width = 10, Height = 10 });
+        var other = await store.AddCover(new CoverRecord { ItemId = b.Id, Width = 20, Height = 10 });
         await store.TagItems([a.Id], "산책");
         await store.TagItems([a.Id, b.Id], "강아지");
         var handed = await store.HandOver(a.Id, b.Id);
         Assert.Equal([cover.Id], handed.Covers);
         Assert.Equal(["산책"], handed.NewTags);
-        Assert.Equal(b.Id, (await store.LoadCovers()).Single().ItemId);
+        Assert.All(await store.LoadCovers(), picture => Assert.Equal(b.Id, picture.ItemId));
+        Assert.Equal(2, (await store.LoadCovers()).Count);
         Assert.Contains((b.Id, "산책"), await store.LoadItemTags());
         await store.HandBack(a.Id, b.Id, handed);
-        Assert.Equal(a.Id, (await store.LoadCovers()).Single().ItemId);
+        Assert.Equal(a.Id, (await store.LoadCovers()).Single(c => c.Id == cover.Id).ItemId);
+        Assert.Equal(b.Id, (await store.LoadCovers()).Single(c => c.Id == other.Id).ItemId);
         Assert.DoesNotContain((b.Id, "산책"), await store.LoadItemTags());
         Assert.Contains((b.Id, "강아지"), await store.LoadItemTags());
         store.Close();

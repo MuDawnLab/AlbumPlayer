@@ -75,7 +75,7 @@ public sealed class BoxSizeWindow : ToolWindow {
     protected override void Refresh(ViewerStatus s) {
         if (leaving) return;
         // (The box is done, or the photo went: nothing here applies any more.)
-        if (!s.AreaAvailable || !s.AreaEditing || s.Item is not { Kind: MediaKind.Photo }) {
+        if (!s.AreaAvailable || !s.AreaEditing || s.Item is not { Kind: MediaKind.Photo } && !s.VideoOn) {
             Dispatcher.UIThread.Post(() => { if (!leaving) Close(); });
             return;
         }

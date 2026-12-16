@@ -69,6 +69,40 @@ public class TextsTests {
 
 public class SettingsTests {
     [Fact]
+    public void Subtitle_start_and_scan_choices_survive_reload() {
+        var defaults = SettingsSnapshot.Empty;
+        Assert.Equal(AppSettings.SubBeginning, defaults.Get(AppSettings.SubStart));
+        Assert.False(defaults.Get(AppSettings.SubPreScan));
+        var saved = defaults.With(AppSettings.SubStart, AppSettings.SubCurrent).With(AppSettings.SubPreScan, true);
+        Assert.Equal(AppSettings.SubCurrent, saved.Stored("subStart"));
+        var read = SettingsSnapshot.From(saved.Changed);
+        Assert.Equal(AppSettings.SubCurrent, read.Get(AppSettings.SubStart));
+        Assert.True(read.Get(AppSettings.SubPreScan));
+        Assert.Empty(read.With(AppSettings.SubStart, AppSettings.SubBeginning).With(AppSettings.SubPreScan, false).Changed);
+    }
+
+    [Fact]
+    public void Lag_notices_are_hidden_until_enabled() {
+        var renderer = new OsdRenderer();
+        var state = new OsdState { Size = new SizeD(960, 672), ShowLagFix = SettingsSnapshot.Empty.Get(AppSettings.LagAutoHint) };
+        Assert.True(renderer.Layout(state).Of(OsdHit.LagFix).IsEmpty);
+        var enabled = SettingsSnapshot.Empty.With(AppSettings.LagAutoHint, true);
+        Assert.False(renderer.Layout(state with { ShowLagFix = enabled.Get(AppSettings.LagAutoHint) }).Of(OsdHit.LagFix).IsEmpty);
+    }
+
+    [Fact]
+    public void Optional_commands_and_lag_notices_respect_stored_choices() {
+        foreach (var option in new[] { AppSettings.LagAutoHint, AppSettings.ShowHideThumbnail }) {
+            Assert.False(SettingsSnapshot.Empty.Get(option));
+            Assert.False(SettingsSnapshot.From(new Dictionary<string, string> { [option.Key] = "0" }).Get(option));
+            var enabled = SettingsSnapshot.From(new Dictionary<string, string> { [option.Key] = "1" });
+            Assert.True(enabled.Get(option));
+            Assert.False(enabled.With(option, false).Get(option));
+            Assert.False(enabled.With(option, false).Changed.ContainsKey(option.Key));
+        }
+    }
+
+    [Fact]
     public void A_fresh_install_has_the_first_values() {
         var s = SettingsSnapshot.Empty;
         Assert.Null(s.LightTheme);

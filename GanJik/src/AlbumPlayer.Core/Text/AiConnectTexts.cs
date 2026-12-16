@@ -2,27 +2,30 @@ namespace AlbumPlayer.Core;
 
 /// <summary>Texts for the optional external AI connection and the 3 first-stage AI helpers.</summary>
 public static class AiConnectTexts {
+    public static readonly LocalText Work = new("AI 작업하기", "AI tasks");
     public static readonly LocalText Chapter = new("AI 연결 (선택)", "AI connection (optional)");
+    /// <summary>The settings chapter for making subtitles from speech and translating them (apart from the general AI).</summary>
+    public static readonly LocalText SubChapter = new("자막 만들기·번역", "Make & translate subtitles");
     public static readonly LocalText IntroTitle = new("API 키 없이 쓰는 것이 기본이에요", "Using Album Player without an API key is the default");
     public static readonly LocalText IntroLine1 = new(
-        "API 키를 입력하지 않는 것이 기본 사용법이에요. 외부 AI를 전혀 쓰지 않아도 앨범 플레이어의 모든 기본 기능을 100% 오프라인으로 쓸 수 있어요.",
-        "Using Album Player without an API key is the default. Every core feature works 100% offline without any external AI.");
+        "처음에는 AI를 연결하지 않습니다. 사진과 영상을 보는 데는 API 키가 필요 없습니다.",
+        "AI starts disconnected. Viewing photos and videos requires no API key.");
     public static readonly LocalText IntroLine2 = new(
-        "이미 Gemini·ChatGPT·Claude 등을 쓰면서 남는 API 키나 사용량이 있는데 쓸 데가 없다면, 여기에 연결해서 말로 설정 바꾸기·자막 번역·렉 진단 같은 편의 기능을 바로 써 보세요.",
-        "If you already use Gemini, ChatGPT or Claude and have spare API keys or credits sitting unused, connect them here to change settings in plain words, translate subtitles, or diagnose playback lag.");
+        "이미 Gemini·ChatGPT·Claude 등을 쓰면서 남는 API 키나 사용량이 있는데 쓸 데가 없다면, 여기에 연결해서 말로 설정 바꾸기·자막 번역 같은 편의 기능을 바로 써 보세요.",
+        "If you already use Gemini, ChatGPT or Claude and have spare API keys or credits sitting unused, connect them here to change settings in plain words or translate subtitles.");
     public static readonly LocalText IntroLine3 = new(
-        "사진·영상 파일과 파일 이름은 절대 밖으로 보내지 않아요. 직접 실행할 때만 질문 글·자막 텍스트·영상 기술 정보만 보내고, API 키는 이 컴퓨터의 Windows 계정 전용 암호화로 안전하게 저장해요.",
-        "Your photos, videos and file names are never sent anywhere. Only your question text, subtitle lines, or technical video specs are sent when you trigger a helper, and your API key is encrypted locally for your Windows account only.");
+        "질문과 번역은 글을 보냅니다. 음성 인식은 소리를, 외부 편집은 사진이나 영상 구간을 보냅니다. 키는 이 Windows 계정에 암호화해 저장합니다.",
+        "Questions and translation send text. Speech sends audio, and external editing sends photos or clips. Keys are encrypted for this Windows account.");
 
     public static readonly LocalText CreditsTitle = new(
-        "구독 중이라면 남는 API 크레딧이 있을 수 있어요",
-        "You may already have API credits from your subscription");
+        "구독과 API 요금은 어디에서 확인하나요?",
+        "Where can I check my plan and API charges?");
     public static readonly LocalText CreditsGemini = new(
-        "Google AI Pro · Ultra (제미나이 구독): Pro는 매달 $10, Ultra는 요금제에 따라 다른 금액의 Google Cloud 크레딧을 받아요. 받으려면 Google Developer Program 프로필과 결제 계정이 있어야 하고, Gemini API에 쓰려면 결제 계정에 $5 이상을 미리 넣어 두어야 해요. 매달 받은 크레딧은 받은 날부터 12개월 동안 쓸 수 있고, 먼저 끝나는 것부터 쓰여요.",
-        "Google AI Pro / Ultra (Gemini): Pro comes with $10 of Google Cloud credits a month; with Ultra the amount depends on the plan. You need a Google Developer Program profile and a billing account to get them, and a prepaid balance of at least $5 to use them for the Gemini API. Each month's credits can be used for 12 months from the day you get them, and the ones that expire first are used first.");
+        "Gemini는 AI Studio에서 키를 만든 프로젝트와 결제 계정을 확인하세요. 구독에 포함된 혜택이 해당 API에 적용되는지 먼저 확인합니다.",
+        "For Gemini, check the project linked to your key in AI Studio and verify that any subscription benefits apply to this API.");
     public static readonly LocalText CreditsClaude = new(
-        "Claude Max · Ultra · Team (클로드 구독): 매달 API 크레딧을 받아요. Max는 $100, Ultra는 $200, Team은 좌석마다 Standard $20·Premium $100이고 합쳐서 최대 $500이에요. Pro·Free·Enterprise에는 없어요. 쓰지 않은 크레딧은 결제 주기가 끝나면 사라지고 다음 달로 넘어가지 않아요. claude.ai의 Settings › Billing에서 API credits를 받고(Team은 Organization settings › Billing), 잔액과 만료일은 Claude Console의 Billing 페이지에 있는 Promotional credits에서 볼 수 있어요.",
-        "Claude Max / Ultra / Team (Claude): these plans come with API credits every month: Max $100, Ultra $200, and Team $20 per Standard seat or $100 per Premium seat, up to $500 in all. Pro, Free and Enterprise do not include them. Credits you don't use expire at the end of the billing cycle and do not carry over. Claim them in claude.ai under Settings › Billing › API credits (Team: Organization settings › Billing), and see the balance and expiry date under Promotional credits on the Billing page of the Claude Console.");
+        "Claude는 Console에서 키를 만든 조직의 결제 내역을 확인하세요. 구독 혜택에 API 크레딧이 있으면 사용 기간과 남은 금액도 확인합니다.",
+        "For Claude, check billing for the organization that issued your Console key. If your plan includes API credits, check their expiry and balance.");
     public static readonly LocalText CreditsPolicyNote = new(
         "각 회사의 프로모션 정책과 제공 금액은 바뀔 수 있으니, 본인 콘솔에서 실제 잔액과 만료일을 먼저 확인해 주세요.",
         "Promotional policies and credit amounts can change, so check your own console for your current balance and expiration date.");
@@ -74,8 +77,8 @@ public static class AiConnectTexts {
 
     // Staged 1->2->3->4 AI connection UI & ChatGPT subscription OAuth
     public static readonly LocalText OfflineShortLine = new(
-        "기본값은 ‘끄기’예요. 연결하지 않아도 모든 기본 기능이 100% 오프라인으로 동작하고, 사진·영상·파일 이름은 절대 밖으로 보내지 않아요.",
-        "Off by default. Every core feature works 100% offline without connecting AI, and photos, videos, and file names are never sent out.");
+        "기본 AI는 처음에 꺼져 있습니다. 연결하지 않아도 사진과 영상을 볼 수 있습니다.",
+        "General AI starts off. You can view photos and videos without connecting.");
     public static readonly LocalText Step1GeneralTitle = new("1단계. AI 연결 방식 고르기", "Step 1. Choose how to connect AI");
     public static readonly LocalText ModeOff = new("끄기 (기본 · 오프라인)", "Off (default · offline)");
     public static readonly LocalText ModeChatGpt = new("ChatGPT 구독 로그인", "Sign in with ChatGPT");
@@ -92,7 +95,15 @@ public static class AiConnectTexts {
     public static readonly LocalText ChipChatGpt = new("ChatGPT 구독", "ChatGPT plan");
 
     public static readonly LocalText Step3ConnectTitle = new("3단계. 연결 및 모델 설정", "Step 3. Connection & model");
-    public static readonly LocalText EffortLabel = new("추론 수준", "Reasoning effort");
+    public static string ModelVersion(string provider, string model) {
+        if (provider != AppSettings.AiDeepSeek) return "";
+        return AppSettings.CurrentAiModelName(provider, model).ToLowerInvariant() switch {
+            "" or "deepseek-flash" => L.P("지금 버전: DeepSeek V4.1 Flash", "Current version: DeepSeek V4.1 Flash"),
+            "deepseek-v4-pro" => L.P("지금 버전: DeepSeek V4 Pro", "Current version: DeepSeek V4 Pro"),
+            _ => ""
+        };
+    }
+    public static readonly LocalText EffortLabel = new("생각하기", "Reasoning effort");
     public static readonly LocalText EffortHint = new("추론 모델의 생각 깊이를 정해요 (미지원 모델에서는 자동 제외).", "Controls thinking depth on reasoning models (safely ignored if unsupported).");
     public static readonly LocalText EffortAutoLabel = new("자동 (기본)", "Auto (default)");
     public static readonly LocalText EffortLowLabel = new("낮음", "Low");
@@ -125,9 +136,10 @@ public static class AiConnectTexts {
     public static readonly LocalText FoldCreditsClose = new("구독 크레딧 안내 ▴", "Subscription API credits ▴");
 
     public static readonly LocalText SubStep1Title = new("1단계. 자막 번역 AI 고르기", "Step 1. Choose subtitle translation AI");
-    public static readonly LocalText SubModeSame = new("일반 AI와 같게 (기본)", "Same as general AI (default)");
-    public static readonly LocalText SubModeDedicated = new("전용 AI 따로 고르기", "Use a dedicated AI");
-    public static readonly LocalText SubStep2Title = new("2단계. 자막 번역 전용 AI 설정", "Step 2. Configure dedicated translation AI");
+    public static readonly LocalText SubNotChosen = new("고르지 않음", "Not chosen");
+    public static readonly LocalText SubNoneYet = new("아직 고르지 않았어요. 번역 AI를 고르거나 ‘AI 연결 (선택)’에서 기본 AI를 연결하면 번역할 수 있어요.",
+        "Not chosen yet. Choose a translation AI, or connect a general AI in ‘AI connection (optional)’, to translate.");
+    public static readonly LocalText SubStep2Title = new("2단계. 자막 번역 AI 연결하기", "Step 2. Connect the translation AI");
     public static readonly LocalText SubStep3FoldOpen = new("3단계. 번역 세부 정하기 ▾", "Step 3. Translation details ▾");
     public static readonly LocalText SubStep3FoldClose = new("3단계. 번역 세부 정하기 ▴", "Step 3. Translation details ▴");
 
@@ -172,11 +184,17 @@ public static class AiConnectTexts {
     public static readonly LocalText SubDone = new("새 자막 파일로 저장하고 불러왔어요: {0}", "Saved as a new subtitle file and loaded: {0}");
     public static readonly LocalText SubDonePartial = new("새 자막 파일로 저장하고 불러왔어요: {0} (일부 {1}개 구간은 오류·거절로 원문을 유지했어요)", "Saved as a new subtitle file and loaded: {0} ({1} chunk(s) kept original text due to error or refusal)");
     public static readonly LocalText SubPartialSaved = new("{0}개 묶음 중 {1}개까지 저장했어요 ({2}) — 사유: {3}", "Saved {1} of {0} chunks ({2}) — reason: {3}");
-    public static readonly LocalText SubNeedAi = new("AI 연결 설정에서 제공자와 API 키를 연결하면 자막을 번역하거나 다듬을 수 있어요.", "Connect a provider and API key in AI connection settings to translate or polish subtitles.");
+    public static readonly LocalText SubNeedAi = new("설정 › 자막 만들기·번역 › 자막 번역에서 번역 AI를 연결하면 자막을 번역하거나 다듬을 수 있어요.", "Connect a translation AI in Settings › Make & translate subtitles › Subtitle translation to translate or polish subtitles.");
+    /// <summary>No translation AI chosen: the general AI does it, and this one line says so.</summary>
+    public static readonly LocalText SubFallbackGeneral = new("자막 번역 AI를 고르지 않아서 기본 AI({0})로 번역해요. 설정 › 자막 만들기·번역 › 자막 번역에서 따로 고를 수 있어요.",
+        "No subtitle translation AI is chosen, so the general AI ({0}) translates. You can choose one in Settings › Make & translate subtitles › Subtitle translation.");
     public static readonly LocalText SubCancelled = new("자막 처리를 취소했어요.", "Cancelled subtitle processing.");
     public static readonly LocalText SubAiKeyReused = new("이 제공자의 저장된 API 키를 그대로 써요 (새 키를 입력해 바꿀 수도 있어요)", "Using the saved API key for this provider (you can also enter a new key to replace it)");
     public static readonly LocalText SubAiCurrentLabel = new("번역 AI: {0}", "Translation AI: {0}");
-    public static readonly LocalText SubPreScanning = new("전체 자막 훑는 중 (인물·호칭·말투 파악 · {0}초)", "Scanning full subtitles (characters & tone · {0}s)");
+    public static readonly LocalText SubPreScanning = new("호칭과 말투를 살펴보고 있습니다 · {0}초", "Checking names and tone · {0}s");
+    public static readonly LocalText SubPreScanSkipped = new("호칭과 말투에 대한 답을 받지 못해 바로 번역합니다.", "No style notes were available. Continuing with translation.");
+    public static readonly LocalText SubPreScanTitle = new("번역 전에 호칭과 말투 살펴보기", "Check names and tone before translating");
+    public static readonly LocalText SubPreScanTip = new("기존 원문을 미리 살펴보면 첫 자막이 늦게 나오고 요금이 더 들 수 있습니다. 영상에서 자막을 만들 때는 첫 대사부터 바로 번역합니다. 긴 자막은 일부 줄을 골라 보냅니다. 답이 없으면 바로 번역합니다.", "Scanning existing subtitles may delay the first line and cost extra. New subtitles from video start translating immediately. Long transcripts are sampled. Translation continues without a reply.");
     public static readonly LocalText SubThinking = new("{0} · 생각하는 중… ({1}초)", "{0} · Thinking… ({1}s)");
     public static readonly LocalText SubWritingLines = new("{0} · 번역문 쓰는 중… ({1}초 · {2}/{3}줄)", "{0} · Writing lines… ({1}s · {2}/{3} lines)");
     public static readonly LocalText SubSplittingRetry = new("일부 구간({0}줄)을 절반으로 나눠 다시 시도하는 중…", "Splitting a batch ({0} lines) in half and retrying…");
@@ -190,30 +208,26 @@ public static class AiConnectTexts {
 
     // Speech-to-text auto subtitle generation (Deepgram / Groq Whisper / OpenAI-compatible)
     public static readonly LocalText SttDeepgramGuideTitle = new(
-        "영상에서 자막 자동 생성 — Deepgram ($200 무료 크레딧 · 추천)",
-        "Auto-generate subtitles from video — Deepgram ($200 free credit · recommended)");
+        "Deepgram으로 원문 자막 만들기",
+        "Transcribe with Deepgram");
     public static readonly LocalText SttDeepgramGuideLine1 = new(
-        "신용카드 등록 없이 가입 즉시 $200 무료 크레딧을 줘요. 긴 영상도 수백 시간 분량까지 여유롭게 자막(.srt)으로 만들 수 있어요.",
-        "Sign up with no credit card required to get $200 in free credits—enough for hundreds of hours of video subtitles (.srt).");
+        "가입 혜택과 남은 무료분은 계정마다 다를 수 있습니다. 사용 전에 결제 화면에서 잔액과 만료일을 확인하세요.",
+        "Check your billing page for your balance and expiry before starting. Credits vary by account.");
     public static readonly LocalText SttDeepgramGuideLine2 = new(
-        "한국어·일본어·중국어·영어 모두 최신 nova-3와 안정적인 nova-2 모델을 지원하며, 단어별 시간 정보로 1~2줄 짧고 읽기 편하게 줄을 끊어 줘요.",
-        "Supports the latest nova-3 and stable nova-2 models for Korean, Japanese, Chinese, and English, splitting cues into short 1–2 line subtitles with word timestamps.");
-    public static readonly LocalText SttDeepgramStep1 = new("아래 [[Deepgram 콘솔 열기]]를 눌러 무료 계정을 만들어요(카드 등록 필요 없음).", "Click [[Open Deepgram Console]] below to create a free account (no credit card needed).");
-    public static readonly LocalText SttDeepgramStep2 = new("콘솔 왼쪽 메뉴에서 API Keys → Create a New API Key를 눌러 키를 만들어요.", "In the console left menu, open API Keys → Create a New API Key.");
-    public static readonly LocalText SttDeepgramStep3 = new("만들어진 키를 복사해 아래에서 Deepgram을 고른 뒤 ‘자막 API 키’ 칸에 붙여 넣고 [[키 저장]]을 누르면 끝이에요.", "Copy the key, select Deepgram below, paste it into ‘Subtitle API key’, and click [[Save key]].");
+        "모델을 비워 두면 nova-3를 사용합니다. nova-2나 Whisper Large를 고를 때도 녹음 언어를 지원하는지 확인하세요.",
+        "The app uses nova-3 if you leave the model blank. Check language support if you choose nova-2 or Whisper Large.");
+    public static readonly LocalText SttDeepgramStep1 = new("[[Deepgram 콘솔 열기]]에서 키를 만들 프로젝트를 고릅니다.", "Choose a project via [[Open Deepgram Console]].");
+    public static readonly LocalText SttDeepgramStep2 = new("Settings → API Keys → Create a New API Key에서 이름과 만료일을 확인하고 Create Key를 누르세요.", "Go to Settings → API Keys → Create a New API Key. Check the name and expiry, then choose Create Key.");
+    public static readonly LocalText SttDeepgramStep3 = new("창을 닫기 전에 키를 복사하세요. 앱으로 돌아와 Deepgram의 ‘자막 API 키’ 칸에 붙여 넣고 [[키 저장]]을 누르세요.", "Copy the key before closing. Return to the app, paste it into Deepgram’s ‘Subtitle API key’ field and click [[Save key]].");
     public static readonly LocalText SttOpenDeepgram = new("Deepgram 콘솔 열기", "Open Deepgram Console");
     public static readonly LocalText SttDeepgramKeyHint = new("여기에 Deepgram API 키를 붙여 넣으세요", "Paste your Deepgram API key here");
 
     public static readonly LocalText SttGuideTitle = new("영상에서 자막 자동 생성 (Groq Whisper · 선택)", "Auto-generate subtitles from video (Groq Whisper · optional)");
-    public static readonly LocalText SttGuideLine1 = new(
-        "이게 뭔가요? 1시간짜리 긴 영상도 10~20초 만에 .srt 자막 파일로 만들어 주는 무료 고속 음성 인식이에요. 단어별 시간 정보로 1~2줄 짧고 읽기 편하게 자동으로 줄을 끊어 줘요.",
-        "What is this? Fast speech-to-text that turns even a 1-hour video into an .srt subtitle file in 10–20 seconds, automatically splitting lines into short, easy-to-read cues using word timestamps.");
-    public static readonly LocalText SttGuideLine2 = new(
-        "결제 걱정 없음: 신용카드를 등록하지 않으면 자동 결제가 절대 일어나지 않아요. 무료 한도(시간당 약 2시간 / 하루 약 8시간 분량 음성)를 넘으면 결제가 아니라 ‘한도 초과’ 안내만 떠요.",
-        "No surprise charges: Without a credit card on file, you are never billed automatically. If you hit the free limit (about 2 hours of audio/hour, 8 hours/day), it simply shows a rate-limit notice.");
+    public static readonly LocalText SttGuideLine1 = new("말소리를 듣고 단어별 시간에 맞춰 자막을 나눕니다. 필요한 시간은 영상 길이와 서비스 상태에 따라 다릅니다.", "Speech is split into cues using word times. Processing time varies with duration and service conditions.");
+    public static readonly LocalText SttGuideLine2 = new("기본 모델은 whisper-large-v3-turbo입니다. whisper-large-v3와 요금이 다릅니다. 무료 한도와 남은 사용량은 Groq 계정에서 확인하세요.", "The default is whisper-large-v3-turbo. The rate differs for whisper-large-v3. Check limits and remaining usage in your Groq account.");
     public static readonly LocalText SttGuideLine3 = new(
-        "개인정보 안내: 기본값은 100% 오프라인이에요. API 키를 저장하고 [자막 만들기 (AI)]를 눌렀을 때만 영상 화면은 빼고 말소리(오디오)만 선택한 서버로 보내요. API 키는 이 컴퓨터의 Windows 계정 전용 암호화로 안전하게 저장해요.",
-        "Privacy: 100% offline by default. Only when you save an API key and click [Generate subtitles (AI)] is the audio track alone (never the video picture) sent to the chosen server. Your API key is encrypted locally for your Windows account only.");
+        "음성 인식에는 영상에서 추출한 소리만 보냅니다. 번역까지 선택하면 자막과 번역 지시를 번역 서비스에 따로 보냅니다. 키는 이 Windows 계정으로 암호화해 저장합니다.",
+        "Speech recognition sends extracted audio only. Translation separately sends subtitles and instructions to the translation service. Keys are encrypted for this Windows account.");
     public static readonly LocalText SttStep1 = new("아래 [[Groq 콘솔 열기]]를 눌러 Google 계정으로 로그인해요.", "Click [[Open Groq Console]] below and sign in with your Google account.");
     public static readonly LocalText SttStep2 = new("왼쪽 메뉴에서 API Keys를 눌러요.", "Click API Keys in the left menu.");
     public static readonly LocalText SttStep3 = new("Create API Key를 눌러 적당한 이름(예: AlbumPlayer)을 적고 만들어요.", "Click Create API Key, enter any name (e.g. AlbumPlayer), and create it.");
@@ -226,33 +240,64 @@ public static class AiConnectTexts {
     public static readonly LocalText SttMenuButton = new("자막 만들기 (AI)", "Generate subtitles (AI)");
     public static readonly LocalText SttExplorerButton = new("영상에서 자막 만들기 (AI)", "Generate subtitles from video (AI)");
     public static readonly LocalText SttMenuTip = new(
-        "영상 화면은 빼고 말소리(오디오)만 선택한 음성 인식 서버로 보내 .srt 자막 파일을 만들어요. 기존 자막 파일은 덮어쓰지 않아요.",
-        "Sends only the audio track (never the video picture) to your chosen speech-to-text server to create an .srt file. Never overwrites existing subtitles.");
+        "음성만 인식 서버로 보냅니다. 번역을 켜면 원문을 번역 서비스로 보내고 결과가 오는 대로 보여 줍니다. 전체 교정은 원문과 초벌 번역을 다시 보내므로 추가 요금이 들 수 있습니다. 설정 › 자막 만들기·번역에서 끌 수 있습니다. 직접 넣은 자막은 그대로 둡니다.",
+        "Only audio goes to the speech service. With translation on, text goes to your translator and appears as it arrives. Full review sends the original and draft again and may cost extra. Turn it off under Settings › Make & translate subtitles. Your own subtitles are kept.");
     public static readonly LocalText SttNeedKey = new(
-        "자막을 자동으로 만들려면 설정의 [AI 연결 (선택)]에서 Deepgram이나 Groq 등 음성 인식 API 키를 먼저 저장해 주세요.",
-        "To auto-generate subtitles, save a speech-to-text API key (such as Deepgram or Groq) in Settings › [AI connection (optional)] first.");
+        "자막을 자동으로 만들려면 설정의 [자막 만들기·번역] › [자막 만들기 (음성 인식)]에서 Deepgram이나 Groq 등 음성 인식 API 키를 먼저 저장해 주세요.",
+        "To auto-generate subtitles, save a speech-to-text API key (such as Deepgram or Groq) in Settings › [Make & translate subtitles] › [Make subtitles (speech to text)] first.");
     public static readonly LocalText SttJobTitle = new("자막 만들기 (AI): {0}", "Generate subtitles (AI): {0}");
     public static readonly LocalText SttDoing = new("자막 만드는 중", "Generating subtitles");
-    public static readonly LocalText SttExtracting = new("소리 추출 중…", "Extracting audio…");
-    public static readonly LocalText SttTranscribing = new("음성 인식 중… ({0}/{1} 조각)", "Transcribing audio… (part {0}/{1})");
-    public static readonly LocalText SttSending = new("AI 서버에 보내는 중 ({0}/{1} 조각, {2}%)", "Sending to AI server (part {0}/{1}, {2}%)");
-    public static readonly LocalText SttGroqFallback = new("한도 초과로 {0} 모델로 전환해 재시도 중 ({1}/{2} 조각)…", "Rate limit hit—switching to {0} and retrying (part {1}/{2})…");
-    public static readonly LocalText SttPartialSaved = new("{0}개 중 {1}개 조각까지 저장했어요 ({2}) — 사유: {3}", "Saved {1} of {0} parts ({2}) — reason: {3}");
-    public static readonly LocalText SttSaving = new("자막 파일 저장 중…", "Saving subtitle file…");
-    public static readonly LocalText SttDone = new("자막을 만들고 불러왔어요: {0}", "Generated and loaded subtitles: {0}");
     public static readonly LocalText SttNoAudio = new("이 영상에서 소리 트랙을 찾지 못했어요.", "No audio track was found in this video.");
     public static readonly LocalText SttEmptyResult = new("인식된 대사가 없어 자막 파일을 만들지 않았어요.", "No speech was recognized, so no subtitle file was created.");
     public static readonly LocalText SttCancelled = new("자막 만들기를 취소했어요.", "Cancelled subtitle generation.");
     public static readonly LocalText SttSaveFailed = new("자막 파일({0})을 저장하지 못했어요: {1}", "Could not save subtitle file ({0}): {1}");
     public static readonly LocalText SttFailed = new("자막 만들기 실패: {0}", "Subtitle generation failed: {0}");
     public static readonly LocalText SttFfmpegMissing = new("FFmpeg 도구를 찾지 못했어요.", "FFmpeg tool was not found.");
+    public static readonly LocalText SttNoCredit = new(
+        "이 음성 인식 서비스의 크레딧이나 잔액이 없어요. 그 서비스에서 확인한 뒤 다시 시도해 주세요.",
+        "This speech-to-text service has no credit or balance left. Check it there and try again.");
+    public static readonly LocalText SttTooMany = new(
+        "음성 인식 서비스에 요청이 한꺼번에 몰렸어요. 잠시 뒤 다시 시도해 주세요.",
+        "Too many requests at once for the speech-to-text service. Please try again in a moment.");
+
+    // One press: pieces recognised and translated as they come
+    public static readonly LocalText SttChooseButton = new("자막 옵션 선택…", "Subtitle options…");
+    public static readonly LocalText SttChooseTip = new(
+        "이번에만 음성 인식 서비스나 번역 AI, 모델, 언어를 다르게 골라서 만들어요. 여기서 고른 것은 설정에 저장하지 않아요.",
+        "Choose another speech-to-text service, translation AI, model or language for this time only. What you choose here is not saved in the settings.");
+    public static readonly LocalText MakeAlready = new("이 영상의 자막은 이미 만들고 있어요. 되는 대로 화면에 나와요.", "Subtitles for this video are already being made. They appear as they are ready.");
+    public static readonly LocalText MakeStarted = new("자막을 만들기 시작했어요. 완성된 부분부터 화면에 나와요.", "Started making subtitles. They appear as they are ready.");
+    public static readonly LocalText MakeNoTranslateAi = new(
+        "번역 AI가 연결돼 있지 않아서 번역 없이 자막만 만들어요. 설정 › 자막 만들기·번역 › 자막 번역에서 연결할 수 있어요.",
+        "No translation AI is connected, so subtitles are made without translation. You can connect one in Settings › Make & translate subtitles › Subtitle translation.");
+    public static readonly LocalText MakeHearing = new("{0}부터 듣는 중 ({1}%)", "{0} · Listening ({1}%)");
+    public static readonly LocalText MakeTurnWait = new("음성 인식 차례를 기다리는 중 (다른 영상이 먼저예요)", "Waiting for speech recognition (another video is first)");
+    public static readonly LocalText MakeLimitWait = new("{0} 한도에 걸려 기다리는 중 · {1} 뒤 이어서 해요", "{0} limit reached · going on in {1}");
+    public static readonly LocalText MakeOwnServer = new("연결한 서버", "Your server");
+    public static readonly LocalText MakeSkipTranslate = new("영상의 말이 이미 번역할 언어라서 번역하지 않았어요.", "The video is already in that language, so it was not translated.");
+    public static readonly LocalText MakeDone = new("자막을 만들었어요: {0}", "Made subtitles: {0}");
+    public static readonly LocalText MakeKeptYours = new("원래 있던 자막은 그대로 두고, 새 자막은 {0} 파일로 저장했어요.", "Your own subtitles were left as they were; saved as {0}.");
+    public static readonly LocalText MakeLinesLeft = new("{0}줄이 남았습니다. 원문 파일({1})을 남겨 두었습니다. 다시 시작하면 빠진 줄만 번역합니다.", "{0} lines remain. The original ({1}) is saved. Restart to translate the missing lines.");
+    public static readonly LocalText MakePartial = new("자막을 {0}%까지만 만들었어요. 다시 누르면 만든 부분은 건너뛰고 이어서 해요. 사유: {1}", "Only {0}% of the subtitles were made. Press again to go on; finished parts are not redone. Reason: {1}");
+    public static readonly LocalText MakeTranslateStopped = new("번역을 다 하지 못해 원문 자막을 남겨 두었어요 ({0}). 다시 누르면 번역만 다시 해요. 사유: {1}", "The translation could not be finished, so the original is kept ({0}). Press again to translate only. Reason: {1}");
+    public static readonly LocalText MakeChapter = new("자막 만들기를 누르면", "When you press Generate subtitles");
+    public static readonly LocalText MakeSectionWords = new(
+        "[자막 만들기]를 한 번 누르면 묻지 않고 아래에 정해 둔 대로 해요. 번역이 끝난 부분부터 화면에 띄워요.",
+        "One press of [Generate subtitles] does what is set below, without asking. Translated subtitles appear as they are ready.");
+    public static readonly LocalText MakeFoldOpen = new("세부 조정 보기", "Show details");
+    public static readonly LocalText MakeFoldClose = new("세부 조정 접기", "Hide details");
+    public static readonly LocalText MakeSwitchAi = new("{0}가 번역을 다 하지 못해 {1}로 남은 부분을 이어서 해요.", "{0} did not finish the translation, so {1} goes on with the rest.");
 
     // Subtitle generation quick dialog
-    public static readonly LocalText SttDialogTitle = new("자막 만들기 (AI)", "Generate subtitles (AI)");
+    public static readonly LocalText SttDialogTitle = new("자막 옵션 선택", "Subtitle options");
+    public static readonly LocalText SttDialogOnce = new("여기서 고른 것은 이번에만 써요. 늘 쓰는 것은 설정에서 바꿔요.", "What you choose here is used this time only. Change the usual choices in the settings.");
+    public static readonly LocalText SttDialogTranslateAi = new("번역 AI", "Translation AI");
+    public static readonly LocalText SttDialogTranslateModel = new("번역 모델: {0}", "Translation model: {0}");
+    public static readonly LocalText SttDialogNoAi = new("연결된 번역 AI가 없어서 번역 없이 자막만 만들 수 있어요.", "No translation AI is connected, so subtitles can only be made without translation.");
+    public static readonly LocalText SttDialogOpenAiSettings = new("번역 AI 설정…", "Translation AI settings…");
     public static readonly LocalText SttDialogProvider = new("음성 인식 제공자", "Speech-to-text provider");
-    public static readonly LocalText SttDialogModel = new("모델", "Model");
     public static readonly LocalText SttDialogLanguage = new("영상 음성 언어", "Spoken language");
-    public static readonly LocalText SttDialogAutoTranslate = new("자막 완성 후 바로 번역", "Translate right after generating");
+    public static readonly LocalText SttDialogAutoTranslate = new("번역할 언어", "Translate into");
     public static readonly LocalText SttDialogTranslateNone = new("안 함", "None");
     public static readonly LocalText SttDialogTranslateKo = new("한국어로 번역", "Translate to Korean");
     public static readonly LocalText SttDialogTranslateEn = new("영어로 번역", "Translate to English");
@@ -263,19 +308,7 @@ public static class AiConnectTexts {
     public static readonly LocalText SttProviderShortGroq = new("Groq", "Groq");
     public static readonly LocalText SttProviderShortOpenAi = new("OpenAI", "OpenAI");
     public static readonly LocalText SttProviderShortCustom = new("직접 입력", "Custom");
-    public static readonly LocalText SttDialogCurrentModel = new("현재 모델: {0}", "Current model: {0}");
+    public static readonly LocalText SttDialogCurrentModel = new("음성 인식 모델: {0}", "Speech-to-text model: {0}");
     public static readonly LocalText SttDialogChangeModel = new("모델 바꾸기", "Change model");
 
-    // Lag diagnosis (Feature 3)
-    public static readonly LocalText LagButton = new("AI로 렉 원인 진단", "Diagnose lag with AI");
-    public static readonly LocalText LagTip = new("파일 이름과 경로는 빼고 영상 코덱·해상도·프레임률·드라이브 종류·렉 관련 설정만 보내 원인과 추천 설정을 받아요.", "Sends only codec, resolution, frame rate, drive type and lag settings (never file names or paths) to get a diagnosis and one-click fixes.");
-    public static readonly LocalText LagTitle = new("AI 렉·버벅임 진단", "AI playback lag diagnosis");
-    public static readonly LocalText LagSendingNote = new("보내는 기술 정보 (파일 이름·경로 제외)", "Technical info sent (no file name or path)");
-    public static readonly LocalText LagAnalyzing = new("AI가 렉 원인을 분석하는 중…", "Analyzing playback lag with AI…");
-    public static readonly LocalText LagApply = new("추천 설정 바로 적용", "Apply recommended settings");
-    public static readonly LocalText LagApplied = new("추천 설정을 바로 적용했어요.", "Applied the recommended settings.");
-    public static readonly LocalText LagRetry = new("다시 진단하기", "Diagnose again");
-    public static readonly LocalText LagNeedAi = new("AI 연결이 꺼져 있어요. [AI 연결 설정]에서 API 키를 연결하면 원클릭 진단을 쓸 수 있어요.", "External AI is off. Connect an API key in [AI connection settings] to use one-click diagnosis.");
-    public static readonly LocalText LagCancelled = new("진단을 취소했어요.", "Diagnosis cancelled.");
-    public static readonly LocalText LagError = new("진단 중 오류가 났어요: {0}", "Diagnosis error: {0}");
 }

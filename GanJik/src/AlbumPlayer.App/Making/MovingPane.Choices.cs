@@ -50,6 +50,9 @@ public sealed partial class MovingPane {
     ComboBox quality = null!, format = null!;
     NumberBox qualityNumber = null!, plays = null!, hold = null!, blend = null!, limit = null!, textX = null!, textY = null!, textSize = null!;
     CheckBox sound = null!, blendOn = null!, limitOn = null!, flipX = null!, flipY = null!;
+    // The MP4's sound evened out and its noise lowered: the settings' own switches for every new video ('Saving new files').
+    CheckBox soundEven = null!, soundQuiet = null!;
+    WrapPanel soundFix = null!;
     readonly TextBlock soundNote = MakingParts.Say(null, 12, subtle: true, wrap: true), sideNote = MakingParts.Say(null, 12, subtle: true, wrap: true), limitNote = MakingParts.Say(null, 12, subtle: true, wrap: true),
         formatNote = MakingParts.Say(null, 12, subtle: true, wrap: true);
     readonly TextBox text = new() { Classes = { "number" }, HorizontalContentAlignment = HorizontalAlignment.Left, AcceptsReturn = true, MaxLength = 200, MinWidth = 150, MinHeight = 28, MaxHeight = 84, FontSize = 12.5, Padding = new Thickness(7, 4), CornerRadius = new CornerRadius(8), TextWrapping = TextWrapping.Wrap };
@@ -124,9 +127,15 @@ public sealed partial class MovingPane {
         sound = MakingParts.Check(MovingTexts.Sound, options.Sound, on => { if (!filling) Change(o => o with { Sound = on }); });
         sound.Margin = new Thickness(1, 2, 0, 2);
         soundNote.Margin = new Thickness(1, 0, 0, 6);
+        soundEven = MakingParts.Check(EditTexts.SoundEven, AppState.Settings.Get(AppSettings.NewSoundEven), on => { if (!filling) AppState.Change(AppSettings.NewSoundEven, on ? "1" : "0"); });
+        soundQuiet = MakingParts.Check(EditTexts.SoundQuiet, AppState.Settings.Get(AppSettings.NewSoundQuiet), on => { if (!filling) AppState.Change(AppSettings.NewSoundQuiet, on ? "1" : "0"); });
+        soundEven.Tip(EditTexts.SoundEvenTip, EditTexts.SoundEven);
+        soundQuiet.Tip(EditTexts.SoundQuietTip, EditTexts.SoundQuiet);
+        soundFix = new WrapPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(1, 0, 0, 2), Children = { soundEven, soundQuiet } };
         unders.Add((sound, 1));
+        unders.Add((soundFix, 1));
         unders.Add((soundNote, 1));
-        formatField = new StackPanel { Children = { Wide(MovingTexts.File, format), formatNote, sound, soundNote } };
+        formatField = new StackPanel { Children = { Wide(MovingTexts.File, format), formatNote, sound, soundFix, soundNote } };
 
         // A size to stay under: made smaller by itself until it fits. Without one typed here, the options' is used.
         limitKept = options.LimitMb > 0 ? options.LimitMb : 20;
@@ -249,12 +258,11 @@ public sealed partial class MovingPane {
             button.VerticalAlignment = VerticalAlignment.Center;
             return button;
         }
-        // (Each key behind its words, as everywhere: 원래대로(Z). These four are this column's own and never change.)
         speedReset = Key(new Button { Content = speedResetWords });
         speedReset.Click += (_, _) => PressSpeedReset();
-        slower = Key(new HoldButton { Content = KeyWords.Make("−", "X"), Delay = 420, Interval = 90, Margin = new Thickness(4, 0, 0, 0) }).Tip(MovingTexts.Slower);
+        slower = Key(new HoldButton { Content = KeyWords.Make("−"), Delay = 420, Interval = 90, Margin = new Thickness(4, 0, 0, 0) }).Tip(MovingTexts.Slower);
         slower.Click += (_, _) => StepSpeed(-1);
-        faster = Key(new HoldButton { Content = KeyWords.Make("+", "C"), Delay = 420, Interval = 90 }).Tip(MovingTexts.Faster);
+        faster = Key(new HoldButton { Content = KeyWords.Make("+"), Delay = 420, Interval = 90 }).Tip(MovingTexts.Faster);
         faster.Click += (_, _) => StepSpeed(1);
         doubleSpeed = Key(new Button { Margin = new Thickness(4, 0, 0, 0), Content = doubleWords }).Tip(MovingTexts.TwoTip);
         doubleSpeed.Click += (_, _) => ToggleDouble();
@@ -267,11 +275,17 @@ public sealed partial class MovingPane {
 
     void ShowSpeed() {
         speedText.Text = MovingTexts.SpeedTimes.Format(options.Speed.ToString("0.##", L.Culture));
-        KeyWords.Write(speedResetWords, (speedToggle.OffersUndo ? MovingTexts.UndoReset : MovingTexts.Reset).Now, "Z");
-        ToolTip.SetTip(speedReset, TextRules.KeepWords((speedToggle.OffersUndo ? MovingTexts.UndoResetTip : MovingTexts.SpeedOriginal).Now));
+        var keys = AppState.Settings.ViewerKeys();
+        KeyWords.Write(speedResetWords, (speedToggle.OffersUndo ? MovingTexts.UndoReset : MovingTexts.Reset).Now, KeyNames.Assigned(keys, "speedReset"));
+        KeyWords.Write((TextBlock)slower.Content!, "−", KeyNames.Assigned(keys, "slower"));
+        KeyWords.Write((TextBlock)faster.Content!, "+", KeyNames.Assigned(keys, "faster"));
+        ToolTip.SetTip(slower, MovingTexts.Slower.Now + KeyNames.InTip(keys, "slower"));
+        ToolTip.SetTip(faster, MovingTexts.Faster.Now + KeyNames.InTip(keys, "faster"));
+        ToolTip.SetTip(doubleSpeed, MovingTexts.TwoTip.Now + KeyNames.InTip(keys, "double"));
+        ToolTip.SetTip(speedReset, TextRules.KeepWords((speedToggle.OffersUndo ? MovingTexts.UndoResetTip : MovingTexts.SpeedOriginal).Now + KeyNames.InTip(keys, "speedReset")));
         AutomationProperties.SetName(speedReset, (speedToggle.OffersUndo ? MovingTexts.UndoReset : MovingTexts.SpeedOriginal).Now);
         bool two = Math.Abs(options.Speed - 2) < 0.0001;
-        KeyWords.Write(doubleWords, MovingTexts.Two.Now, "V");
+        KeyWords.Write(doubleWords, MovingTexts.Two.Now, KeyNames.Assigned(keys, "double"));
         doubleSpeed.FontWeight = two ? FontWeight.Bold : FontWeight.Normal;
         doubleSpeed.Classes.Set("lined", two);
     }
@@ -317,7 +331,7 @@ public sealed partial class MovingPane {
         };
         box.LostFocus += (_, _) => Apply(number, isRate);
         box.PointerWheelChanged += (_, e) => {
-            if (!box.IsFocused) return;
+            if (!box.IsFocused || e.Delta.Y == 0) return;
             Apply(number, isRate);
             // (From the number that shows: with "as the original" that is the original's, not the one kept from before.)
             double from = (isRate ? options.RateOriginal : options.SideOriginal) && MakingParts.Number(number.Shown) is { } shown ? shown : isRate ? options.Rate : options.Side;
@@ -486,6 +500,9 @@ public sealed partial class MovingPane {
         sound.IsVisible = soundNote.IsVisible = possible;
         sound.IsEnabled = forward;
         sound.IsChecked = options.Sound;
+        soundFix.IsVisible = possible && forward && options.Sound;
+        soundEven.IsChecked = AppState.Settings.Get(AppSettings.NewSoundEven);
+        soundQuiet.IsChecked = AppState.Settings.Get(AppSettings.NewSoundQuiet);
         soundNote.Text = TextRules.KeepWords((!forward ? MovingTexts.SoundForward : MovingTexts.SoundNote).Now);
     }
 

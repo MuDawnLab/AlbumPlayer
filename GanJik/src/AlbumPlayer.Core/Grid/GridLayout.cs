@@ -186,6 +186,60 @@ public sealed class GridLayout {
     public static GridLayout Compute(GridInput input, CancellationToken stop = default) =>
         new(GridPacking.Make(input, stop), input.CellWidth, input.CellShape, input.NameLines, input.WholeNameLines);
 
+    /// <summary>Keep the displayed order. A removal or a new width only reflows the affected suffix.</summary>
+    /// <param name="changes">Old tile index to new index, or -1 for a removal.</param>
+    /// <param name="count">Number of tiles after the change.</param>
+    /// <param name="newSpan">Old index (-1 for an addition), new index → requested width, or 0 to keep the old placement.</param>
+    /// <param name="through">New index to the last consecutive index that joins it in this position.</param>
+    public GridLayout KeepCells(int[] changes, int count, Func<int, int, int>? newSpan = null, IReadOnlyDictionary<int, int>? through = null) =>
+        new(this, changes, count, newSpan, through);
+
+    GridLayout(GridLayout prior, int[] changes, int count, Func<int, int, int>? newSpan, IReadOnlyDictionary<int, int>? through) {
+        packing = prior.packing;
+        CellWidth = prior.CellWidth;
+        PictureHeight = prior.PictureHeight;
+        placements = new Placement[count];
+        placementOfTile = new int[count];
+        Array.Fill(placementOfTile, -1);
+        var starts = new List<int>(prior.Rows + 1);
+        int at = 0, column = 0;
+        bool compact = false;
+        void Put(int tile, int span, bool startRow, int natural = 0) {
+            if (startRow || column + span > Columns || at == 0) {
+                starts.Add(at);
+                column = 0;
+            }
+            placementOfTile[tile] = at;
+            placements[at++] = new Placement(tile, column, span) { Natural = natural };
+            column += span;
+        }
+        for (int row = 0; row < prior.Rows; row++) {
+            for (int p = prior.RowStart(row); p < prior.RowEnd(row); p++) {
+                var before = prior.placements[p];
+                int tile = changes[before.Tile];
+                if (tile < 0) { compact = true; continue; }
+                if (!compact) column = before.Column;
+                int requested = newSpan?.Invoke(before.Tile, tile) ?? 0;
+                int span = requested > 0 ? Math.Min(Columns, requested) : before.Span;
+                Put(tile, span, !compact && p == prior.RowStart(row), requested > 0 ? 0 : before.Natural);
+                if (span != before.Span) compact = true;
+                if (through != null && through.TryGetValue(tile, out int last)) {
+                    compact = true;
+                    for (int j = tile + 1; j <= last; j++)
+                        Put(j, Math.Clamp(newSpan?.Invoke(-1, j) ?? 1, 1, Columns), false);
+                }
+            }
+        }
+        for (int tile = 0; tile < count; tile++)
+            if (placementOfTile[tile] < 0) Put(tile, Math.Clamp(newSpan?.Invoke(-1, tile) ?? 1, 1, Columns), false);
+        starts.Add(count);
+        rowStart = starts.ToArray();
+        rowTop = new double[rowStart.Length];
+        int shared = Math.Min(Rows, prior.Rows);
+        Array.Copy(prior.rowTop, rowTop, shared + 1);
+        for (int row = shared; row < Rows; row++) rowTop[row + 1] = rowTop[row] + prior.RowHeight(prior.Rows - 1);
+    }
+
     // ----- reading it -----
 
     public int RowStart(int row) => rowStart[row];
@@ -272,6 +326,7 @@ public sealed class GridLayout {
     /// </summary>
     public int Vertical(int tile, int step, double keepX) {
         int row = RowOfTile(tile) + step;
+        while (step != 0 && row >= 0 && row < Rows && rowStart[row] == rowStart[row + 1]) row += step;
         if (row < 0 || row >= Rows) return tile;
         int best = -1;
         double bestDistance = double.MaxValue;
@@ -300,6 +355,8 @@ public sealed class GridLayout {
         if (to == row) to = Math.Clamp(row + direction, 0, Rows - 1);
         if (to == row) return tile;
         // Land on the tile under the kept place in that row.
+        while (direction != 0 && to >= 0 && to < Rows && rowStart[to] == rowStart[to + 1]) to += direction;
+        if (to < 0 || to >= Rows || rowStart[to] == rowStart[to + 1]) return tile;
         int from = placements[rowStart[to]].Tile;
         return Vertical(from, 0, keepX);
     }

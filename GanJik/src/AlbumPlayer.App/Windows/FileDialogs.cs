@@ -94,13 +94,15 @@ public sealed class RenameWindow : AskingWindow {
         row.Children.Add(box);
         Page.Children.Add(row);
         Line((folder ? WorkTexts.RenameFolderHint : WorkTexts.RenameFileHint).Now, 12.5, subtle: true);
-        error[!TextBlock.ForegroundProperty] = error.GetResourceObservable("Accent").ToBinding();
+        error.Classes.Add("error");
         Page.Children.Add(error);
         void Done() {
             string typed = (box.Text ?? "").Trim();
-            if (OriginalRules.NameProblem(typed + extension) is { } problem) {
+            if (OriginalRules.NameProblem(typed.Length == 0 ? typed : typed + extension) is { } problem) {
                 error.Text = TextRules.KeepWords(problem.Now);
                 error.IsVisible = true;
+                box.Classes.Add("invalid");
+                Avalonia.Automation.AutomationProperties.SetHelpText(box, problem.Now);
                 box.Focus();
                 return;
             }
@@ -110,14 +112,19 @@ public sealed class RenameWindow : AskingWindow {
         Action(WorkTexts.Cancel.Now, Close);
         Action(WorkTexts.Rename.Now, Done, main: true);
         Finish();
-        box.TextChanged += (_, _) => error.IsVisible = false;
+        box.TextChanged += (_, _) => {
+            if (!error.IsVisible) return;
+            error.IsVisible = false;
+            box.Classes.Remove("invalid");
+            Avalonia.Automation.AutomationProperties.SetHelpText(box, "");
+        };
         box.KeyDown += (_, e) => { if (e.Key == Key.Enter) { e.Handled = true; Done(); } };
         Opened += (_, _) => Dispatcher.UIThread.Post(() => { box.Focus(); box.SelectAll(); }, DispatcherPriority.Input);
     }
 
     public static async Task<string?> Ask(Window owner, string name, bool folder) {
         var window = new RenameWindow(name, folder);
-        await window.ShowDialog(owner);
+        await window.ShowUntilClosed(owner);
         return window.NewName;
     }
 
@@ -139,7 +146,7 @@ public sealed class ClipLengthWindow : AskingWindow {
         Avalonia.Automation.AutomationProperties.SetName(box, CoverTexts.ClipTitle.Now);
         row.Children.Add(box);
         row.Children.Add(new TextBlock { Text = CoverTexts.Seconds.Now, VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(new TextBlock { Text = Write(setting.Min) + " ~ " + Write(setting.Max), FontSize = 12, Classes = { "subtle" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
+        row.Children.Add(new TextBlock { Text = Write(setting.Min) + "–" + Write(setting.Max), FontSize = 12, Classes = { "subtle" }, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(6, 0, 0, 0) });
         Page.Children.Add(row);
         Line(CoverTexts.ClipEnds.Now, 12.5, subtle: true);
         int Typed() => setting.Clamp(int.TryParse(box.Text, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out int n) ? n : now);
@@ -149,7 +156,7 @@ public sealed class ClipLengthWindow : AskingWindow {
             if (e.Key == Key.Enter) { e.Handled = true; Done(); }
             else if (e.Key is Key.Up or Key.Down) { e.Handled = true; Step(e.Key == Key.Up ? 1 : -1); }
         };
-        box.PointerWheelChanged += (_, e) => { e.Handled = true; Step(e.Delta.Y > 0 ? 1 : -1); };
+        box.PointerWheelChanged += (_, e) => { if (!box.IsFocused || e.Delta.Y == 0) return; e.Handled = true; Step(e.Delta.Y > 0 ? 1 : -1); };
         Action(WorkTexts.Cancel.Now, Close);
         Action(CoverTexts.ClipSet.Now, Done, main: true);
         Finish();
@@ -158,7 +165,7 @@ public sealed class ClipLengthWindow : AskingWindow {
 
     public static async Task<int?> Ask(Window owner, int now, int count) {
         var window = new ClipLengthWindow(now, count);
-        await window.ShowDialog(owner);
+        await window.ShowUntilClosed(owner);
         return window.Seconds;
     }
 
@@ -311,7 +318,7 @@ public sealed class SameNameWindow : AskingWindow {
             // (Not a file that is known not to be there.)
             if (catalog == null || e.InitialPressMouseButton != MouseButton.Left || !there[side]) return;
             e.Handled = true;
-            _ = new LargePictureWindow(catalog, path).ShowDialog(this);
+            new LargePictureWindow(catalog, path).Show(this);
         };
         frame.Child = new TextBlock { Text = WorkTexts.PictureLoading.Now, FontSize = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Classes = { "subtle" } };
         frames[side] = frame;

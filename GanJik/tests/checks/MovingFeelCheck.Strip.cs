@@ -3,6 +3,8 @@ using Avalonia.Controls;
 using Avalonia.Input;
 using AlbumPlayer.App;
 using AlbumPlayer.App.Making;
+using AlbumPlayer.App.Viewer;
+using AlbumPlayer.Windows;
 using AlbumPlayer.Core;
 using static AlbumPlayer.Checks.Harness;
 using static AlbumPlayer.Checks.MovingHere;
@@ -378,11 +380,15 @@ public static partial class MovingFeelCheck {
         Check(w.StateForChecks.Held, "C9 the button pauses");
         await hand.Click(w.ButtonsForChecks.Play);
         Check(!w.StateForChecks.Held, "C9 and plays");
-        await hand.Click(w.StageForChecks, new Point(w.StageForChecks.Bounds.Width / 2, w.StageForChecks.Bounds.Height / 2));
-        Check(w.StateForChecks.Held, "C10 a press on the preview pauses");
-        Check(w.StageForChecks.Cursor?.ToString() == new Cursor(StandardCursorType.Hand).ToString() || w.FrameBoxForChecks.Cursor != null, "C10 with a hand over it");
-        await hand.Click(w.StageForChecks, new Point(w.StageForChecks.Bounds.Width / 2, w.StageForChecks.Bounds.Height / 2));
-        Check(!w.StateForChecks.Held, "C10 and plays");
+        var viewer = (ViewerWindow)w.Shell!;
+        void ClickVideo() {
+            viewer.Video.Mouse?.Invoke(new HostMouseEvent(HostMouse.LeftDown, 50, 50));
+            viewer.Video.Mouse?.Invoke(new HostMouseEvent(HostMouse.LeftUp, 50, 50));
+        }
+        ClickVideo();
+        Check(await Until(() => w.StateForChecks.Held, 3000), "C10 a press on the live preview pauses");
+        ClickVideo();
+        Check(await Until(() => !w.StateForChecks.Held, 3000), "C10 and plays");
 
         // C7: the speed keys
         await hand.Key(0x58);
@@ -403,24 +409,56 @@ public static partial class MovingFeelCheck {
         Check(w.OptionsForChecks.Speed == 0.9, "C7 X in Korean input mode");
         await hand.Key(0x5A);
 
+        // A user can rebind the primary and secondary keys without reopening the editor.
+        var mapped = KeyMap.Defaults.With(Commands.Slower, new KeyChord(KeyCode.F6))
+            .With(Commands.Faster, new KeyChord(KeyCode.F7)).With(Commands.Double, new KeyChord(KeyCode.F8))
+            .With(Commands.SpeedReset, new KeyChord(KeyCode.F9)).WithSecond(Commands.Faster, new KeyChord(KeyCode.F10))
+            .With(Commands.SceneBack, new KeyChord(KeyCode.F2)).WithSecond(Commands.SceneForward, new KeyChord(KeyCode.F3));
+        AppState.ChangeKeys(mapped);
+        await Settle(w);
+        await hand.Key(0x58);
+        Check(w.OptionsForChecks.Speed == 1, "the former speed shortcut stops after a change");
+        await hand.Key(0x75);
+        Check(w.OptionsForChecks.Speed == 0.9, "remapped slower");
+        await hand.Key(0x76);
+        await hand.Key(0x79);
+        Check(w.OptionsForChecks.Speed == 1.1 && Said(w.SpeedForChecks.Faster).Contains("F7 / F10"), "both faster keys appear and work");
+        await hand.Key(0x77);
+        Check(w.OptionsForChecks.Speed == 2, "remapped double speed");
+        await hand.Key(0x78);
+        Check(w.OptionsForChecks.Speed == 1, "remapped reset");
+        await Snap(w, "keys-gif");
+        using (hand.With(KeyModifiers.Control))
+            await hand.Click(w.StripForChecks, new Point(m.X(19500), w.StripForChecks.Bounds.Height / 2));
+        Check(await Until(() => w.StateForChecks.Held && Same(w.StateForChecks.At, 19500, 50), 3000), "choose a point away from both handles");
+        await hand.Key(0x71);
+        double one = w.StateForChecks.At;
+        await hand.Key(0x72);
+        Check(Same(w.StateForChecks.At - one, 1000.0 / 30, 1), $"remapped steps move one frame ({one} to {w.StateForChecks.At})");
+        AppState.ChangeKeys(KeyMap.Defaults);
+
         // N8, N7: one scene at a time, start and end here
-        await Until(() => w.StateForChecks.DraftOn && !double.IsNaN(w.StateForChecks.At), 8000);
+        await Until(() => !double.IsNaN(w.StateForChecks.At), 8000);
         await hand.Key(0x44);
         Check(w.StateForChecks.Held, "N8 D stops and goes a scene back");
         double at = w.StateForChecks.At;
         await hand.Key(0x46);
-        Check(Same(w.StateForChecks.At - at, 200, 70), $"N8 F a scene forward ({N(at)} → {N(w.StateForChecks.At)})");
+        Check(Same(w.StateForChecks.At - at, 1000.0 / 30, 1), $"N8 F a scene forward ({N(at)} → {N(w.StateForChecks.At)})");
         double here = w.StateForChecks.At;
         await hand.Key(0xDB);
         Check(Same(m.Start, here, 2), "N7 [ starts there: " + Ends(m));
-        await Until(() => w.StateForChecks.DraftOn, 8000);
+        await Until(() => Same(w.StateForChecks.At, m.Start, 40), 3000);
+        AppState.Change(AppSettings.PictureStep, 200);
         for (int i = 0; i < 4; i++) await hand.Key(0x46);
         here = w.StateForChecks.At;
         await hand.Key(0xDD);
         Check(Same(m.End, here, 2), "N7 ] ends there: " + Ends(m));
-        await hand.Key(0x44);
+        using (hand.With(KeyModifiers.Control))
+            await hand.Click(w.StripForChecks, new Point(m.X((m.Start + m.End) / 2), w.StripForChecks.Bounds.Height / 2));
+        await Until(() => Same(w.StateForChecks.At, (m.Start + m.End) / 2, 40), 3000);
         here = w.StateForChecks.At;
         await Press(hand, w.EndHereButton);
+        AppState.Change(AppSettings.PictureStep, 0);
         Check(Same(m.End, here, 2), $"N7 the buttons do the same ({N(here)}): {Ends(m)}");
         await hand.Key(0x20);
 
